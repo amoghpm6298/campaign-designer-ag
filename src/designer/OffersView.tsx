@@ -3,10 +3,14 @@
 // customer reads comes from here too. So a change here reaches every campaign,
 // and pausing an offer takes it off the menu at once. Every save is checked
 // by the server (server/incentives.ts checkIncentive).
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { apiUrl } from './api';
-import { fmtDate } from './time';
 import type { Tenant } from './types';
+import { fetchLogos, scopeNames, shortLogoName, type LogoView } from './v2/api';
+import { OfferAskBar, OfferChatModal } from './offers/OfferChat';
+import { OfferDetail, laneOf } from './offers/OfferDetail';
+import { OfferTypeModal } from './offers/OfferTypeModal';
 import './links.css';
 import './offers.css';
 
@@ -36,6 +40,14 @@ export interface Offer {
   status: 'live' | 'paused' | 'draft';
   mock?: boolean;
   updatedAt?: string;
+  scope?: { logos: string[] } | { all: true };
+  kind?: 'cvp' | 'offer';
+  spec?: Record<string, unknown>;
+  madeBy?: 'agent' | 'ops';
+  chatId?: string;
+  replaces?: string;
+  approvedAt?: string;
+  approvedBy?: string;
 }
 interface SignalInfo {
   key: string;
@@ -45,8 +57,6 @@ interface SignalInfo {
   operators: string[];
 }
 
-/** New offers are created in the offer creation agent; this page shows, edits and pauses them. */
-const OFFER_AGENT_URL = 'https://ai.product.hyperface.co/offercreationagent/';
 
 const ACTION: Record<Action, string> = { spend: 'Spend', first_spend: 'Make a first spend', emi_conversion: 'Convert a purchase to EMI' };
 const COST: Record<CostType, string> = { flat: 'A fixed amount', pctOfSpend: 'A share of spend', interest: 'An interest discount', cardFee: 'A card fee waived' };
@@ -62,10 +72,6 @@ async function post(path: string, body: unknown): Promise<{ ok: boolean; error?:
   return (await res.json().catch(() => ({ ok: false, error: `Request failed (${res.status})` }))) as { ok: boolean; error?: string; problems?: string[] };
 }
 
-/** What the customer must do, in a sentence. */
-const doText = (o: Offer) =>
-  `${ACTION[o.trigger.action]}${o.trigger.minAmount ? ` ${inr(o.trigger.minAmount)} or more` : ''}${o.trigger.category ? ` on ${o.trigger.category}` : ''} within ${o.trigger.withinDays} days`;
-
 /** What it costs the bank, in a sentence. */
 function costText(o: Offer): string {
   const c = o.cost;
@@ -75,41 +81,54 @@ function costText(o: Offer): string {
   return `The annual fee: ${Object.entries(c.feeByCardType ?? {}).map(([k, v]) => `${k} ${inr(v)}`).join(', ')}`;
 }
 
-export function OffersView({ tenant }: { tenant: Tenant | null }) {
+export function OffersView({ tenant, onOpenItem }: { tenant: Tenant | null; onOpenItem?: (id: string, kind: string) => void }) {
   const [offers, setOffers] = useState<Offer[]>([]);
   const [signals, setSignals] = useState<SignalInfo[]>([]);
+  const [logos, setLogos] = useState<LogoView[]>([]);
+  const [usage, setUsage] = useState<Record<string, { id: string; name: string; kind: string; state: string }[]>>({});
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<{ offer: Offer; isNew: boolean } | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [chat, setChat] = useState<{ first?: string; chatId?: string } | null>(null);
+  const [kindF, setKindF] = useState<'all' | 'cvp' | 'offer'>('all');
+  const [cardF, setCardF] = useState<string>('any');
+  const [soon, setSoon] = useState(false);
+  const [picking, setPicking] = useState(false);
   const tenantId = tenant?.tenantId ?? '';
 
   const reload = async () => {
     if (!tenantId) return;
-    const r = await getJson<{ incentives?: Offer[] }>(`/api/incentives?tenantId=${encodeURIComponent(tenantId)}`).catch(() => null);
+    const [r, u] = await Promise.all([
+      getJson<{ incentives?: Offer[] }>(`/api/incentives?tenantId=${encodeURIComponent(tenantId)}`).catch(() => null),
+      getJson<{ usage?: Record<string, { id: string; name: string; kind: string; state: string }[]> }>(`/api/incentives/usage?tenantId=${encodeURIComponent(tenantId)}`).catch(() => null),
+    ]);
     setOffers(r?.incentives ?? []);
+    setUsage(u?.usage ?? {});
     setLoading(false);
   };
   useEffect(() => {
     setLoading(true);
     setEditing(null);
+    setOpenId(null);
+    setCardF('any');
     reload();
+    fetchLogos(tenantId).then(setLogos).catch(() => setLogos([]));
     getJson<{ signals?: SignalInfo[] }>(`/api/signals?tenantId=${encodeURIComponent(tenantId)}`)
       .then((r) => setSignals(r?.signals ?? []))
       .catch(() => setSignals([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
 
-  const sigLabel = useMemo(() => new Map(signals.map((s) => [s.key, s.label])), [signals]);
-  const condText = (c: Cond) => {
-    const name = sigLabel.get(c.attribute ?? '') ?? c.attribute;
-    if (c.operator === 'Is') return `${name}: ${c.value === 'true' ? 'yes' : 'no'}`;
-    return `${name} ${String(c.operator ?? '').toLowerCase()} ${String(c.value ?? '').replace(/,/g, c.operator === 'Between' ? ' and ' : ', ')}`;
-  };
-
   if (!tenant) return null;
-  const order: Offer['status'][] = ['live', 'draft', 'paused'];
-  const sorted = [...offers].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.maxCostPerCustomer - b.maxCostPerCustomer);
+  const cardsOf = (o: Offer) => scopeNames(o.scope ?? { all: true }, logos) ?? ['All cards'];
+  const forCard = (o: Offer) => cardF === 'any' || (cardF === 'all' ? !o.scope || 'all' in o.scope : !o.scope || 'all' in o.scope || o.scope.logos.includes(cardF));
+  const shown = offers.filter((o) => (kindF === 'all' || (o.kind ?? 'offer') === kindF) && forCard(o));
+  const order: Offer['status'][] = ['live', 'paused'];
+  const drafts = shown.filter((o) => o.status === 'draft');
+  const rest = shown.filter((o) => o.status !== 'draft').sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.maxCostPerCustomer - b.maxCostPerCustomer);
+  const countFor = (id: string) => offers.filter((o) => (kindF === 'all' || (o.kind ?? 'offer') === kindF) && (id === 'any' || (id === 'all' ? !o.scope || 'all' in o.scope : !o.scope || 'all' in o.scope || o.scope.logos.includes(id)))).length;
 
   const open = (offer: Offer, isNew: boolean) => {
     setProblems([]);
@@ -129,111 +148,172 @@ export function OffersView({ tenant }: { tenant: Tenant | null }) {
     if (r.ok) reload();
   };
 
+  const editForm = editing && (
+    <OfferForm
+      key={editing.isNew ? 'new' : editing.offer.id}
+      draft={editing.offer}
+      isNew={editing.isNew}
+      signals={signals}
+      problems={problems}
+      saving={saving}
+      onChange={(offer) => setEditing((e) => (e ? { ...e, offer } : e))}
+      onCancel={() => setEditing(null)}
+      onSave={save}
+    />
+  );
+  const chatModal = chat && (
+    <OfferChatModal
+      tenantId={tenantId}
+      first={chat.first}
+      chatId={chat.chatId}
+      onClose={() => {
+        setChat(null);
+        reload();
+      }}
+      onSaved={reload}
+      onOpenOffer={(id) => {
+        setChat(null);
+        reload().then(() => setOpenId(id));
+      }}
+    />
+  );
+
+  const current = openId ? offers.find((o) => o.id === openId) : null;
+  if (current) {
+    return (
+      <>
+        {editForm && <div className="cd-page od-edit">{editForm}</div>}
+        <OfferDetail
+          offer={current}
+          bankName={tenant.displayName}
+          cards={cardsOf(current)}
+          costText={costText(current)}
+          usedIn={usage[current.id] ?? []}
+          replaces={current.replaces ? offers.find((o) => o.id === current.replaces) ?? null : null}
+          ruleText={(c) => {
+            const name = signals.find((x) => x.key === c.attribute)?.label ?? c.attribute;
+            if (c.operator === 'Is') return `${name}: ${c.value === 'true' ? 'yes' : 'no'}`;
+            return `${name} ${String(c.operator ?? '').toLowerCase()} ${String(c.value ?? '').replace(/,/g, c.operator === 'Between' ? ' and ' : ', ')}`;
+          }}
+          onBack={() => setOpenId(null)}
+          onApprove={async () => {
+            const r = (await post('/api/incentives/approve', { tenantId, id: current.id })) as { ok: boolean; error?: string; id?: string };
+            if (!r.ok) return r.error ?? 'Not approved.';
+            await reload();
+            setOpenId(r.id ?? current.id);
+            return null;
+          }}
+          onEdit={() => open(current, false)}
+          onPause={() => setStatus(current.id, 'paused')}
+          onResume={() => setStatus(current.id, 'live')}
+          onContinueChat={() => setChat({ chatId: current.chatId })}
+          onOpenItem={(id, kind) => onOpenItem?.(id, kind)}
+        />
+        {chatModal}
+      </>
+    );
+  }
+
+  const card = (o: Offer) => (
+    <button key={o.id} className={`og-card ${o.status}`} onClick={() => setOpenId(o.id)}>
+      <span className="og-top">
+        <span className={`of-kind ${o.kind ?? 'offer'}`}>{o.kind === 'cvp' ? 'CVP' : 'Offer'}</span>
+        {laneOf(o) && <span className="of-type">{laneOf(o)}</span>}
+        <span className={`of-status ${o.status}`}>{STATUS[o.status]}</span>
+      </span>
+      <b className="og-name">{o.label}</b>
+      <span className="og-line">{o.offerLine}</span>
+      <span className="og-chips">
+        {cardsOf(o).map((c) => (
+          <span key={c} className="of-logo">
+            {c}
+          </span>
+        ))}
+      </span>
+      <span className="og-foot">
+        <span>Up to {inr(o.maxCostPerCustomer)} a customer</span>
+        <span>{(usage[o.id] ?? []).length ? `Used in ${(usage[o.id] ?? []).length}` : o.status === 'live' ? 'Not used yet' : ''}</span>
+      </span>
+    </button>
+  );
+
   return (
-    <div className="cd-page">
+    <div className="cd-page of-page">
       <div className="cd-page-head">
         <div>
           <h1>CVP & Offers</h1>
-          <p className="cd-lede">
-            What {tenant.displayName} gives customers: launch an offer on its own, wrap it in a flow, or try it in a campaign. Flows and campaigns only
-            use a live offer from this list, and the line a customer reads comes from here. A change here reaches every flow and campaign.
-          </p>
+          <p className="cd-lede">What {tenant.displayName} gives its cardholders. Launch one on its own, wrap it in a flow, or try it in a campaign. Flows and campaigns use only live ones.</p>
         </div>
         {tenant.incentiveMenu && (
-          <a className="of-create" href={OFFER_AGENT_URL} target="_blank" rel="noreferrer">
-            Create with Offer Creation agent
-          </a>
+          <div className="of-create-wrap">
+            <button className="of-create-btn" aria-expanded={soon} onClick={() => setSoon((v) => !v)}>
+              <Plus aria-hidden="true" /> Create CVP / Offer
+            </button>
+            {soon && (
+              <div className="of-soon-note" role="status">
+                <b>Coming soon</b>
+                A step-by-step way to set one up yourself. For now, describe it to the agent in the bar at the bottom of this page.
+              </div>
+            )}
+          </div>
         )}
       </div>
 
       {!tenant.incentiveMenu && <div className="of-empty">{tenant.displayName} has no offer menu. Its campaigns persuade with messages only.</div>}
+      {editForm}
 
-      {editing && (
-        <OfferForm
-          key={editing.isNew ? 'new' : editing.offer.id}
-          draft={editing.offer}
-          isNew={editing.isNew}
-          signals={signals}
-          problems={problems}
-          saving={saving}
-          onChange={(offer) => setEditing((e) => (e ? { ...e, offer } : e))}
-          onCancel={() => setEditing(null)}
-          onSave={save}
-        />
+      {tenant.incentiveMenu && (
+        <div className="of-filters">
+          <div className="of-seg" role="group" aria-label="Show">
+            {(['all', 'cvp', 'offer'] as const).map((k) => (
+              <button key={k} aria-pressed={kindF === k} onClick={() => setKindF(k)}>
+                {k === 'all' ? 'All' : k === 'cvp' ? 'CVPs' : 'Offers'}
+              </button>
+            ))}
+          </div>
+          <select id="of-card-filter" className="of-cardsel" aria-label="Card logo" value={cardF} onChange={(e) => setCardF(e.target.value)}>
+            {[{ id: 'any', name: 'Any card' }, ...logos.map((l) => ({ id: l.logo_id, name: shortLogoName(l.name) })), { id: 'all', name: 'All cards only' }].map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({countFor(c.id)})
+              </option>
+            ))}
+          </select>
+        </div>
       )}
 
-      {tenant.incentiveMenu && loading && <div className="of-empty">Loading offers…</div>}
-      {tenant.incentiveMenu && !loading && !offers.length && <div className="of-empty">No offers yet. Without offers, campaigns persuade with messages only.</div>}
+      {tenant.incentiveMenu && loading && <div className="of-empty">Loading…</div>}
+      {tenant.incentiveMenu && !loading && !shown.length && <div className="of-empty">Nothing here yet. Ask the agent below to create one.</div>}
 
-      <div className="of-list">
-        {sorted.map((o) => (
-          <article key={o.id} className={`of-card ${o.status}`}>
-            <header className="of-head">
-              <div className="of-title">
-                <b>{o.label}</b>
-                <code>{o.id}</code>
-                {o.status !== 'live' && <span className="of-state">{STATUS[o.status]}</span>}
-              </div>
-              <div className="of-act">
-                <button onClick={() => open(o, false)}>Edit</button>
-                {o.status === 'paused' ? <button onClick={() => setStatus(o.id, 'live')}>Resume</button> : <button className="warn" onClick={() => setStatus(o.id, 'paused')}>Pause</button>}
-              </div>
-            </header>
-            <p className="of-line">“{o.offerLine}”</p>
-            <dl className="of-facts">
-              <div>
-                <dt>Customer gets</dt>
-                <dd>{o.mechanic}</dd>
-              </div>
-              <div>
-                <dt>To earn it</dt>
-                <dd>{doText(o)}</dd>
-              </div>
-              <div>
-                <dt>Cost to the bank</dt>
-                <dd>
-                  <span>
-                    {costText(o)}
-                    {o.costType === 'cardFee' && <span className="of-muted"> · at most {inr(o.maxCostPerCustomer)} a customer</span>}
-                  </span>
-                </dd>
-              </div>
-              <div>
-                <dt>Valid</dt>
-                <dd>
-                  {fmtDate(o.validFrom)} to {fmtDate(o.validTo)}
-                </dd>
-              </div>
-              <div>
-                <dt>Who can get it</dt>
-                <dd>
-                  {!o.requires.length && !o.eligibility.length && !o.unmatchedCriteria.length && 'Any cardholder'}
-                  {o.requires.map((c, i) => (
-                    <span key={`r${i}`} className="of-cond">
-                      Must have: {condText(c)}
-                    </span>
-                  ))}
-                  {o.eligibility.map((c, i) => (
-                    <span key={`e${i}`} className="of-cond">
-                      Meant for: {condText(c)}
-                    </span>
-                  ))}
-                  {o.unmatchedCriteria.map((t, i) => (
-                    <span key={`u${i}`} className="of-cond">
-                      Checked when issued: {t}
-                    </span>
-                  ))}
-                </dd>
-              </div>
-            </dl>
-            <details className="of-terms">
-              <summary>Full terms</summary>
-              <p>{o.terms}</p>
-            </details>
-            {o.updatedAt && <div className="of-when">Changed {fmtDate(o.updatedAt)}</div>}
-          </article>
-        ))}
-      </div>
+      {drafts.length > 0 && (
+        <section className="og-sec">
+          <h2>
+            Drafts waiting for approval <span>{drafts.length}</span>
+          </h2>
+          <div className="og-grid">{drafts.map(card)}</div>
+        </section>
+      )}
+      {rest.length > 0 && (
+        <section className="og-sec">
+          {drafts.length > 0 && <h2>Live and paused</h2>}
+          <div className="og-grid">{rest.map(card)}</div>
+        </section>
+      )}
+
+      {tenant.incentiveMenu && (
+        <div className="oa-dock">
+          <OfferAskBar onOpen={() => setPicking(true)} />
+        </div>
+      )}
+      {picking && (
+        <OfferTypeModal
+          onClose={() => setPicking(false)}
+          onStart={(first) => {
+            setPicking(false);
+            setChat({ first });
+          }}
+        />
+      )}
+      {chatModal}
     </div>
   );
 }

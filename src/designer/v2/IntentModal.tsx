@@ -47,14 +47,14 @@ const PRODUCT_LOOK: Record<string, { Icon: LucideIcon; tone: string }> = {
   other: { Icon: Package, tone: 'blue' },
 };
 
-export function IntentModal({ tenantId, kind = 'campaign', onPick, onClose }: { tenantId: string; kind?: CampaignKind; onPick: (c: IntentChoice) => void; onClose: () => void }) {
+export function IntentModal({ tenantId, kind = 'campaign', initialBrief, onPick, onClose }: { tenantId: string; kind?: CampaignKind; initialBrief?: string; onPick: (c: IntentChoice) => void; onClose: () => void }) {
   const noun = kind === 'flow' ? 'flow' : 'campaign';
   const [intent, setIntent] = useState<CampaignIntent | null>(null);
   const [products, setProducts] = useState<ProductLite[] | null>(null);
   const [productId, setProductId] = useState('');
   // What the campaign is for, then (for product sign-ups) which product, then the brief.
   const [step, setStep] = useState<'intent' | 'product' | 'brief'>('intent');
-  const [brief, setBrief] = useState('');
+  const [brief, setBrief] = useState(initialBrief ?? '');
   const productName = products?.find((p) => p.product_id === productId)?.product_name ?? 'the product';
   const steps = intent === 'adoption' ? 3 : 2;
   const stepNo = step === 'intent' ? 1 : step === 'product' ? 2 : steps;
@@ -81,7 +81,8 @@ export function IntentModal({ tenantId, kind = 'campaign', onPick, onClose }: { 
     finish();
   };
   // A brief written for one intent doesn't carry over to another.
-  useEffect(() => setBrief(''), [intent]);
+  // (What was typed in the ask bar stays: it was written before any intent was picked.)
+  useEffect(() => setBrief(initialBrief ?? ''), [intent, initialBrief]);
   const back = () => setStep(step === 'brief' && intent === 'adoption' ? 'product' : 'intent');
   return (
     <div className="im-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -103,6 +104,11 @@ export function IntentModal({ tenantId, kind = 'campaign', onPick, onClose }: { 
         <div className="im-body">
         {step === 'intent' ? (
           <>
+          {initialBrief && (
+            <p className="im-idea">
+              <b>Your idea:</b> “{initialBrief}”. Pick what it is for; you can edit the words on the next step.
+            </p>
+          )}
           {SECTIONS.map((sec, n) => (
             <div key={sec.title} className="im-section">
               <div className={`im-group${n ? ' divided' : ''}`}>

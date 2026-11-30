@@ -1,0 +1,12 @@
+table,code,label,meaning
+pos_entry_mode,01,Manual key entry,Card number typed in (mail order / phone order / some online)
+pos_entry_mode,05,Chip,Card inserted at a terminal (chip read)
+pos_entry_mode,07,Contactless,Tap to pay at a terminal
+pos_entry_mode,10,Credential on file,Saved card used by a merchant (often subscriptions / one-click / agents)
+pos_entry_mode,81,E-commerce,Online payment with card details entered or tokenised
+pos_entry_mode,90,Magstripe,Card swiped (magnetic stripe)
+switch_txn_code,00,Purchase,Goods and services purchase
+switch_txn_code,01,Cash withdrawal,ATM or counter cash withdrawal / cash advance
+switch_txn_code,09,Purchase with cashback,Purchase plus cash back at the till
+switch_txn_code,20,Refund,Purchase return or refund
+switch_txn_code,28,Wallet load / payment,Funds loaded onto the card or payment to the account

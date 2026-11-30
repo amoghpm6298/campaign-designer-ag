@@ -310,13 +310,18 @@ export function DesignerShell() {
           };
           return (
             <>
-              {(
-                [
-                  ['offers', 'CVP & Offers', Gift],
-                  ['flows', 'Flows', Route],
-                  ['designer', 'Campaigns', Megaphone],
-                ] as [Page, string, typeof Megaphone][]
-              ).map(item)}
+              {item(['offers', 'CVP & Offers', Gift])}
+              <span className="hf-rule" aria-hidden="true" />
+              {/* What runs around the offers: always-on flows and one-time campaigns. */}
+              <div role="group" aria-label="Engage" className="flex flex-col gap-1">
+                {railOpen && <span className="hf-group-h">Engage</span>}
+                {(
+                  [
+                    ['flows', 'Flows', Route],
+                    ['designer', 'Campaigns', Megaphone],
+                  ] as [Page, string, typeof Megaphone][]
+                ).map(item)}
+              </div>
               <span className="hf-rule" aria-hidden="true" />
               {item(['analytics', 'Analytics', TrendingUp])}
               <span className="hf-rule" aria-hidden="true" />
@@ -426,7 +431,16 @@ export function DesignerShell() {
         {!bootError && page === 'products' && <ProductsView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && page === 'logos' && <LogosView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && page === 'analytics' && <AnalyticsHome tenant={tenant} />}
-        {!bootError && page === 'offers' && <OffersView key={tenant?.tenantId} tenant={tenant} />}
+        {!bootError && page === 'offers' && (
+          <OffersView
+            key={tenant?.tenantId}
+            tenant={tenant}
+            onOpenItem={(id, kind) => {
+              setPage(kind === 'flow' ? 'flows' : 'designer');
+              setOpenId(id);
+            }}
+          />
+        )}
         {!bootError && page === 'knowledge' && knowledge && (
           <KnowledgeBaseView
             knowledge={knowledge}

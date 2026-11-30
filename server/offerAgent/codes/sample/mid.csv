@@ -1,0 +1,50 @@
+mid,brand,legal_name,mcc,acquirer,is_aggregator,aliases
+SWG001RZP,Swiggy,BUNDL TECHNOLOGIES PVT LTD,5812,Razorpay,false,swiggy;swiggy food;bundl
+SWG002PAYU,Swiggy,BUNDL TECHNOLOGIES PVT LTD,5814,PayU,false,swiggy;swiggy food;bundl
+SWG003HDFC,Swiggy,BUNDL TECHNOLOGIES PVT LTD,5499,HDFC Bank,false,swiggy;swiggy genie;bundl
+SWG010RZP,Swiggy Instamart,BUNDL TECHNOLOGIES PVT LTD,5411,Razorpay,false,instamart;swiggy instamart;bundl
+ZMT001RZP,Zomato,ZOMATO LIMITED,5812,Razorpay,false,zomato;eternal
+ZMT002AXIS,Zomato,ZOMATO LIMITED,5814,Axis Bank,false,zomato;eternal
+BLK001RZP,Blinkit,BLINK COMMERCE PVT LTD,5411,Razorpay,false,blinkit;grofers
+ZPT001CF,Zepto,KIRANAKART TECHNOLOGIES PVT LTD,5411,Cashfree,false,zepto;kiranakart
+BBK001PAYU,BigBasket,SUPERMARKET GROCERY SUPPLIES PVT LTD,5411,PayU,false,bigbasket;bb now
+SBX001PINE,Starbucks,TATA STARBUCKS PVT LTD,5812,Pine Labs,false,starbucks;tata starbucks
+DOM001HDFC,Domino's,JUBILANT FOODWORKS LTD,5814,HDFC Bank,false,dominos;domino's pizza;jubilant
+AMZ001APAY,Amazon,AMAZON SELLER SERVICES PVT LTD,5399,Amazon Pay,false,amazon;amazon india;amzn
+AMZ002APAY,Amazon Prime,AMAZON SELLER SERVICES PVT LTD,4899,Amazon Pay,false,amazon prime;prime video;prime
+FLK001PAYU,Flipkart,FLIPKART INTERNET PVT LTD,5399,PayU,false,flipkart
+MYN001PAYU,Myntra,MYNTRA DESIGNS PVT LTD,5651,PayU,false,myntra
+NYK001RZP,Nykaa,FSN E-COMMERCE VENTURES LTD,5977,Razorpay,false,nykaa
+CRM001RZP,Croma,INFINITI RETAIL LTD,5732,Razorpay,false,croma;infiniti retail
+IGO001JUSP,IndiGo,INTERGLOBE AVIATION LTD,3206,Juspay,false,indigo;6e;interglobe
+AIR001JUSP,Air India,AIR INDIA LTD,3020,Juspay,false,air india;ai
+MMT001PAYU,MakeMyTrip,MAKEMYTRIP INDIA PVT LTD,4722,PayU,false,makemytrip;mmt
+GIB001PAYU,Goibibo,IBIBO GROUP PVT LTD,4722,PayU,false,goibibo;ibibo
+IRC001SBI,IRCTC,INDIAN RAILWAY CATERING AND TOURISM CORP,4112,SBI,false,irctc;indian railways;train tickets
+OYO001RZP,OYO,ORAVEL STAYS LTD,7011,Razorpay,false,oyo;oyo rooms;oravel
+UBR001RZP,Uber,UBER INDIA SYSTEMS PVT LTD,4121,Razorpay,false,uber;uber india
+OLA001RZP,Ola,ANI TECHNOLOGIES PVT LTD,4121,Razorpay,false,ola;ola cabs;ani technologies
+RPD001CF,Rapido,ROPPEN TRANSPORTATION SERVICES PVT LTD,4121,Cashfree,false,rapido;bike taxi
+BMS001PAYU,BookMyShow,BIGTREE ENTERTAINMENT PVT LTD,7832,PayU,false,bookmyshow;bms;bigtree
+PVR001HDFC,PVR INOX,PVR INOX LTD,7832,HDFC Bank,false,pvr;inox;cinema
+NFX001US,Netflix,NETFLIX INTERNATIONAL BV,4899,Adyen,false,netflix
+SPT001SE,Spotify,SPOTIFY AB,5815,Adyen,false,spotify
+OAI001US,OpenAI,OPENAI LLC,5734,Stripe,false,openai;chatgpt;gpt
+ANT001US,Anthropic,ANTHROPIC PBC,5734,Stripe,false,anthropic;claude;claude.ai
+APL001US,Apple,APPLE SERVICES,5818,Apple,false,apple;app store;itunes;icloud
+GGL001US,Google Play,GOOGLE PLAY,5818,Google,false,google play;play store;google
+STM001US,Steam,VALVE CORPORATION,5816,Adyen,false,steam;valve
+D11001RZP,Dream11,SPORTA TECHNOLOGIES PVT LTD,7995,Razorpay,false,dream11;sporta;fantasy cricket
+MPL001CF,MPL,GALACTUS FUNWARE TECHNOLOGY PVT LTD,7995,Cashfree,false,mpl;mobile premier league
+WZX001,WazirX,ZANMAI LABS PVT LTD,6051,Mobikwik,false,wazirx;zanmai;crypto exchange
+CSW001,CoinSwitch,BITCIPHER LABS LLP,6051,Cashfree,false,coinswitch;bitcipher;crypto
+ATL001APAY,Airtel,BHARTI AIRTEL LTD,4814,Airtel Payments Bank,false,airtel;airtel recharge;bharti
+JIO001RZP,Jio,RELIANCE JIO INFOCOMM LTD,4814,Razorpay,false,jio;jio recharge;reliance jio
+APL001RZP,Apollo Pharmacy,APOLLO PHARMACIES LTD,5912,Razorpay,false,apollo;apollo pharmacy;apollo 247
+PHE001PAYU,PharmEasy,API HOLDINGS LTD,5912,PayU,false,pharmeasy
+ZRD001RZP,Zerodha,ZERODHA BROKING LTD,6211,Razorpay,false,zerodha;kite
+URC001RZP,Urban Company,URBANCLAP TECHNOLOGIES INDIA PVT LTD,7230,Razorpay,false,urban company;urbanclap
+RZPMASTER01,Razorpay (aggregator master),RAZORPAY SOFTWARE PVT LTD,5999,Razorpay,true,razorpay;rzp;razorpay payments
+PAYUMASTER01,PayU (aggregator master),PAYU PAYMENTS PVT LTD,5999,PayU,true,payu;payu money
+CFMASTER01,Cashfree (aggregator master),CASHFREE PAYMENTS INDIA PVT LTD,5999,Cashfree,true,cashfree
+PTMMASTER01,Paytm (aggregator master),ONE97 COMMUNICATIONS LTD,5999,Paytm Payments,true,paytm;one97

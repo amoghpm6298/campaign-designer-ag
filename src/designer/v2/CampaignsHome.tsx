@@ -3,12 +3,28 @@
 // component, filtered by kind. Opening a card loads its campaign and its chat from the
 // server, exactly as it was left.
 import { useEffect, useState } from 'react';
-import { Calendar, MessageSquare, Plus, Repeat, Route, X } from 'lucide-react';
+import { Calendar, Megaphone, MessageSquare, Plus, Repeat, Route, X } from 'lucide-react';
 import { apiUrl } from '../api';
 import { fetchLogos, scopeNames, type LogoView } from './api';
 import type { KnowledgeBase, Tenant } from '../types';
 import { DesignerV2, loadChat, type Stored } from './DesignerV2';
 import { IntentModal, LOOK } from './IntentModal';
+import { OfferAskBar } from '../offers/OfferChat';
+import '../offers.css';
+
+/** What a flow or campaign could be, shown in turn in the ask bar. */
+const FLOW_HINTS = [
+  'Welcome new ACE cardholders who haven’t spent in 14 days…',
+  'Win back KLICK users who’ve gone quiet for 45 days…',
+  'Nudge Prosperity Edge spenders whose spend dropped…',
+  'Turn big purchases into EMI on PaisaSave…',
+];
+const CAMPAIGN_HINTS = [
+  'A Diwali spend push for MARQUEE cardholders…',
+  'Test a ₹100 cashback on first UPI spend for KLICK…',
+  'A year-end travel push for RESERV…',
+  'Get light ELITE+ users to a second purchase this month…',
+];
 import { intentLabel, type CampaignIntent, type IntentChoice } from './intent';
 import { KIND_LABEL, KIND_PLURAL, type CampaignKind } from './kind';
 import './v2.css';
@@ -74,7 +90,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
   const noun = KIND_LABEL[kind].toLowerCase();
   const states = STATES_BY_KIND[kind];
   // "New flow" / "New campaign" first asks what it is for.
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState<false | { brief?: string }>(false);
   const [list, setList] = useState<CampaignSummary[] | null>(null);
   const [filter, setFilter] = useState<CampaignState | 'all'>('all');
   // Tapping a card's intent tab shows only that intent; tapping it again shows all.
@@ -109,6 +125,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
         <IntentModal
           tenantId={tenant.tenantId}
           kind={kind}
+          initialBrief={choosing.brief}
           onClose={() => setChoosing(false)}
           onPick={(c) => {
             setChoosing(false);
@@ -136,7 +153,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
             {list ? ` · ${list.length} ${noun}${list.length === 1 ? '' : 's'}` : ''}
           </p>
         </div>
-        <button className="cv-btn primary" onClick={() => setChoosing(true)}>
+        <button className="cv-btn cv-home-new" onClick={() => setChoosing({})}>
           <Plus size={15} /> New {noun}
         </button>
       </header>
@@ -151,7 +168,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
               ? 'A flow runs all the time: say who should join and what they should do, and the designer builds it.'
               : 'A campaign is a one-time push between two dates: say what you want customers to do, and the designer builds it.'}
           </p>
-          <button className="cv-btn primary" onClick={() => setChoosing(true)}>
+          <button className="cv-btn cv-home-new" onClick={() => setChoosing({})}>
             <Plus size={15} /> Create your first {noun}
           </button>
         </div>
@@ -190,6 +207,14 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
         </div>
         </>
       )}
+      <div className="oa-dock">
+        <OfferAskBar
+          label={`Describe a new ${noun}`}
+          hints={kind === 'flow' ? FLOW_HINTS : CAMPAIGN_HINTS}
+          Icon={kind === 'flow' ? Route : Megaphone}
+          onOpen={() => setChoosing({})}
+        />
+      </div>
     </div>
   );
 }

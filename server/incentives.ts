@@ -18,6 +18,7 @@ import { campaignDir } from './campaignFiles';
 import type { TenantConfig } from './tenants';
 import { canonicalCondition, conditionSql, signalConditionProblem, signalConditionText, signalsFor, type Signal, type SignalCondition } from './signals';
 import { runWarehouseQuery, warehouseAvailable } from './warehouse';
+import { scopeContext, type Scope } from './logos';
 
 export type CostType = 'flat' | 'pctOfSpend' | 'interest' | 'cardFee';
 
@@ -60,6 +61,20 @@ export interface Incentive {
   status: 'live' | 'paused' | 'draft';
   /** Example data, not the bank's real offer. */
   mock?: boolean;
+  /** Which card logos it is for (absent = all cards). A flow or campaign may use it only if it covers all of theirs. */
+  scope?: Scope;
+  /** A soft label: a CVP (a standing benefit of the card) or an offer (targeted or time-bound). Nothing works differently. */
+  kind?: 'cvp' | 'offer';
+  /** The full configuration from the offer creation agent (server/offerAgent): lane, outcome, calculation, milestone, eligibility. */
+  spec?: Record<string, unknown>;
+  /** Who made it: the offer creation agent saves drafts only; a person approves them. */
+  madeBy?: 'agent' | 'ops';
+  /** The agent conversation it came from, to continue in chat. */
+  chatId?: string;
+  /** A draft that changes a live offer: approving it puts its content on that offer (same id, so flows keep it). */
+  replaces?: string;
+  approvedAt?: string;
+  approvedBy?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -353,6 +368,8 @@ export function checkIncentive(input: Partial<Incentive>, signals: Signal[]): { 
       terms: str(input.terms),
       offerLine,
       status,
+      ...(input.scope ? { scope: input.scope } : {}),
+      ...(input.kind === 'cvp' || input.kind === 'offer' ? { kind: input.kind } : {}),
     },
   };
 }
@@ -364,7 +381,9 @@ export function saveIncentive(tenant: MenuTenant & Pick<TenantConfig, 'warehouse
   if (!incentive) return { ok: false, error: problems[0], problems };
   const menu = incentivesFor(tenant, dir);
   const prev = menu.find((i) => i.id === incentive.id);
-  const saved: Incentive = { ...incentive, updatedAt: new Date().toISOString(), updatedBy: by };
+  if (prev?.status === 'draft' && incentive.status === 'live') return { ok: false, error: 'A draft goes live only through Approve and go live on its page.', problems: ['A draft goes live only through Approve and go live on its page.'] };
+  const keep = prev ? { spec: prev.spec, madeBy: prev.madeBy, chatId: prev.chatId, replaces: prev.replaces, approvedAt: prev.approvedAt, approvedBy: prev.approvedBy } : {};
+  const saved: Incentive = JSON.parse(JSON.stringify({ ...keep, ...incentive, updatedAt: new Date().toISOString(), updatedBy: by }));
   writeMenu(tenant.tenantId, prev ? menu.map((i) => (i.id === saved.id ? saved : i)) : [...menu, saved], dir);
   return { ok: true, incentive: saved };
 }
@@ -373,9 +392,57 @@ export function saveIncentive(tenant: MenuTenant & Pick<TenantConfig, 'warehouse
 export function setIncentiveStatus(tenant: MenuTenant, id: string, status: Incentive['status'], by = 'ops', dir = incentivesDir()): { ok: boolean; error?: string } {
   if (!['live', 'paused', 'draft'].includes(status)) return { ok: false, error: 'Unknown status.' };
   const menu = incentivesFor(tenant, dir);
-  if (!menu.some((i) => i.id === id)) return { ok: false, error: `No offer "${id}".` };
+  const cur = menu.find((i) => i.id === id);
+  if (!cur) return { ok: false, error: `No offer "${id}".` };
+  // Going live is approval's job alone (approveIncentive): a draft can't be switched on here.
+  if (status === 'live' && cur.status === 'draft') return { ok: false, error: 'A draft goes live only through Approve and go live on its page.' };
   writeMenu(tenant.tenantId, menu.map((i) => (i.id === id ? { ...i, status, updatedAt: new Date().toISOString(), updatedBy: by } : i)), dir);
   return { ok: true };
+}
+
+/**
+ * Saves a draft made by the offer creation agent. Always a draft: there is no way to pass a status. A second save of
+ * the same conversation's offer updates its draft, never a live offer.
+ */
+export function saveAgentDraft(tenant: MenuTenant & Pick<TenantConfig, 'warehouse'>, input: Partial<Incentive>, by: string, dir = incentivesDir()): { ok: boolean; error?: string; problems?: string[]; incentive?: Incentive } {
+  if (!tenant.incentives) return { ok: false, error: 'This bank has no offer menu.' };
+  const menu = incentivesFor(tenant, dir);
+  const prev = menu.find((i) => i.id === input.id);
+  if (prev && prev.status !== 'draft') return { ok: false, error: `"${prev.label}" is ${prev.status}; the agent can only change drafts.` };
+  const { incentive, problems } = checkIncentive({ ...input, status: 'draft' }, signalsFor(tenant));
+  if (!incentive) return { ok: false, error: problems[0], problems };
+  const saved: Incentive = JSON.parse(JSON.stringify({ ...incentive, status: 'draft', madeBy: 'agent', spec: input.spec, chatId: input.chatId, replaces: input.replaces, updatedAt: new Date().toISOString(), updatedBy: by }));
+  writeMenu(tenant.tenantId, prev ? menu.map((i) => (i.id === saved.id ? saved : i)) : [...menu, saved], dir);
+  return { ok: true, incentive: saved };
+}
+
+/**
+ * The only way an offer goes live: a person taps Approve and go live on a draft. A draft that changes a live offer
+ * puts its content on that offer (same id, so flows and campaigns that use it keep it) and is then removed.
+ */
+export function approveIncentive(tenant: MenuTenant, id: string, by: string, dir = incentivesDir()): { ok: boolean; error?: string; id?: string } {
+  const menu = incentivesFor(tenant, dir);
+  const d = menu.find((i) => i.id === id);
+  if (!d) return { ok: false, error: `No offer "${id}".` };
+  if (d.status !== 'draft') return { ok: false, error: `"${d.label}" is not a draft.` };
+  const now = new Date().toISOString();
+  const target = d.replaces ? menu.find((i) => i.id === d.replaces) : undefined;
+  if (target) {
+    const merged: Incentive = { ...d, id: target.id, replaces: undefined, status: 'live', approvedAt: now, approvedBy: by, updatedAt: now, updatedBy: by };
+    writeMenu(tenant.tenantId, menu.filter((i) => i.id !== d.id).map((i) => (i.id === target.id ? merged : i)), dir);
+    return { ok: true, id: target.id };
+  }
+  writeMenu(tenant.tenantId, menu.map((i) => (i.id === id ? { ...i, status: 'live' as const, approvedAt: now, approvedBy: by, updatedAt: now, updatedBy: by } : i)), dir);
+  return { ok: true, id };
+}
+
+/** Whether an offer covers every card logo of a flow's or campaign's scope (an offer with no scope is for all cards). */
+export function coversScope(i: Incentive, scope: Scope | null | undefined): boolean {
+  if (!i.scope || 'all' in i.scope) return true;
+  if (!scope) return true; // scope not settled yet: the build refuses without one
+  if ('all' in scope) return false;
+  const mine = new Set(i.scope.logos);
+  return scope.logos.every((l) => mine.has(l));
 }
 
 /** Valid for the campaign's dates (spend is each campaign's own budget, not the offer's): live, and running at least over the whole window (or, with no dates, live today). */
@@ -392,9 +459,10 @@ export function incentiveProblems(i: Incentive, signals: Signal[]): string[] {
 }
 
 /** How many of a group's customers meet the offer's requirements, and its targeting. Needs the warehouse. */
-export function qualifyingShare(bank: string, signals: Signal[], groupSql: string, i: Incentive): { size: number; meetRequires: number; qualify: number; checkedBy: string[] } | { error: string } {
+export function qualifyingShare(bank: string, signals: Signal[], groupSql: string, i: Incentive, scope?: Scope | null): { size: number; meetRequires: number; qualify: number; checkedBy: string[] } | { error: string } {
   if (!warehouseAvailable(bank)) return { error: 'No data access for this bank.' };
-  const conds = (list: SignalCondition[]) => list.map((c) => conditionSql(signals, c)).filter((x): x is string => !!x);
+  const ctx = scopeContext(scope);
+  const conds = (list: SignalCondition[]) => list.map((c) => conditionSql(signals, c, ctx)).filter((x): x is string => !!x);
   const req = conds(i.requires);
   const all = [...req, ...conds(i.eligibility)];
   const inner = groupSql.trim().replace(/;+\s*$/, '');

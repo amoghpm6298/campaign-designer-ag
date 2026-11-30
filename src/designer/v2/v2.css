@@ -1049,3 +1049,4 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .ah-examples > span:first-child { font-size: 12.5px; color: var(--text-faint, #667085); margin-right: 2px; }
 .ah-chip { font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border, #e4e7ec); background: var(--surface, #fff); color: var(--text-muted, #475467); }
 .ah-note { margin-top: 22px; font-size: 13px; color: var(--text-faint, #667085); }
+.hf-group-h { display: block; padding: 2px 12px 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #98a2b3; }

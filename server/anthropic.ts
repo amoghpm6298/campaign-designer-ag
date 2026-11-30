@@ -584,3 +584,33 @@ export function humaniseModelError(raw: string): { message: string; action?: str
   // Unrecognised. Show what the provider said, without the envelope.
   return { message: inner.slice(0, 300) };
 }
+
+/**
+ * One Messages API call with the request body as given (tools, output_config...),
+ * returning the response as the API sends it: content blocks, stop_reason, usage.
+ * For the offer creation agent (server/offerAgent), which runs its own tool loop.
+ * The model defaults to the configured Sonnet.
+ */
+export async function messagesRaw(body: Record<string, unknown>, timeoutMs = 180_000): Promise<{ content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[]; stop_reason?: string; usage?: unknown; model?: string }> {
+  const key = apiKey();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': API_VERSION },
+      body: JSON.stringify({ model: resolveModel(), ...body }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new AnthropicCallError(`Anthropic API error ${res.status}: ${text.slice(0, 400)}`, res.status);
+    }
+    return (await res.json()) as Awaited<ReturnType<typeof messagesRaw>>;
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw new AnthropicCallError(`Anthropic API call timed out after ${Math.round(timeoutMs / 1000)}s.`);
+    throw e;
+  } finally {
+    clearTimeout(timeout);
+  }
+}

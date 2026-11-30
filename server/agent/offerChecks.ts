@@ -5,7 +5,8 @@ import type { CampaignContext, CampaignObject } from './types';
 import type { BpStep } from '../blueprint';
 import type { TenantConfig } from '../tenants';
 import { walkSteps } from './stepIds';
-import { incentivesFor, qualifyingShare, validFor } from '../incentives';
+import { coversScope, incentivesFor, qualifyingShare, validFor } from '../incentives';
+import { logosFor, scopeText } from '../logos';
 import { signalsFor } from '../signals';
 import { warehouseAvailable } from '../warehouse';
 import { bucketContext, currentEntries } from '../../src/designer/v2/contextView';
@@ -48,12 +49,13 @@ export function offerProblems(campaign: CampaignObject, context: CampaignContext
         return;
       }
       if (!validFor(inc, campaign.schedule, todayIST())) problems.push(`${step}: the offer "${inc.label}" isn't valid for the campaign's dates (${inc.validFrom} to ${inc.validTo}) or is paused. Choose another offer or change the dates.`);
+      if (!coversScope(inc, campaign.scope)) problems.push(`${step}: the offer "${inc.label}" is for ${scopeText(inc.scope, logosFor(tenant as never))} only; this ${campaign.kind === 'flow' ? 'flow' : 'campaign'} is for ${scopeText(campaign.scope, logosFor(tenant as never))}. Choose an offer for all of its cards, or remove it.`);
       if (campaign.goal && !inc.fitsGoals.includes(campaign.goal.eventType)) problems.push(`${step}: the offer "${inc.label}" is earned by ${inc.trigger.action.replace('_', ' ')}, which doesn't serve the goal "${campaign.goal.eventType}". Choose an offer whose trigger fits the goal.`);
       const words = `${String(s.copy ?? '')} ${String(s.cta ?? '')}`;
       if (AMOUNT.test(words)) problems.push(`${step}: the copy states an amount or rate. Remove it: the system adds the offer's exact line ("${inc.offerLine}") after your copy. Write copy that leads into it.`);
       const sql = views[lane.id]?.sql;
       if (bank && sql) {
-        const q = qualifyingShare(bank, signals, sql, inc);
+        const q = qualifyingShare(bank, signals, sql, inc, campaign.scope);
         if (!('error' in q) && q.size) {
           const share = q.qualify / q.size;
           if (share < MIN_QUALIFYING_SHARE)

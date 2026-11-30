@@ -1,0 +1,273 @@
+// Creating or changing a CVP or offer by chatting with the offer creation agent (server/offerAgent).
+// A floating ask bar at the bottom of CVP & Offers; sending from it opens a full-page conversation: the chat on the
+// left, the offer filling in on the right. The agent can only save a Draft: the manager makes it live by opening
+// the offer and approving it.
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowUp, Gift, Sparkles, X, type LucideIcon } from 'lucide-react';
+import { apiUrl } from '../api';
+import { Markdown } from '../v2/Markdown';
+
+/** What you can ask for, shown in turn in the ask bar. */
+export const OFFER_HINTS = [
+  'Go live with a new CVP…',
+  'Create a targeted offer for KLICK cardholders…',
+  'Add 5X points on dining this festive season…',
+  'Give ₹500 cashback on spending ₹20,000 in a month…',
+];
+
+export interface ChatOfferView {
+  key: string;
+  name: string;
+  lane: string | null;
+  supported: boolean;
+  outcome: string | null;
+  label: 'cvp' | 'offer' | null;
+  cards: string | null;
+  summary: string;
+  customerLine: string | null;
+  missing: string[];
+  errors: string[];
+  ready: boolean;
+  incentiveId: string | null;
+  replaces: string | null;
+  started: boolean;
+}
+interface ChatView {
+  chatId: string;
+  turns: { role: 'user' | 'assistant'; text: string }[];
+  offers: ChatOfferView[];
+  activeOffer: string;
+}
+
+/** What the agent is doing, in the manager's words. */
+const DOING: Record<string, string> = {
+  list_card_logos: 'Checking your card logos',
+  list_reward_currencies: 'Checking your reward points',
+  list_funding_accounts: 'Checking your cashback account',
+  list_existing_offers: 'Looking at your current offers',
+  base_on_existing: 'Opening the offer to change',
+  start_offer: 'Setting up the offer',
+  update_offer_spec: 'Filling in the offer',
+  set_offer_details: 'Writing the customer line and terms',
+  find_mcc_codes: 'Finding the merchant categories',
+  find_mids: 'Finding the merchants',
+  read_playbook: 'Reading the rules for this offer type',
+  save_draft: 'Saving the draft',
+};
+
+/**
+ * A floating bar at the bottom of a page: it reads like an ask box (its text cycles through what you can do) but
+ * is a button: tapping it opens the page's wizard. Used on CVP & Offers, Flows and Campaigns.
+ */
+export function OfferAskBar({ onOpen, hints = OFFER_HINTS, label = 'Create a CVP or offer', Icon = Gift }: { onOpen: () => void; hints?: string[]; label?: string; Icon?: LucideIcon }) {
+  const [hint, setHint] = useState(0);
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const t = setInterval(() => setHint((h) => (h + 1) % hints.length), 3200);
+    return () => clearInterval(t);
+  }, [hints.length]);
+  return (
+    <button type="button" className="oa-bar" aria-label={label} onClick={onOpen}>
+      {/* The tab's own icon (the sidebar's), so the bar reads as part of this page. */}
+      <Icon className="oa-spark" aria-hidden="true" />
+      <span className="oa-hint">{hints[hint % hints.length]}</span>
+      <span className="oa-send" aria-hidden="true">
+        <ArrowUp />
+      </span>
+    </button>
+  );
+}
+
+async function runTurn(tenantId: string, chatId: string | null, text: string, on: { tool: (name: string) => void; chat: (id: string) => void; saved: () => void }): Promise<ChatView> {
+  const res = await fetch(apiUrl('/api/offer-agent/turn'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId, chatId, text }) });
+  if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Request failed (${res.status}).`);
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i: number;
+    while ((i = buf.indexOf('\n\n')) !== -1) {
+      const frame = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const ev = frame.split('\n').find((l) => l.startsWith('event:'))?.slice(6).trim();
+      const data = frame.split('\n').find((l) => l.startsWith('data:'));
+      if (!data) continue;
+      const p = JSON.parse(data.slice(5));
+      if (ev === 'event') {
+        if (p.type === 'tool') on.tool(p.name);
+        if (p.type === 'chat') on.chat(p.id);
+        if (p.type === 'saved') on.saved();
+      } else if (ev === 'result') return p as ChatView;
+      else if (ev === 'error') throw new Error(p.error);
+    }
+  }
+  throw new Error('The connection closed before the agent answered. Try again.');
+}
+
+export function OfferChatModal(props: { tenantId: string; first?: string; chatId?: string; onClose: () => void; onSaved: () => void; onOpenOffer: (id: string) => void }) {
+  const [view, setView] = useState<ChatView | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const [doing, setDoing] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const chatId = useRef<string | null>(props.chatId ?? null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const busy = pending != null;
+
+  const send = async (t: string) => {
+    setPending(t);
+    setError(null);
+    setDoing('Reading your request');
+    try {
+      const v = await runTurn(props.tenantId, chatId.current, t, {
+        tool: (n) => setDoing(DOING[n] ?? 'Working on it'),
+        chat: (id) => (chatId.current = id),
+        saved: props.onSaved,
+      });
+      chatId.current = v.chatId;
+      setView(v);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPending(null);
+      setDoing(null);
+    }
+  };
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return; // once, even when React runs effects twice in development
+    started.current = true;
+    if (props.chatId) {
+      fetch(apiUrl(`/api/offer-agent/chat?tenantId=${encodeURIComponent(props.tenantId)}&chatId=${encodeURIComponent(props.chatId)}`))
+        .then((r) => r.json())
+        .then((v) => (v.error ? setError(v.error) : setView(v)))
+        .catch(() => setError('Could not open the conversation.'));
+    }
+    if (props.first) send(props.first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'end' });
+  }, [view, pending]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && !busy && props.onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [busy, props]);
+
+  const turns = view?.turns ?? [];
+  const offers = (view?.offers ?? []).filter((o) => o.started || o.incentiveId);
+  const saved = offers.filter((o) => o.incentiveId);
+
+  // On document.body: the page container would otherwise clip a fixed overlay to itself.
+  return createPortal(
+    <div className="im-back oa-back" onMouseDown={(e) => e.target === e.currentTarget && !busy && props.onClose()}>
+      <div className="oa-modal" role="dialog" aria-modal="true" aria-label="Create with the offer agent">
+        <header className="oa-head">
+          <div>
+            <h2>
+              <Sparkles aria-hidden="true" /> Offer agent
+            </h2>
+            <p>Describe the CVP or offer. The agent saves it as a draft; you make it live from its page.</p>
+          </div>
+          <button className="fpm-x" aria-label="Close" disabled={busy} onClick={props.onClose}>
+            <X />
+          </button>
+        </header>
+        <div className="oa-split">
+          <section className="oa-chat" aria-label="Conversation">
+            <div className="oa-turns" aria-live="polite">
+              {turns.map((t, i) => (
+                <div key={i} className={`oa-turn ${t.role}`}>
+                  {t.role === 'assistant' ? <Markdown text={t.text} /> : <p>{t.text}</p>}
+                </div>
+              ))}
+              {pending && (
+                <div className="oa-turn user">
+                  <p>{pending}</p>
+                </div>
+              )}
+              {busy && (
+                <div className="oa-doing">
+                  <span className="oa-dot" aria-hidden="true" /> {doing}…
+                </div>
+              )}
+              {error && <div className="oa-error">{error}</div>}
+              <div ref={endRef} />
+            </div>
+            <form
+              className="oa-compose"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const v = text.trim();
+                if (!v || busy) return;
+                setText('');
+                send(v);
+              }}
+            >
+              <textarea
+                aria-label="Reply to the offer agent"
+                rows={2}
+                value={text}
+                placeholder={busy ? 'The agent is working…' : 'Reply, or say “yes” to accept its suggestions'}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    (e.currentTarget.form as HTMLFormElement).requestSubmit();
+                  }
+                }}
+              />
+              <button type="submit" className="oa-send" aria-label="Send" disabled={busy || !text.trim()}>
+                <ArrowUp aria-hidden="true" />
+              </button>
+            </form>
+          </section>
+          <aside className="oa-preview" aria-label="The offer so far">
+            {!offers.length && <p className="oa-empty">The offer appears here as the agent fills it in.</p>}
+            {offers.map((o) => (
+              <article key={o.key} className="oa-offer">
+                <div className="oa-badges">
+                  {o.label && <span className={`of-kind ${o.label}`}>{o.label === 'cvp' ? 'CVP' : 'Offer'}</span>}
+                  {o.lane && <span className="of-type">{o.lane}</span>}
+                  {o.incentiveId ? <span className="of-status draft">Draft saved</span> : o.ready ? <span className="of-status ready">Ready to save</span> : null}
+                </div>
+                <h3>{o.name}</h3>
+                {o.cards && <div className="oa-cards">For {o.cards}</div>}
+                {o.customerLine && <p className="of-line">“{o.customerLine}”</p>}
+                <pre className="oa-summary">{o.summary.split('\n').slice(1).join('\n')}</pre>
+                {!o.incentiveId && (o.missing.length > 0 || o.errors.length > 0) && (
+                  <div className="oa-missing">
+                    <b>Still to settle</b>
+                    <ul>
+                      {[...o.errors, ...o.missing].slice(0, 8).map((m) => (
+                        <li key={m}>{m}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {o.incentiveId && (
+                  <button className="oa-open" onClick={() => props.onOpenOffer(o.incentiveId!)}>
+                    Open the draft to approve
+                  </button>
+                )}
+              </article>
+            ))}
+          </aside>
+        </div>
+        <footer className="oa-foot">
+          <span>{saved.length ? `${saved.length} draft${saved.length === 1 ? '' : 's'} saved. A draft goes live only when you approve it on its page.` : 'Nothing is saved until the agent saves a draft.'}</span>
+          <button className="oa-done" disabled={busy} onClick={props.onClose}>
+            Done
+          </button>
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  );
+}

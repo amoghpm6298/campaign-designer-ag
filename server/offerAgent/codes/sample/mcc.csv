@@ -1,0 +1,106 @@
+code,description,group,subgroup,synonyms
+3000-3350,Airlines and air carriers (brand-specific codes),travel,air,flights;flight tickets;airline;airfare;plane
+4511,Airlines and air carriers,travel,air,flights;flight tickets;airline;airfare;plane
+4582,Airports flying fields and airport terminals,travel,air,airport;lounge;airport fees
+3351-3500,Car rental agencies (brand-specific codes),travel,car_rental,car rental;rent a car;hire car;self drive
+7512,Automobile rental agency,travel,car_rental,car rental;rent a car;hire car;self drive
+3501-3999,Hotels motels and resorts (brand-specific codes),travel,hotels,hotel;stay;resort;lodging;accommodation
+7011,Hotels motels resorts and lodging,travel,hotels,hotel;stay;resort;lodging;accommodation;homestay
+4722,Travel agencies and tour operators,travel,agencies,travel booking;holiday package;tour;ota;booking site;makemytrip;goibibo
+4112,Passenger railways,travel,rail,train;railway;irctc;rail tickets
+4131,Bus lines,travel,bus,bus tickets;intercity bus;redbus;coach
+4411,Cruise lines,travel,cruise,cruise;ship;ferry holiday
+4111,Local and suburban commuter transport including ferries,transport,transit,metro;local train;commute;ferry;public transport
+4121,Taxicabs and limousines,transport,cabs,cab;taxi;uber;ola;rapido;auto rickshaw;ride hailing
+4784,Tolls and bridge fees,transport,tolls,toll;fastag;highway toll
+7523,Parking lots and garages,transport,parking,parking;car park
+4789,Transportation services not elsewhere classified,transport,other,transport services;logistics;courier
+5541,Service stations,fuel,fuel,petrol pump;fuel;gas station;petrol;diesel
+5542,Automated fuel dispensers,fuel,fuel,fuel;petrol;automated pump
+5552,Electric vehicle charging,fuel,ev_charging,ev charging;electric car charging;charger
+5812,Eating places and restaurants,food,restaurants,restaurant;dining;dine in;food;food delivery;food apps;swiggy;zomato
+5814,Fast food restaurants,food,fast_food,fast food;quick service;burger;pizza;food delivery;food apps;takeaway
+5813,Drinking places bars taverns nightclubs,food,bars,bar;pub;alcohol;drinks;nightclub;liquor
+5811,Caterers,food,catering,catering;caterer;party food
+5462,Bakeries,food,bakery,bakery;cakes;bread
+5441,Candy nut and confectionery stores,food,sweets,sweets;mithai;chocolate;confectionery
+5499,Miscellaneous food stores convenience and specialty markets,food,specialty,convenience store;food store;specialty food;dairy;food delivery
+5411,Grocery stores and supermarkets,groceries,supermarket,grocery;groceries;supermarket;kirana;quick commerce;10 minute delivery;blinkit;zepto;instamart;bigbasket
+5422,Freezer and locker meat provisioners,groceries,meat,meat;fish;butcher
+5921,Package stores beer wine and liquor,groceries,liquor,liquor store;alcohol;wine;beer;theka
+5399,Miscellaneous general merchandise,shopping,marketplace,online shopping;marketplace;amazon;flipkart;ecommerce;general store
+5311,Department stores,shopping,department,department store;mall;shoppers stop;lifestyle
+5310,Discount stores,shopping,discount,discount store;dmart;value store
+5300,Wholesale clubs,shopping,wholesale,wholesale;cash and carry;metro wholesale
+5651,Family clothing stores,shopping,fashion,clothes;clothing;apparel;fashion;myntra;ajio
+5691,Mens and womens clothing stores,shopping,fashion,clothes;clothing;apparel;fashion
+5661,Shoe stores,shopping,fashion,shoes;footwear;sneakers
+5944,Jewelry watch clock and silverware stores,shopping,jewelry,jewellery;jewelry;gold;watches;tanishq
+5732,Electronics stores,shopping,electronics,electronics;gadgets;mobile phone;laptop;tv;croma;reliance digital
+5722,Household appliance stores,shopping,electronics,appliances;fridge;washing machine;ac
+5045,Computers peripherals and software,shopping,electronics,computer;laptop;peripherals;hardware
+5712,Furniture and home furnishings stores,shopping,home,furniture;home decor;ikea;pepperfry
+5200,Home supply warehouse stores,shopping,home,home improvement;hardware store;diy
+5977,Cosmetic stores,shopping,beauty,cosmetics;beauty;makeup;nykaa;skincare
+5942,Book stores,shopping,books,books;bookstore
+5945,Hobby toy and game shops,shopping,toys,toys;games shop;hobby
+5995,Pet shops pet food and supplies,shopping,pets,pet supplies;pet food;pet shop
+5992,Florists,shopping,gifts,flowers;florist;bouquet
+5947,Gift card novelty and souvenir shops,shopping,gifts,gifts;souvenirs;gift shop
+5999,Miscellaneous and specialty retail stores,shopping,other,retail;specialty store;misc shopping
+5815,Digital goods media books movies music,digital,media,ebooks;digital music;digital movies;audiobooks;kindle
+5816,Digital goods games,digital,games,in-game purchases;game credits;steam;video games;gaming
+5817,Digital goods applications excluding games,digital,apps,app store;apps;play store;in-app purchase
+5818,Digital goods large digital goods merchant,digital,large_merchant,app store;apple;google play;digital purchases
+5734,Computer software stores,digital,software,software;saas;ai tools;chatgpt;openai;anthropic;claude;developer tools;cloud
+5735,Record stores,digital,media,music;records
+4899,Cable satellite and other pay television and radio,digital,subscriptions,streaming;netflix;ott;cable tv;dth;subscription
+7372,Computer programming data processing and integrated systems design,digital,software,cloud services;hosting;saas;data processing;api
+7832,Motion picture theaters,entertainment,movies,movies;cinema;pvr;inox;bookmyshow;film tickets
+7922,Theatrical producers and ticket agencies,entertainment,events,event tickets;concert;show;theatre;bookmyshow
+7941,Commercial sports and sports clubs,entertainment,sports,sports tickets;cricket match;stadium;sports club
+7996,Amusement parks circuses and carnivals,entertainment,amusement,amusement park;theme park;water park
+7997,Membership clubs sports recreation and golf,entertainment,clubs,gym;club membership;golf;fitness club
+7991,Tourist attractions and exhibits,entertainment,attractions,museum;tourist attraction;exhibition
+7994,Video game arcades,entertainment,arcade,arcade;gaming zone
+7995,Betting including lottery tickets casino chips off-track betting and wagers,gambling,betting,betting;gambling;casino;lottery;fantasy sports;dream11;wagering;poker;rummy
+7800,Government-owned lotteries,gambling,lottery,lottery;state lottery
+7801,Government-licensed online casinos,gambling,casino,online casino;casino
+7802,Government-licensed horse and dog racing,gambling,racing,horse racing;race betting
+6051,Quasi cash and cryptocurrency purchases,quasi_cash,crypto,crypto;cryptocurrency;bitcoin;wazirx;coinswitch;quasi cash;foreign currency;travellers cheques
+6540,Non-financial institutions stored value card purchase and load,quasi_cash,wallet_load,wallet load;top up wallet;prepaid load;gift card load;paytm wallet
+4829,Wire transfers and money orders,quasi_cash,money_transfer,money transfer;remittance;wire transfer;send money
+6012,Financial institutions merchandise and services,financial,banking,bank;loan repayment;emi payment;financial services
+6211,Security brokers and dealers,financial,investments,stocks;trading;mutual funds;zerodha;groww;broker;investments
+6300,Insurance sales underwriting and premiums,financial,insurance,insurance;premium;policy;lic
+6010,Manual cash disbursement at financial institutions,cash,manual,cash withdrawal;bank counter cash
+6011,Automated cash disbursements ATM,cash,atm,atm;cash withdrawal;cash
+4814,Telecommunication services including prepaid phone,bills,telecom,mobile recharge;phone bill;postpaid;airtel;jio;vi;telecom
+4816,Computer network and information services,bills,internet,broadband;internet;isp;wifi
+4900,Utilities electric gas water and sanitary,bills,utilities,electricity bill;water bill;gas bill;utilities
+9311,Tax payments,bills,government,tax;income tax;gst payment
+9399,Government services not elsewhere classified,bills,government,government fees;challan;passport fees;municipal
+9402,Postal services government only,bills,government,post office;speed post
+8211,Elementary and secondary schools,education,schools,school fees;school
+8220,Colleges universities and professional schools,education,college,college fees;university;tuition
+8299,Schools and educational services not elsewhere classified,education,courses,online course;coaching;edtech;byjus;unacademy;classes
+8062,Hospitals,health,hospitals,hospital;surgery;inpatient
+8011,Doctors and physicians,health,doctors,doctor;consultation;clinic;physician
+8021,Dentists and orthodontists,health,dental,dentist;dental
+8071,Medical and dental laboratories,health,diagnostics,lab test;diagnostics;blood test;pathology
+5912,Drug stores and pharmacies,health,pharmacy,pharmacy;medicines;chemist;apollo pharmacy;pharmeasy;1mg
+8099,Medical services and health practitioners not elsewhere classified,health,other,health services;therapy;wellness
+7230,Beauty and barber shops,services,personal_care,salon;haircut;barber;spa;urban company
+7298,Health and beauty spas,services,personal_care,spa;massage;wellness
+7210,Laundry cleaning and garment services,services,laundry,laundry;dry cleaning
+7349,Cleaning maintenance and janitorial services,services,home_services,cleaning;housekeeping;pest control
+1520,General contractors residential and commercial,services,home_services,contractor;renovation;construction
+7299,Miscellaneous personal services,services,other,personal services;misc services
+7399,Business services not elsewhere classified,services,business,business services;b2b services
+7311,Advertising services,services,business,ads;advertising;google ads;facebook ads;marketing
+8999,Professional services not elsewhere classified,services,professional,professional services;consulting;legal;accounting
+8398,Charitable and social service organizations,charity,donations,donation;charity;ngo;fundraising
+8661,Religious organizations,charity,religious,temple donation;religious donation;church
+5013,Motor vehicle supplies and new parts,auto,parts,car parts;bike parts;spares
+5511,Car and truck dealers new and used,auto,dealers,car dealer;new car;used car
+7538,Automotive service shops,auto,service,car service;bike service;mechanic;garage

@@ -19,7 +19,7 @@ import { forAgent, type BankLink } from '../links';
 import { signalsFor, signalsForAgent } from '../signals';
 import { logoForAgent, logosFor, parseScope, scopeText, shortLogoName, withinScope } from '../logos';
 import { parseAnalytics, runChart } from '../analytics';
-import { incentiveForAgent, incentivesFor, qualifyingShare, validFor } from '../incentives';
+import { incentiveForAgent, incentivesFor, qualifyingShare, validFor, coversScope } from '../incentives';
 import { todayIST } from './schedule';
 import { costLine, offerProblems } from './offerChecks';
 import { funnelReport } from '../costModel';
@@ -691,7 +691,8 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
       const all = incentivesFor(env.tenant);
       if (!all.length) return { state, ok: true, summary: 'No incentive menu', forModel: 'This bank has no incentive menu: campaigns persuade with communication only. Never offer or invent an incentive.' };
       const signals = signalsFor(env.tenant);
-      const valid = all.filter((i) => validFor(i, state.campaign.schedule, todayIST())).sort((a, b) => a.maxCostPerCustomer - b.maxCostPerCustomer);
+      // Only offers that cover every card logo this campaign is for (an ACE-only offer can't go to ELITE+ holders).
+      const valid = all.filter((i) => validFor(i, state.campaign.schedule, todayIST()) && coversScope(i, state.campaign.scope)).sort((a, b) => a.maxCostPerCustomer - b.maxCostPerCustomer);
       const bucketId = typeof input.bucketId === 'string' ? input.bucketId : '';
       const sizing = bucketId ? bucketContext(state.context.entries)[bucketId]?.sql : undefined;
       let note = '';
@@ -700,7 +701,7 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
       const list = valid.map((i) => {
         const base = incentiveForAgent(i, signals);
         if (!bucketId || !sizing || !env.warehouseBank) return base;
-        const q = qualifyingShare(env.warehouseBank, signals, sizing, i);
+        const q = qualifyingShare(env.warehouseBank, signals, sizing, i, state.campaign.scope);
         if ('error' in q) return { ...base, qualifying: q.error };
         const pct = (n: number) => (q.size ? Math.round((100 * n) / q.size) : 0);
         return { ...base, qualifying: { bucketSize: q.size, meetRequirements: q.meetRequires, meetRequirementsPct: pct(q.meetRequires), qualify: q.qualify, qualifyPct: pct(q.qualify) } };
@@ -712,7 +713,7 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
         doneTitle: "Checked the bank's offers",
         summary: `${list.length} offer${list.length === 1 ? '' : 's'}${bucketId ? ` for ${bucketId}` : ''}`,
         result: list,
-        forModel: `${JSON.stringify(list)}${dropped ? ` ${dropped} more not valid for the campaign's dates or paused.` : ''}${note} MOCK library: standard credit card offers with dummy figures.`,
+        forModel: `${JSON.stringify(list)}${dropped ? ` ${dropped} more not valid for the campaign's dates, paused, still drafts, or not for all of its cards.` : ''}${note} MOCK library: standard credit card offers with dummy figures.`,
       };
     }
 

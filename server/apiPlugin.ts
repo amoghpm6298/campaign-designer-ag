@@ -489,6 +489,52 @@ export function agentApiPlugin(): Plugin {
               return send(res, 400, { ok: false, error: (e as Error).message });
             }
           }
+          // Approve and go live: the ONLY way an offer becomes live (a person's button; the offer agent can't call it).
+          if (url === '/api/incentives/approve' && req.method === 'POST') {
+            const I = await load('incentives.ts');
+            const T = await load('tenants.ts');
+            const body = (await readBody(req)) as { tenantId?: string; id?: string };
+            const tenant = (T.resolveTenant as (id: string) => unknown)(String(body.tenantId ?? ''));
+            if (!tenant) return send(res, 400, { ok: false, error: 'Unknown bank.' });
+            const out = (I.approveIncentive as (t: unknown, id: string, by: string) => { ok: boolean })(tenant, String(body.id ?? ''), 'Campaign manager');
+            return send(res, out.ok ? 200 : 400, out);
+          }
+          // Which flows and campaigns use each offer (by id), for the offer's page.
+          if (url === '/api/incentives/usage' && req.method === 'GET') {
+            const F = await load('campaignFiles.ts');
+            const W = await load('agent/stepIds.ts');
+            const tenantId = new URL(req.url ?? '', 'http://x').searchParams.get('tenantId') ?? '';
+            const usage: Record<string, { id: string; name: string; kind: string; state: string }[]> = {};
+            for (const c of (F.listCampaigns as (t: string) => { sessionId: string; name: string; kind?: string; state?: string }[])(tenantId)) {
+              const camp = (F.loadStores as (id: string) => { campaign: { buckets?: { journey?: unknown }[]; everyoneElse?: { journey?: unknown } | null } | null })(c.sessionId).campaign;
+              const ids = new Set<string>();
+              for (const j of [...(camp?.buckets ?? []).map((b) => b.journey), camp?.everyoneElse?.journey])
+                (W.walkSteps as (s: unknown, fn: (st: Record<string, unknown>) => void) => void)(j, (st) => {
+                  if (st.kind === 'send' && typeof st.incentive === 'string') ids.add(st.incentive);
+                });
+              for (const id of ids) (usage[id] ||= []).push({ id: c.sessionId, name: c.name, kind: c.kind ?? 'campaign', state: c.state ?? 'draft' });
+            }
+            return send(res, 200, { usage });
+          }
+          // The offer creation agent (server/offerAgent): one turn, streamed (each tool it uses, then the conversation).
+          if (url === '/api/offer-agent/turn' && req.method === 'POST') {
+            const O = await load('offerAgent/index.ts');
+            const body = (await readBody(req)) as { tenantId?: string; chatId?: string; text?: string };
+            const text = String(body.text ?? '').trim();
+            if (!text) return send(res, 400, { error: 'Say what you would like to create or change.' });
+            return streamSse(res, (O.offerTurn as (t: string, c: string | null, x: string, by: string) => AsyncGenerator<unknown, unknown>)(String(body.tenantId ?? ''), body.chatId ? String(body.chatId) : null, text, 'Campaign manager'));
+          }
+          if (url === '/api/offer-agent/chat' && req.method === 'GET') {
+            const O = await load('offerAgent/index.ts');
+            const q = new URL(req.url ?? '', 'http://x').searchParams;
+            try {
+              const s = (O.loadChat as (t: string, id: string) => unknown)(q.get('tenantId') ?? '', q.get('chatId') ?? '');
+              if (!s) return send(res, 404, { error: 'That conversation no longer exists.' });
+              return send(res, 200, (O.chatView as (s: unknown) => unknown)(s));
+            } catch (e) {
+              return send(res, 400, { error: (e as Error).message });
+            }
+          }
           // An offer described in plain words → its fields, asking for whatever is missing. Nothing is saved.
           if (url === '/api/incentives/draft' && req.method === 'POST') {
             const D = await load('incentiveDraft.ts');
