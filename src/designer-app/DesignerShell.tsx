@@ -1,7 +1,7 @@
 // The standalone application shell: its own header, navigation and global
 // tenant selector. Nothing here comes from the ib-face-mock chrome.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, CreditCard, Gift, Library, Link2, Megaphone, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, X } from 'lucide-react';
+import { Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, TrendingUp, X } from 'lucide-react';
 import logo from '../assets/hyperfaceMark.jpeg';
 import {
   applyOverrides,
@@ -16,6 +16,7 @@ import { OffersView } from '../designer/OffersView';
 import { LinksView } from '../designer/LinksView';
 import { ProductsView } from '../designer/ProductsView';
 import { LogosView } from '../designer/LogosView';
+import { AnalyticsHome } from '../designer/AnalyticsHome';
 import { fetchLogos } from '../designer/v2/api';
 import { CommApprovalsView } from '../designer/CommApprovalsView';
 import { KnowledgeBaseView } from '../designer/KnowledgeBaseView';
@@ -29,7 +30,14 @@ import type { Capabilities, KnowledgeBase, Tenant } from '../designer/types';
 const tenantLabel = (t: Tenant) => `${t.displayName} (Data access: ${t.warehouseAccess ? 'Allowed' : 'Not allowed'})`;
 
 // 'flows' (always on) is the first page; 'designer' is Campaigns (one-time). Both list items and open one on the canvas.
-type Page = 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'approvals';
+const OPS: [Page, string, typeof Megaphone][] = [
+  ['logos', 'Card logos', CreditCard],
+  ['products', 'Products', Package],
+  ['links', 'Links', Link2],
+  ['knowledge', 'Knowledge Base', Library],
+  ['approvals', 'Comm approvals', ShieldCheck],
+];
+type Page = 'analytics' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'approvals';
 const isList = (p: Page) => p === 'flows' || p === 'designer';
 
 export function DesignerShell() {
@@ -74,6 +82,24 @@ export function DesignerShell() {
   // Persisted, because a collapsed rail that springs back open on every
   // reload is a preference the product keeps overruling.
   const [railOpen, setRailOpen] = useState(() => localStorage.getItem('hf-rail') !== 'collapsed');
+  // Ops is folded away by default; the choice is remembered. It opens by itself while one of its pages is showing.
+  const [opsOpen, setOpsOpen] = useState(() => {
+    try {
+      return localStorage.getItem('hf-ops') === 'open';
+    } catch {
+      return false;
+    }
+  });
+  const showOps = opsOpen || OPS.some(([k]) => k === page);
+  const toggleOps = () => {
+    const next = !showOps;
+    setOpsOpen(next);
+    try {
+      localStorage.setItem('hf-ops', next ? 'open' : 'closed');
+    } catch {
+      /* per-browser nicety only */
+    }
+  };
   useEffect(() => {
     localStorage.setItem('hf-rail', railOpen ? 'open' : 'collapsed');
   }, [railOpen]);
@@ -212,18 +238,10 @@ export function DesignerShell() {
             railOpen ? 'px-3' : 'px-0 items-center'
           }`}
         >
-          {(
-            [
-              ['flows', 'Flows', Route],
-              ['designer', 'Campaigns', Megaphone],
-              ['knowledge', 'Knowledge Base', Library],
-              ['links', 'Links', Link2],
-              ['offers', 'Offers', Gift],
-              ['products', 'Products', Package],
-              ['logos', 'Card logos', CreditCard],
-              ['approvals', 'Comm approvals', ShieldCheck],
-            ] as [Page, string, typeof Megaphone][]
-          ).map(([k, label, Icon]) => {
+          {(() => {
+          // The core of the product first: what the bank offers (CVPs and offers), the always-on journeys around
+          // them (flows), and one-time tries (campaigns). Then Analytics, the one blue item. The rest is Ops, folded away.
+          const item = ([k, label, Icon]: [Page, string, typeof Megaphone]) => {
             const on = page === k;
             return (
               <button
@@ -238,16 +256,19 @@ export function DesignerShell() {
                 className={`relative flex items-center rounded-lg transition-colors ${
                   railOpen ? 'gap-2.5 px-3 h-9 text-sm w-full' : 'justify-center w-9 h-9'
                 } ${
-                  on
-                    ? 'bg-primary-light text-primary font-medium'
-                    : 'text-[#667085] hover:bg-surface-subtle hover:text-text-secondary'
+                  k === 'analytics'
+                    ? `text-primary font-medium ${on ? 'bg-[#f2f4f7]' : 'hover:bg-surface-subtle'}`
+                    : on
+                      ? 'bg-[#f2f4f7] text-[#101828] font-medium'
+                      : 'text-[#667085] hover:bg-surface-subtle hover:text-text-secondary'
                 }`}
               >
                 {/* A 3px bar at the edge, not a filled row: at rail width a
                     solid fill on white reads as a button, not a selection. */}
-                {on && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-primary" />}
+                {on && <span className={`absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r ${k === 'analytics' ? 'bg-primary' : 'bg-[#101828]'}`} />}
                 <Icon className="w-[18px] h-[18px] shrink-0" />
                 {railOpen && <span className="truncate">{label}</span>}
+                {k === 'analytics' && railOpen && <span className="hf-soon">Soon</span>}
                 {k === 'flows' && liveFlows > 0 && (
                   <span
                     className={railOpen ? 'ml-auto inline-flex items-center h-5 px-1.5 rounded-full bg-[#f2f4f7] text-[11px] font-medium tabular-nums text-[#475467]' : 'absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary'}
@@ -286,7 +307,44 @@ export function DesignerShell() {
                 )}
               </button>
             );
-          })}
+          };
+          return (
+            <>
+              {(
+                [
+                  ['offers', 'CVP & Offers', Gift],
+                  ['flows', 'Flows', Route],
+                  ['designer', 'Campaigns', Megaphone],
+                ] as [Page, string, typeof Megaphone][]
+              ).map(item)}
+              <span className="hf-rule" aria-hidden="true" />
+              {item(['analytics', 'Analytics', TrendingUp])}
+              <span className="hf-rule" aria-hidden="true" />
+              <button
+                type="button"
+                className={`hf-ops-toggle ${railOpen ? '' : 'rail'}`}
+                aria-expanded={showOps}
+                aria-controls="hf-ops"
+                title={showOps ? 'Hide Operations' : 'Show Operations'}
+                onClick={() => toggleOps()}
+              >
+                {railOpen ? <span>Operations</span> : <MoreHorizontal className="w-[18px] h-[18px]" />}
+                {railOpen && <ChevronRight className={`hf-ops-chev ${showOps ? 'open' : ''}`} />}
+                {/* Approvals waiting must not vanish when Ops is closed. */}
+                {!showOps && pendingApprovals > 0 && (
+                  <span className={railOpen ? 'hf-ops-badge' : 'hf-ops-dot'} title={`${pendingApprovals} message${pendingApprovals === 1 ? '' : 's'} waiting for approval`}>
+                    {railOpen ? pendingApprovals : ''}
+                  </span>
+                )}
+              </button>
+              {showOps && (
+                <div id="hf-ops" className="flex flex-col gap-1" role="group" aria-label="Operations">
+                  {OPS.map(item)}
+                </div>
+              )}
+            </>
+          );
+          })()}
         </nav>
 
         {/* The tenant belongs down here, not in a top bar. It is set once and
@@ -367,6 +425,7 @@ export function DesignerShell() {
         {!bootError && page === 'approvals' && <CommApprovalsView key={`${tenant?.tenantId}:${approvalsFocus}`} tenant={tenant} focusId={approvalsFocus} />}
         {!bootError && page === 'products' && <ProductsView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && page === 'logos' && <LogosView key={tenant?.tenantId} tenant={tenant} />}
+        {!bootError && page === 'analytics' && <AnalyticsHome tenant={tenant} />}
         {!bootError && page === 'offers' && <OffersView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && page === 'knowledge' && knowledge && (
           <KnowledgeBaseView

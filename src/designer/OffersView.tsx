@@ -133,10 +133,10 @@ export function OffersView({ tenant }: { tenant: Tenant | null }) {
     <div className="cd-page">
       <div className="cd-page-head">
         <div>
-          <h1>Offers</h1>
+          <h1>CVP & Offers</h1>
           <p className="cd-lede">
-            The offers {tenant.displayName}'s campaigns can use, and what each costs the bank. The designer only picks a live offer from this list, and
-            the line a customer reads comes from here. A change here reaches every campaign.
+            What {tenant.displayName} gives customers: launch an offer on its own, wrap it in a flow, or try it in a campaign. Flows and campaigns only
+            use a live offer from this list, and the line a customer reads comes from here. A change here reaches every flow and campaign.
           </p>
         </div>
         {tenant.incentiveMenu && (
