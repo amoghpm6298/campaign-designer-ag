@@ -97,7 +97,10 @@ export function parseScope(input: unknown, logos: Logo[]): { value: Scope } | { 
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   const ids: string[] = [];
   for (const a of asked) {
-    const hit = logos.find((l) => l.logo_id === a || norm(l.name) === norm(a) || norm(l.name).endsWith(norm(a)));
+    // An id, the full name, or the short name people use ("KLICK" for "YES BANK KLICK (RuPay)"); a part of a name only when it points at one card.
+    const exact = logos.find((l) => l.logo_id === a || norm(l.name) === norm(a) || norm(shortLogoName(l.name)) === norm(a) || norm(shortLogoName(l.name).replace(/\s*\(.*\)\s*$/, '')) === norm(a));
+    const partial = norm(a).length >= 3 ? logos.filter((l) => norm(l.name).includes(norm(a))) : [];
+    const hit = exact ?? (partial.length === 1 ? partial[0] : undefined);
     if (!hit) return { error: `"${a}" is not one of this bank's card logos: ${logos.map((l) => `${l.logo_id} (${l.name})`).join(', ')}.` };
     if (!ids.includes(hit.logo_id)) ids.push(hit.logo_id);
   }

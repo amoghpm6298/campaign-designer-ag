@@ -33,6 +33,10 @@ describe('scope', () => {
     expect(parseScope({ all: true }, logos)).toEqual({ value: { all: true } });
     expect(parseScope({ logos: logos.map((l) => l.logo_id) }, logos)).toEqual({ value: { all: true } });
     expect(scopeText({ logos: ['yes_ace', 'yes_klick'] }, logos)).toBe('ACE · KLICK (RuPay)');
+    // The short names people actually use (a live MCP call said "KLICK").
+    expect(parseScope({ logos: ['KLICK'] }, logos)).toEqual({ value: { logos: ['yes_klick'] } });
+    expect(parseScope({ logos: ['PaisaSave', 'Prosperity Edge'] }, logos)).toEqual({ value: { logos: ['yes_paisasave', 'yes_prosperity_edge'] } });
+    expect(parseScope({ logos: ['YES'] }, logos)).toMatchObject({ error: expect.any(String) }); // matches several cards: refused
   });
 
   it('the designer is told to settle scope first, and gets the scoped card\'s own fact sheet', () => {
