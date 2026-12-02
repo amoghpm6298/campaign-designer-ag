@@ -254,3 +254,11 @@
 .og-chips { margin-top: auto; padding-top: 8px; gap: 6px; }
 .og-foot { padding-top: 12px; margin-top: 4px; }
 .of-logo.og-more { border-style: dashed; background: transparent; }
+
+/* Tight, fixed spacing inside each card (Nimit, 2026-12-02): every card takes its own height, so a short one is never
+   stretched with a gap in the middle. Title → brief 6px, → chips 14px, → separator 14px. */
+.og-grid, .og-grid { align-items: start; }
+.og-card { gap: 0; }
+.og-line { margin-top: 6px; }
+.og-chips { margin-top: 14px; padding-top: 0; }
+.og-foot { margin-top: 14px; padding-top: 12px; }

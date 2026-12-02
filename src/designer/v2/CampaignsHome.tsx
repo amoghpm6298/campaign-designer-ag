@@ -313,6 +313,12 @@ function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logo
         <span className={`cv-camp-status st-${c.state}`}>{STATES_BY_KIND[kind].find((x) => x.key === c.state)?.label ?? c.state}</span>
       </span>
       {c.ask && <span className="cc-line">{c.ask}</span>}
+      {/* Where a flow came from (a campaign that graduated). Campaign cards don't say what they became. */}
+      {c.origin && (
+        <span className="cc-lineage">
+          <Route size={12} aria-hidden="true" /> From the campaign {c.origin.fromName}
+        </span>
+      )}
       <span className="cc-chips">
         {c.scope &&
           ('all' in c.scope ? (
@@ -341,12 +347,6 @@ function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logo
             })()
           ))}
       </span>
-      {/* Where a flow came from (a campaign that graduated). Campaign cards don't say what they became. */}
-      {c.origin && (
-        <span className="cc-lineage">
-          <Route size={12} aria-hidden="true" /> From the campaign {c.origin.fromName}
-        </span>
-      )}
       <span className="cc-foot">
         <span className={c.schedule ? '' : 'unset'}>
           {when}

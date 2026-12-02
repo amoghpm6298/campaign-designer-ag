@@ -349,7 +349,7 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
             {(() => {
               // Any, each product of the type (cards drawn), all of them only. The first 5, then "+N more"; the chosen one always shows.
               const ofType = logos.filter((l) => (l.line ?? 'credit_card') === lineF);
-              const all = [{ id: 'any', name: lineF === 'credit_card' ? 'Any card' : 'Any' }, ...ofType.map((l) => ({ id: l.logo_id, name: shortLogoName(l.name), l })), { id: 'all', name: `${ALL_OF[lineF]} only` }];
+              const all = [{ id: 'any', name: 'All' }, ...ofType.map((l) => ({ id: l.logo_id, name: shortLogoName(l.name), l })), { id: 'all', name: `${ALL_OF[lineF]} only` }];
               const shownChips = moreCards ? all : all.filter((c, i) => i < 5 || c.id === cardF);
               return (
                 <>

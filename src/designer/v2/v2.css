@@ -1214,3 +1214,14 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
   100% { transform: translateY(-9px) scale(1); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .flask-bubbling i { animation: none; } }
+
+/* Tight, fixed spacing inside each card (Nimit, 2026-12-02): every card takes its own height, so a short one is never
+   stretched with a gap in the middle. Title → brief 6px, → chips 14px, → separator 14px. */
+.cc-grid, .cc-grid { align-items: start; }
+.cc-card { gap: 0; }
+.cc-line { margin-top: 6px; }
+.cc-chips { margin-top: 14px; padding-top: 0; }
+.cc-foot { margin-top: 14px; padding-top: 12px; }
+.cc-lineage { margin-top: 10px; }
+.cc-head + .cc-line { margin-top: 6px; }
+.cc-chips:empty, .og-chips:empty { display: none; }
