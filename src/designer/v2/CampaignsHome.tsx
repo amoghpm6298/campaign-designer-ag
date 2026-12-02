@@ -3,7 +3,7 @@
 // component, filtered by kind. Opening a card loads its campaign and its chat from the
 // server, exactly as it was left.
 import { useEffect, useState } from 'react';
-import { Calendar, ChevronLeft, MessageSquare, Plus, Repeat, Route, X } from 'lucide-react';
+import { ChevronLeft, Plus, Repeat, Route, X } from 'lucide-react';
 import { apiUrl } from '../api';
 import { fetchLogos, scopeNames, type LogoView } from './api';
 import type { KnowledgeBase, Tenant } from '../types';
@@ -171,7 +171,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
       ) : (
         !all ? (
           <>
-            <div className="cv-grid cv-grid-tabbed">
+            <div className="cv-grid cc-grid">
               {[...list]
                 .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
                 .slice(0, 6)
@@ -216,7 +216,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
           })()}
         </div>
         {/* One grid; each card carries its intent as a small tab on its top edge. */}
-        <div className="cv-grid cv-grid-tabbed">
+        <div className="cv-grid cc-grid">
           {inIntent
             .filter((c) => filter === 'all' || c.state === filter)
             .map((c) => (
@@ -246,96 +246,77 @@ export function CampaignView({ knowledge, tenant, sessionId, onBack }: { knowled
   return <DesignerV2 key={sessionId} knowledge={knowledge} tenant={tenant} sessionId={sessionId} initial={initial} onBack={onBack} />;
 }
 
+/**
+ * One flow or campaign, in the same compact card as a Benefits / CVP item (Nimit, 2026-12-02): name and status on one
+ * line, the brief in two lines, the use case and the products as small chips (each taps to filter), then dates and
+ * the last edit in a footer.
+ */
 function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logoOn }: { c: CampaignSummary; kind: CampaignKind; onOpen: (id: string) => void; onIntent: (k: CampaignIntent) => void; intentOn: boolean; logos: LogoView[]; onLogo: (id: string) => void; logoOn: string | null }) {
+  const key = (c.intent ?? 'other') as CampaignIntent;
+  const { Icon } = LOOK[key] ?? LOOK.other;
+  // A chip inside the card's button: a filter of its own, so it stops the card opening.
+  const tap = (fn: () => void) => ({
+    role: 'button' as const,
+    tabIndex: 0,
+    onClick: (e: React.MouseEvent) => {
+      e.stopPropagation();
+      fn();
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      e.stopPropagation();
+      fn();
+    },
+  });
+  const when =
+    kind === 'flow'
+      ? c.schedule
+        ? `${c.state === 'active' ? 'Live since' : c.state === 'scheduled' ? 'Starts' : 'From'} ${day(c.schedule.startDate)}`
+        : 'Start date not set'
+      : c.schedule?.endDate
+        ? `${day(c.schedule.startDate)} → ${day(c.schedule.endDate)}`
+        : 'Dates not set';
   return (
-    <button className="cv-camp" onClick={() => onOpen(c.sessionId)}>
-      {(() => {
-        const key = (c.intent ?? 'other') as CampaignIntent;
-        const { Icon } = LOOK[key] ?? LOOK.other;
-        return (
-          <span
-            className={`cv-camp-tab${intentOn ? ' on' : ''}`}
-            role="button"
-            tabIndex={0}
-            title={intentOn ? 'Show every intent' : `Show only ${intentLabel(key, kind)}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onIntent(key);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' && e.key !== ' ') return;
-              e.preventDefault();
-              e.stopPropagation();
-              onIntent(key);
-            }}
-          >
-            <Icon size={12} aria-hidden="true" />
-            {intentLabel(key, kind)}
-          </span>
-        );
-      })()}
-      <span className="cv-camp-top">
+    <button className={`cc-card st-${c.state}`} onClick={() => onOpen(c.sessionId)}>
+      <span className="cc-head">
+        <b className="cc-name">{c.name}</b>
         <span className={`cv-camp-status st-${c.state}`}>{STATES_BY_KIND[kind].find((x) => x.key === c.state)?.label ?? c.state}</span>
       </span>
-      <b className="cv-camp-name">{c.name}</b>
-      {/* Which cards it is for: tap one to see only that card's flows or campaigns. */}
-      {c.scope && (
-        <span className="cv-camp-scope">
-          {'all' in c.scope ? (
-            <span className="cv-scope-chip">All cards</span>
+      {c.ask && <span className="cc-line">{c.ask}</span>}
+      <span className="cc-chips">
+        <span className={`cc-intent${intentOn ? ' on' : ''}`} title={intentOn ? 'Show every use case' : `Show only ${intentLabel(key, kind)}`} {...tap(() => onIntent(key))}>
+          <Icon size={12} aria-hidden="true" />
+          {intentLabel(key, kind)}
+        </span>
+        {c.scope &&
+          ('all' in c.scope ? (
+            <span className="cc-product">All products</span>
           ) : (
             c.scope.logos.map((id) => (
-              <span
-                key={id}
-                role="button"
-                tabIndex={0}
-                className={`cv-scope-chip tap${logoOn === id ? ' on' : ''}`}
-                title={logoOn === id ? 'Show every card' : 'Show only this card'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onLogo(id);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter' && e.key !== ' ') return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onLogo(id);
-                }}
-              >
+              <span key={id} className={`cc-product tap${logoOn === id ? ' on' : ''}`} title={logoOn === id ? 'Show every product' : 'Show only this product'} {...tap(() => onLogo(id))}>
                 {scopeNames({ logos: [id] }, logos)?.[0]}
               </span>
             ))
+          ))}
+      </span>
+      {(c.origin || !!c.convertedTo?.length) && (
+        <span className="cc-lineage">
+          <Route size={12} aria-hidden="true" />
+          {c.origin ? `From the campaign ${c.origin.fromName}` : `Now a flow${c.convertedTo!.length > 1 ? `: ${c.convertedTo!.length} flows` : `: ${c.convertedTo![0].toName}`}`}
+        </span>
+      )}
+      <span className="cc-foot">
+        <span className={c.schedule ? '' : 'unset'}>
+          {when}
+          {kind === 'flow' && (
+            <span title={`New customers join ${c.refresh ?? 'weekly'}`}>
+              · <Repeat size={11} aria-hidden="true" />
+              {c.refresh ?? 'weekly'}
+            </span>
           )}
         </span>
-      )}
-      {c.ask && <span className="cv-camp-ask">“{c.ask}”</span>}
-      {c.origin && (
-        <span className="cv-camp-lineage">
-          <Route size={12} aria-hidden="true" /> From the campaign {c.origin.fromName}
-        </span>
-      )}
-      {!!c.convertedTo?.length && (
-        <span className="cv-camp-lineage">
-          <Route size={12} aria-hidden="true" /> Now a flow{c.convertedTo.length > 1 ? `: ${c.convertedTo.length} flows` : `: ${c.convertedTo[0].toName}`}
-        </span>
-      )}
-      <span className={`cv-camp-stats cv-camp-when-row${c.schedule ? '' : ' unset'}`}>
-        <Calendar size={13} aria-hidden="true" />
-        {kind === 'flow'
-          ? c.schedule
-            ? `${c.state === 'active' ? 'Live since' : c.state === 'scheduled' ? 'Starts' : 'From'} ${day(c.schedule.startDate)}`
-            : 'Start date not set'
-          : c.schedule?.endDate
-            ? `${day(c.schedule.startDate)} → ${day(c.schedule.endDate)}`
-            : 'Dates not set'}
-        {kind === 'flow' && (
-          <span className="cv-camp-recur" title={`New customers join ${c.refresh ?? 'weekly'}`} aria-label={`New customers join ${c.refresh ?? 'weekly'}`}>
-            <Repeat size={12} /> {c.refresh ?? 'weekly'}
-          </span>
-        )}
-      </span>
-      <span className="cv-camp-when">
-        <MessageSquare size={12} /> Edited {ago(c.updatedAt)}
+        <span>Edited {ago(c.updatedAt)}</span>
       </span>
     </button>
   );
