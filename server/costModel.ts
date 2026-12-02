@@ -154,14 +154,17 @@ function averageReward(i: Incentive, bank: string | null, groupSql: string | und
       return { avg: cost, max: i.maxCostPerCustomer, source: `data: typical EMI ${inr(amount)} over ${Math.round(tenure)} months × ${c.interestDiscountPctPa}% p.a. (reducing balance), capped at ${inr(i.maxCostPerCustomer)}` };
     }
     case 'cardFee': {
+      // The fee waived is each customer's own card's annual fee, from the card catalogue (logos.annual_fee): a
+      // customer with several cards counts at their dearest. The offer's own fee list (feeByCardType) is only the
+      // fallback without data; its names never matched the bank's cards, which once costed every waiver at ₹2,499.
       const fees = c.feeByCardType ?? {};
-      const cases = Object.entries(fees).map(([k, v]) => `WHEN '${k.replace(/'/g, "''")}' THEN ${Number(v)}`).join(' ');
       const maxFee = Math.max(0, ...Object.values(fees));
-      if (bank && groupSql && cases) {
+      if (bank && groupSql) {
         const inner = groupSql.trim().replace(/;+\s*$/, '');
-        const avg = one(bank, `SELECT AVG(CASE c.card_type ${cases} ELSE 0 END) FROM customers c WHERE c.customer_id IN (SELECT customer_id FROM (${inner}))`);
-        const mx = one(bank, `SELECT MAX(CASE c.card_type ${cases} ELSE 0 END) FROM customers c WHERE c.customer_id IN (SELECT customer_id FROM (${inner}))`);
-        if (avg != null) return { avg, max: mx ?? maxFee, source: "data: average annual fee of this bucket's card types (fees assumed per card type)" };
+        const perCustomer = `SELECT cd.customer_id, MAX(l.annual_fee) AS fee FROM cards cd JOIN logos l ON l.logo_id = cd.logo_id WHERE cd.customer_id IN (SELECT customer_id FROM (${inner})) GROUP BY cd.customer_id`;
+        const avg = one(bank, `SELECT AVG(fee) FROM (${perCustomer})`);
+        const mx = one(bank, `SELECT MAX(fee) FROM (${perCustomer})`);
+        if (avg != null) return { avg, max: mx ?? maxFee, source: "data: the average annual fee of this group's cards (from the card catalogue)" };
       }
       return { avg: maxFee, max: maxFee, source: 'no data: assumed the highest fee' };
     }

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Banknote, Sparkles, Building2, CreditCard, Landmark, Package, PiggyBank, ShieldCheck, ShoppingBag, Smartphone, TrendingUp, UserCheck, Wallet, Wrench, X, Zap, type LucideIcon } from 'lucide-react';
 import { apiUrl } from '../api';
+import { MicButton } from '../voice/MicButton';
 import { BRIEF_SUGGESTIONS, INTENTS, intentLabel, type CampaignIntent, type IntentChoice } from './intent';
 import type { CampaignKind } from './kind';
 
@@ -60,6 +61,7 @@ export function IntentModal({ tenantId, kind = 'campaign', initialBrief, onPick,
   const stepNo = step === 'intent' ? 1 : step === 'product' ? 2 : steps;
   const intentText = intent ? intentLabel(intent, kind) : '';
   const box = useRef<HTMLDivElement>(null);
+  const briefBox = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     box.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -154,7 +156,9 @@ export function IntentModal({ tenantId, kind = 'campaign', initialBrief, onPick,
                 ? 'Who should join as they become eligible, what they should do within how many days of joining, channels and any offer or monthly budget. A sentence is enough; more detail helps.'
                 : 'Who it is for, the dates and any occasion, what counts as success by the end, channels and any offer or budget. A sentence is enough; more detail helps.'}
             </label>
+            <div className="vx-field">
             <textarea
+              ref={briefBox}
               id="im-brief-text"
               className="im-brief-text"
               rows={5}
@@ -167,6 +171,8 @@ export function IntentModal({ tenantId, kind = 'campaign', initialBrief, onPick,
               }
               onChange={(e) => setBrief(e.target.value)}
             />
+            <MicButton value={brief} onChange={setBrief} tenantId={tenantId} target={briefBox} />
+            </div>
             <div className="im-sugg-h">
               <Sparkles size={14} aria-hidden="true" /> Start from a suggestion
             </div>
@@ -185,7 +191,7 @@ export function IntentModal({ tenantId, kind = 'campaign', initialBrief, onPick,
         ) : products === null ? (
           <div className="cv-muted">Loading products…</div>
         ) : products.length === 0 ? (
-          <div className="cv-muted">No products yet. Add them on the Products page first.</div>
+          <div className="cv-muted">No offerings yet. Add them on the Offerings page first.</div>
         ) : (
           <div className="im-grid" role="radiogroup" aria-label="Product">
             {products.map((p) => {

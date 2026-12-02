@@ -36,7 +36,7 @@ export interface ChartResult {
 }
 
 /** The columns each chart type must return, and how many rows it may have. */
-const SHAPE: Record<ChartType, { cols: string[]; max: number }> = {
+export const SHAPE: Record<ChartType, { cols: string[]; max: number }> = {
   line: { cols: ['week', 'value'], max: 26 },
   bar: { cols: ['label', 'value'], max: 20 },
   funnel: { cols: ['step', 'count'], max: 10 },

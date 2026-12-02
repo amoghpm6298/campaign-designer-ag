@@ -1,0 +1,50 @@
+/* Voice to text: the mic beside every chat box's send button. */
+.vx-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
+.vx-mic {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 10px);
+  background: var(--surface, #fff);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.vx-mic:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-edge); background: var(--accent-wash); }
+.vx-mic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vx-mic:disabled { opacity: 0.5; cursor: default; }
+.vx-mic.listening { color: #fff; background: var(--bad); border-color: var(--bad); }
+@media (prefers-reduced-motion: no-preference) {
+  .vx-mic.listening { animation: vx-pulse 1.4s ease-out infinite; }
+}
+@keyframes vx-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(217, 45, 32, 0.45); }
+  100% { box-shadow: 0 0 0 10px rgba(217, 45, 32, 0); }
+}
+.vx-spin { animation: vx-spin 1s linear infinite; }
+@keyframes vx-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .vx-spin { animation: none; } }
+/* What it says, just above the mic. */
+.vx-status {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  white-space: nowrap;
+  font-size: var(--t-xs, 12px);
+  color: var(--text-muted);
+  background: var(--surface, #fff);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm, 6px);
+  padding: 4px 8px;
+  box-shadow: var(--e-1);
+  z-index: 5;
+  pointer-events: none;
+}
+.vx-status.note { white-space: normal; width: 260px; color: var(--bad); }
+/* The words are provisional until the transcript comes back. */
+.vx-live { color: var(--text-muted) !important; font-style: italic; }
+/* A box with no send button (the wizards' brief): the mic sits in its bottom-right corner. */
+.vx-field { position: relative; }
+.vx-field > textarea { width: 100%; padding-right: 52px; box-sizing: border-box; }
+.vx-field > .vx-wrap { position: absolute; right: 8px; bottom: 10px; }

@@ -5,8 +5,10 @@
 import { DatabaseSync } from 'node:sqlite';
 
 try {
-  const { path, sql, mode } = JSON.parse(process.argv[2]);
+  const { path, sql, mode, attach } = JSON.parse(process.argv[2]);
   const db = new DatabaseSync(path, { readOnly: true });
+  // A tab agent's queries also see the results tables (server/results): attached, and read-only like the warehouse.
+  if (attach) db.prepare('ATTACH DATABASE ? AS results').run(attach);
   const stmt = db.prepare(sql);
   process.stdout.write(JSON.stringify(mode === 'get' ? stmt.get() : stmt.all()));
 } catch (e) {

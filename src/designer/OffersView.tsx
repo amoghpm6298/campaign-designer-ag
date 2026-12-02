@@ -4,11 +4,12 @@
 // and pausing an offer takes it off the menu at once. Every save is checked
 // by the server (server/incentives.ts checkIncentive).
 import { useEffect, useRef, useState } from 'react';
-import { Gift, Plus, Trophy } from 'lucide-react';
+import { ChevronLeft, Plus } from 'lucide-react';
 import { apiUrl } from './api';
 import type { Tenant } from './types';
 import { fetchLogos, scopeNames, shortLogoName, type LogoView } from './v2/api';
-import { BENEFIT_HINTS, OFFER_HINTS, OfferAskBar, OfferChatModal } from './offers/OfferChat';
+import { OfferChatModal } from './offers/OfferChat';
+import { DashboardsSection } from './analyst/Dashboards';
 import { OfferDetail, laneOf } from './offers/OfferDetail';
 import { OfferTypeModal } from './offers/OfferTypeModal';
 import { AllCardsThumb, CardThumb } from './offers/CardThumb';
@@ -105,8 +106,9 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
   const [openId, setOpenId] = useState<string | null>(null);
   const [chat, setChat] = useState<{ first?: string; chatId?: string } | null>(null);
   const [cardF, setCardF] = useState<string>('any');
-  const [soon, setSoon] = useState(false);
   const [picking, setPicking] = useState(false);
+  /** The page shows the latest 6; "See all" shows every one. */
+  const [all, setAll] = useState(false);
   const [moreCards, setMoreCards] = useState(false);
   const tenantId = tenant?.tenantId ?? '';
 
@@ -132,6 +134,21 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
       .catch(() => setSignals([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
+  // The page's agent made a draft (reload), or wants one opened.
+  useEffect(() => {
+    const made = () => void reload();
+    const openIt = (e: Event) => {
+      const id = (e as CustomEvent<{ id: string }>).detail.id;
+      void reload().then(() => setOpenId(id));
+    };
+    window.addEventListener('agent:made', made);
+    window.addEventListener('offers:open', openIt);
+    return () => {
+      window.removeEventListener('agent:made', made);
+      window.removeEventListener('offers:open', openIt);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantId]);
 
   if (!tenant) return null;
   const cardsOf = (o: Offer) => scopeNames(o.scope ?? { all: true }, logos) ?? ['All cards'];
@@ -142,6 +159,7 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
   const order: Offer['status'][] = ['live', 'paused'];
   const drafts = shown.filter((o) => o.status === 'draft');
   const rest = shown.filter((o) => o.status !== 'draft').sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.maxCostPerCustomer - b.maxCostPerCustomer);
+  const latest = [...shown].sort((a, b) => String(b.updatedAt ?? b.approvedAt ?? '').localeCompare(String(a.updatedAt ?? a.approvedAt ?? ''))).slice(0, 6);
   const countFor = (id: string) => mine.filter((o) => (id === 'any' || (id === 'all' ? !o.scope || 'all' in o.scope : !o.scope || 'all' in o.scope || o.scope.logos.includes(id)))).length;
 
   const open = (offer: Offer, isNew: boolean) => {
@@ -266,15 +284,9 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
         </div>
         {tenant.incentiveMenu && (
           <div className="of-create-wrap">
-            <button className="of-create-btn" aria-expanded={soon} onClick={() => setSoon((v) => !v)}>
+            <button className="of-create-btn" onClick={() => setPicking(true)}>
               <Plus aria-hidden="true" /> {isBenefit ? 'Create benefit' : 'Create offer'}
             </button>
-            {soon && (
-              <div className="of-soon-note" role="status">
-                <b>Coming soon</b>
-                A step-by-step way to set one up yourself. For now, describe it to the agent in the bar at the bottom of this page.
-              </div>
-            )}
           </div>
         )}
       </div>
@@ -310,28 +322,48 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
       )}
 
       {tenant.incentiveMenu && loading && <div className="of-empty">Loading…</div>}
-      {tenant.incentiveMenu && !loading && !shown.length && <div className="of-empty">Nothing here yet. Tap the bar below to create {isBenefit ? 'a benefit' : 'an offer'} with the agent.</div>}
+      {tenant.incentiveMenu && !loading && !shown.length && <div className="of-empty">Nothing here yet. Create {isBenefit ? 'a benefit' : 'an offer'}, or ask the agent on the right to draft one.</div>}
 
-      {drafts.length > 0 && (
-        <section className="og-sec">
-          <h2>
-            Drafts waiting for approval <span>{drafts.length}</span>
-          </h2>
-          <div className="og-grid">{drafts.map(card)}</div>
-        </section>
-      )}
-      {rest.length > 0 && (
-        <section className="og-sec">
-          {drafts.length > 0 && <h2>Live and paused</h2>}
-          <div className="og-grid">{rest.map(card)}</div>
-        </section>
+      {/* The latest 6 first, then dashboards. "See all" opens the full list (drafts first, then live and paused). */}
+      {all ? (
+        <>
+          <div className="pg-see-all">
+            <button onClick={() => setAll(false)}>
+              <ChevronLeft size={15} aria-hidden="true" /> Back to latest
+            </button>
+          </div>
+          {drafts.length > 0 && (
+            <section className="og-sec">
+              <h2>
+                Drafts waiting for approval <span>{drafts.length}</span>
+              </h2>
+              <div className="og-grid">{drafts.map(card)}</div>
+            </section>
+          )}
+          {rest.length > 0 && (
+            <section className="og-sec">
+              {drafts.length > 0 && <h2>Live and paused</h2>}
+              <div className="og-grid">{rest.map(card)}</div>
+            </section>
+          )}
+        </>
+      ) : (
+        latest.length > 0 && (
+          <section className="og-sec">
+            <h2>
+              Latest <span>{shown.length}</span>
+            </h2>
+            <div className="og-grid">{latest.map(card)}</div>
+            {shown.length > latest.length && (
+              <div className="pg-see-all">
+                <button onClick={() => setAll(true)}>See all {shown.length}</button>
+              </div>
+            )}
+          </section>
+        )
       )}
 
-      {tenant.incentiveMenu && (
-        <div className="oa-dock">
-          <OfferAskBar onOpen={() => setPicking(true)} hints={isBenefit ? BENEFIT_HINTS : OFFER_HINTS} Icon={isBenefit ? Trophy : Gift} label={isBenefit ? 'Create a benefit' : 'Create an offer'} />
-        </div>
-      )}
+      {tenant.incentiveMenu && !all && tenant.warehouseAccess && <DashboardsSection tenantId={tenantId} tab={isBenefit ? 'benefits' : 'offers'} />}
       {picking && (
         <OfferTypeModal
           kind={kind}

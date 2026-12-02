@@ -1,0 +1,694 @@
+// The tab agent: one per page (Benefits / CVP, Offers, Flows, Campaigns), in the page's right-hand chat. It
+// analyses the page's items on the bank's data and their results, shows charts, builds dashboards, and drafts new
+// items through the agents that create them (always as drafts: a person approves).
+//
+// A Claude tool-use loop, streamed. Each turn starts from the chat's text history (not the previous turns' tool
+// blocks), so a long chat stays cheap; every query, chart and draft is kept on the chat for the screen.
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { streamClaude, type ApiMessage } from '../anthropic';
+import { resolveTenant, moduleOn, type TenantConfig } from '../tenants';
+import { warehouseAvailable, warehouseSchema, runWithResults } from '../warehouse';
+import { ensureResults, resultsSchema, resultsWindow } from '../results/simulate';
+import { incentivesFor, incentiveForAgent, kindOfIncentive } from '../incentives';
+import { signalsFor } from '../signals';
+import { listCampaigns, loadStores } from '../campaignFiles';
+import { campaignDetails } from '../mcp/details';
+import { campaignCost } from '../costModel';
+import { analystPrompt } from './prompt';
+import { ITEM_KIND, TAB_FOR_KIND, isOpsTab, itemsFor, type Tab } from './lenses';
+import { getItem as getOpsItem, makeChange, recentChanges, restoreVersion, undoChange, usedBy as opsUsedBy, versionsOf, type Change } from './changes';
+import { checkLinks, compareToPlan, estimateChange, knowledgeByTopic, sizeEligibility, suggestConvert, suggestFor } from './extras';
+import { signalsForAgent } from '../signals';
+import { forAgent as linkForAgent, listLinks } from '../links';
+import { productForAgent } from '../products';
+import { knowledgeFor, seedEntry } from '../knowledgeOverrides';
+import { loadSubmission, copyCampaign } from '../campaignFiles';
+import { createDashboard, editDashboard, listDashboards, parseChart, runTabChart, withSummary, type TabChart } from '../dashboards';
+import type { ChartResult } from '../analytics';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const chatsDir = () => process.env.ANALYST_CHATS_DIR || resolve(here, '../../data/analyst-chats');
+
+const MAX_ROUNDS = 14;
+const MAX_QUERIES = 12;
+const MAX_MS = 180_000;
+const ROWS_BACK = 60;
+
+export interface QueryRecord {
+  id: string;
+  purpose: string;
+  sql: string;
+  columns?: string[];
+  rows?: Record<string, unknown>[];
+  truncated?: boolean;
+  error?: string;
+}
+export interface DraftRecord {
+  kind: 'benefit' | 'offer' | 'flow' | 'campaign';
+  id: string;
+  name: string;
+  /** saved: a draft benefit/offer exists · building: a flow/campaign is being designed · failed */
+  state: 'saved' | 'building' | 'failed';
+  note?: string;
+  /** A draft that replaces this live benefit or offer once approved. */
+  replaces?: string;
+  /** A changed copy of this (locked) flow or campaign. */
+  copyOf?: string;
+}
+/** A change made live on an Ops tab, as the chat shows it (with Undo). */
+export interface ChangeCard {
+  id: string;
+  tab: string;
+  itemId: string;
+  itemName: string;
+  summary: string;
+  before: unknown;
+  after: unknown;
+  usedBy?: string[];
+}
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  at: string;
+  queries?: QueryRecord[];
+  charts?: { chart: TabChart; result: ChartResult }[];
+  drafts?: DraftRecord[];
+  dashboards?: { id: string; title: string; action: 'created' | 'updated' }[];
+  changes?: ChangeCard[];
+  failed?: boolean;
+}
+export interface AnalystChat {
+  id: string;
+  tenantId: string;
+  tab: Tab;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: ChatMessage[];
+}
+export type AnalystEvent =
+  | { type: 'chat'; id: string }
+  | { type: 'text'; text: string }
+  /** A tool is running. The screen drops any text streamed before it: only the last round's text is the answer. */
+  | { type: 'step'; label: string }
+  | { type: 'query'; query: QueryRecord }
+  | { type: 'chart'; chart: TabChart; result: ChartResult }
+  | { type: 'draft'; draft: DraftRecord }
+  | { type: 'dashboard'; id: string; title: string; action: 'created' | 'updated' }
+  | { type: 'change'; change: ChangeCard };
+
+// ---------- chat store ----------
+const chatFile = (tenantId: string, tab: Tab, id: string) => join(chatsDir(), tenantId.replace(/[^\w-]/g, ''), tab, `${id.replace(/[^\w-]/g, '')}.json`);
+export function loadAnalystChat(tenantId: string, tab: Tab, id: string): AnalystChat | null {
+  const f = chatFile(tenantId, tab, id);
+  if (!existsSync(f)) return null;
+  try {
+    return JSON.parse(readFileSync(f, 'utf8')) as AnalystChat;
+  } catch {
+    return null;
+  }
+}
+function saveAnalystChat(c: AnalystChat): void {
+  const f = chatFile(c.tenantId, c.tab, c.id);
+  mkdirSync(dirname(f), { recursive: true });
+  writeFileSync(`${f}.tmp`, JSON.stringify(c));
+  renameSync(`${f}.tmp`, f);
+}
+/** Deletes one chat (the person asked, from the chat list). Refused while it is still answering. */
+export function deleteAnalystChat(tenantId: string, tab: Tab, id: string): boolean {
+  if (running.has(id)) throw new Error('The agent is still answering in this chat. Try again when it has finished.');
+  const f = chatFile(tenantId, tab, id);
+  if (!existsSync(f)) return false;
+  rmSync(f);
+  return true;
+}
+export function listAnalystChats(tenantId: string, tab: Tab): { id: string; title: string; updatedAt: string }[] {
+  const dir = join(chatsDir(), tenantId.replace(/[^\w-]/g, ''), tab);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((n) => n.endsWith('.json'))
+    .map((n) => {
+      try {
+        const c = JSON.parse(readFileSync(join(dir, n), 'utf8')) as AnalystChat;
+        return { id: c.id, title: c.title, updatedAt: c.updatedAt };
+      } catch {
+        return null;
+      }
+    })
+    .filter((c): c is { id: string; title: string; updatedAt: string } => !!c)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+// ---------- tools ----------
+export const ANALYST_TOOLS = [
+  { name: 'list_items', description: "This page's items (benefits, offers, flows or campaigns): id, name, status, cards, dates, a one-line summary. Newest first.", input_schema: { type: 'object', properties: {} } },
+  {
+    name: 'get_item',
+    description: 'One item in full: its setup (for a benefit or offer: what the customer gets, trigger, cost, caps, dates, cards, who uses it; for a flow or campaign: goal, buckets with who they are and their journeys, dates, and the estimated funnel and cost). Any item id from any page.',
+    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  },
+  { name: 'get_table_schema', description: "Every table you can query: the bank's data and the results tables, with columns, example values and row counts.", input_schema: { type: 'object', properties: {} } },
+  {
+    name: 'run_sql_query',
+    description: 'Run ONE read-only SQLite SELECT (or WITH … SELECT) on the bank data and results. Returns up to 200 rows (you see the first 60).',
+    input_schema: { type: 'object', properties: { purpose: { type: 'string', description: 'What you want to learn, in a few words.' }, sql: { type: 'string' } }, required: ['purpose', 'sql'] },
+  },
+  {
+    name: 'show_chart',
+    description: 'Show a chart in the chat. type line needs columns week, value (≤26 rows); bar: label, value (≤20); funnel: step, count (≤10, in order); number: value (1 row).',
+    input_schema: {
+      type: 'object',
+      properties: { title: { type: 'string' }, question: { type: 'string', description: 'The question it answers, in a line.' }, type: { type: 'string', enum: ['line', 'bar', 'funnel', 'number'] }, unit: { type: 'string', enum: ['%', 'count', '₹'] }, sql: { type: 'string' } },
+      required: ['title', 'type', 'sql'],
+    },
+  },
+  { name: 'list_dashboards', description: "This page's dashboards: id, title, and their charts' titles.", input_schema: { type: 'object', properties: {} } },
+  {
+    name: 'create_dashboard',
+    description: 'Save a dashboard on this page: a title, a one-line description, and 1-8 charts (each like show_chart, with an id). Every chart is run first; if one fails, nothing is saved and you get the reason.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        description: { type: 'string' },
+        charts: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, question: { type: 'string' }, type: { type: 'string', enum: ['line', 'bar', 'funnel', 'number'] }, unit: { type: 'string', enum: ['%', 'count', '₹'] }, sql: { type: 'string' } }, required: ['title', 'type', 'sql'] } },
+      },
+      required: ['title', 'charts'],
+    },
+  },
+  {
+    name: 'add_to_dashboard',
+    description: 'Add one chart to a dashboard on this page (run first; a failing chart is refused), or remove one by its id.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        dashboardId: { type: 'string' },
+        chart: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, question: { type: 'string' }, type: { type: 'string', enum: ['line', 'bar', 'funnel', 'number'] }, unit: { type: 'string', enum: ['%', 'count', '₹'] }, sql: { type: 'string' } } },
+        removeChartId: { type: 'string' },
+      },
+      required: ['dashboardId'],
+    },
+  },
+  {
+    name: 'draft_item',
+    description:
+      'Create a new benefit, offer, flow or campaign as a DRAFT, through the agent that creates them. Benefits and offers come back saved as drafts; flows and campaigns start designing in the background and come back with a link. Nothing goes live: a person reviews and approves it on its page.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['benefit', 'offer', 'flow', 'campaign'] },
+        name: { type: 'string', description: 'A short name for it, as the card team would call it (e.g. "ACE Welcome & First Spend").' },
+        brief: { type: 'string', description: 'Everything it needs: which cards and customers, what they get or what happens, when, limits, and the numbers from your analysis that motivate it.' },
+      },
+      required: ['kind', 'name', 'brief'],
+    },
+  },
+  {
+    name: 'draft_change',
+    description: "Change a live benefit or offer on this tab (id from list_items), as a DRAFT that replaces it once a person approves it; the live one keeps running until then. Say the change plainly (\"raise dining to 10X\", \"cap it at ₹2,000 a month\").",
+    input_schema: { type: 'object', properties: { id: { type: 'string' }, change: { type: 'string' } }, required: ['id', 'change'] },
+  },
+  {
+    name: 'request_change',
+    description: "Ask the designer to change a flow or campaign on this tab (id from list_items). A draft is changed in its own chat. A live one is locked, so a changed copy is designed as a new draft: the person submits it and stops the old one. Takes a few minutes, in the background.",
+    input_schema: { type: 'object', properties: { id: { type: 'string' }, change: { type: 'string' } }, required: ['id', 'change'] },
+  },
+  {
+    name: 'estimate_change',
+    description: 'What a benefit costs a month, by card, on the last 12 weeks of real spend: now, and with a change (rate %, monthly cap per customer in ₹, spend category, card logo ids). Only for share-of-spend benefits.',
+    input_schema: { type: 'object', properties: { benefitId: { type: 'string' }, ratePct: { type: 'number' }, cap: { type: 'number' }, category: { type: 'string', description: 'grocery, online_shopping, fuel, dining, electronics, travel, utilities, others; empty for all spend' }, cards: { type: 'array', items: { type: 'string' } } }, required: ['benefitId'] },
+  },
+  {
+    name: 'suggest_for',
+    description: "Which live offer suits a group of customers: for a SELECT returning customer_id (the group), each offer with how many of the group qualify, its most cost per customer, and its past take-up.",
+    input_schema: { type: 'object', properties: { segmentSql: { type: 'string' } }, required: ['segmentSql'] },
+  },
+  {
+    name: 'compare_to_plan',
+    description: "A live flow or campaign's plan (the designer's estimates) against what happened: delivery and open rate per message, conversion per bucket.",
+    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  },
+  { name: 'suggest_convert', description: 'Campaigns that have run, with uplift against their control group and whether it is clearly ahead (worth turning into a flow).', input_schema: { type: 'object', properties: {} } },
+  { name: 'get_signals', description: "The bank's signals: the facts about a customer an offering's eligibility is written in (key, label, operators, example values).", input_schema: { type: 'object', properties: {} } },
+  { name: 'list_links', description: "The bank's live links (ref, label, purpose), to choose an offering's page.", input_schema: { type: 'object', properties: {} } },
+  {
+    name: 'size_eligibility',
+    description: 'How many cardholders an eligibility rule picks (conditions on signals: [{attribute, operator, value}], all must hold), before saving it.',
+    input_schema: { type: 'object', properties: { conditions: { type: 'array', items: { type: 'object' } } }, required: ['conditions'] },
+  },
+  {
+    name: 'make_change',
+    description:
+      "Change an item on this tab, LIVE at once (kept in its history, so it can be undone). The tab's own checks run first; a failing change saves nothing and says why.\n- Offerings: action create needs id (lower_case_with_underscores) and fields {product_name, product_type (card|loan|fd|insurance|other), description, target_audience_description, eligibility_rules: {include: [words], exclude: [words]}, eligibility: [{attribute, operator, value}] (signals from get_signals), link (a ref from list_links)}. edit: id + only the fields that change. retire, delete: id only (delete is refused while anything uses it).\n- Links: create needs id (the ref) and fields {label, purpose, url (https://…), shortUrl (optional, https://…), channels: [SMS|WHATSAPP|EMAIL|PUSH|IN_APP]}. edit / retire / delete as above.\n- Knowledge Base: add-entry with fields {category, label, value}; edit-entry with id and fields {value}; remove-entry or revert-entry (back to as shipped) with id.",
+    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['create', 'edit', 'retire', 'delete', 'add-entry', 'edit-entry', 'remove-entry', 'revert-entry'] }, id: { type: 'string' }, fields: { type: 'object' } }, required: ['action'] },
+  },
+  { name: 'undo_change', description: 'Undo a change on this tab (its id from list_changes, or "last"). Refused if the item changed again since.', input_schema: { type: 'object', properties: { changeId: { type: 'string' } }, required: ['changeId'] } },
+  { name: 'list_changes', description: "Recent changes on this tab, or one item's history (its versions), newest first: who, when, what changed.", input_schema: { type: 'object', properties: { id: { type: 'string', description: "An item's id, for its version history." } } } },
+  { name: 'restore_version', description: "Put version n of an item back (from list_changes with its id), as a new version.", input_schema: { type: 'object', properties: { id: { type: 'string' }, n: { type: 'number' } }, required: ['id', 'n'] } },
+  { name: 'check_links', description: 'Links that would block a send (used on SMS without a short link, retired but used, wrong channel), and links with no short link.', input_schema: { type: 'object', properties: {} } },
+  { name: 'find_conflicts', description: 'Every Knowledge Base entry grouped by topic, to find entries that contradict each other.', input_schema: { type: 'object', properties: {} } },
+  { name: 'read_document', description: "One of the team's documents in the Knowledge Base (id from get_item or list_items), its text.", input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+];
+
+/**
+ * Each tab's tools (Nimit, 2026-12-02: scope each agent; each creates only its own tab's items; no dashboards on the
+ * Ops tabs). The loop offers only these, and runTool refuses any other.
+ */
+const DATA = ['get_table_schema', 'run_sql_query', 'show_chart'];
+const DASH = ['list_dashboards', 'create_dashboard', 'add_to_dashboard'];
+const OPS = ['make_change', 'undo_change', 'list_changes', 'restore_version'];
+export const TOOLSETS: Record<Tab, string[]> = {
+  benefits: ['list_items', 'get_item', ...DATA, ...DASH, 'draft_item', 'draft_change', 'estimate_change'],
+  offers: ['list_items', 'get_item', ...DATA, ...DASH, 'draft_item', 'draft_change', 'suggest_for'],
+  flows: ['list_items', 'get_item', ...DATA, ...DASH, 'draft_item', 'request_change', 'compare_to_plan'],
+  campaigns: ['list_items', 'get_item', ...DATA, ...DASH, 'draft_item', 'request_change', 'compare_to_plan', 'suggest_convert'],
+  offerings: ['list_items', 'get_item', ...DATA, 'get_signals', 'list_links', 'size_eligibility', ...OPS],
+  links: ['list_items', 'get_item', 'check_links', 'run_sql_query', 'get_table_schema', ...OPS],
+  knowledge: ['list_items', 'get_item', 'read_document', 'find_conflicts', ...OPS],
+};
+export const toolsFor = (tab: Tab) => ANALYST_TOOLS.filter((t) => TOOLSETS[tab].includes(t.name));
+
+const STEP_LABEL: Record<string, string> = {
+  list_items: 'Looking at the items',
+  get_item: 'Reading the details',
+  get_table_schema: 'Checking what data there is',
+  run_sql_query: 'Looking at the data',
+  show_chart: 'Drawing a chart',
+  list_dashboards: 'Looking at dashboards',
+  create_dashboard: 'Building the dashboard',
+  add_to_dashboard: 'Updating the dashboard',
+  draft_item: 'Drafting it',
+  draft_change: 'Drafting the change',
+  request_change: 'Asking the designer',
+  estimate_change: 'Working out the cost',
+  suggest_for: 'Matching offers to the group',
+  compare_to_plan: 'Comparing plan and results',
+  suggest_convert: 'Checking which campaigns worked',
+  get_signals: 'Reading the signals',
+  list_links: 'Reading the links',
+  size_eligibility: 'Sizing who qualifies',
+  make_change: 'Making the change',
+  undo_change: 'Undoing it',
+  list_changes: 'Reading the history',
+  restore_version: 'Restoring that version',
+  check_links: 'Checking the links',
+  find_conflicts: 'Reading the knowledge',
+  read_document: 'Reading the document',
+};
+
+interface TurnEnv {
+  tenant: TenantConfig;
+  tab: Tab;
+  bank: string;
+  resultsFile: string | null;
+  queries: QueryRecord[];
+  qn: () => string;
+  by: string;
+  /** Failed changes this turn: after three, the agent stops retrying and says what failed. */
+  fails?: number;
+}
+
+/** Who-uses-it for an offer or benefit: the flows and campaigns whose messages attach it. */
+function usedBy(tenantId: string, offerId: string): { id: string; name: string; kind: string; state: string }[] {
+  const out: { id: string; name: string; kind: string; state: string }[] = [];
+  for (const c of listCampaigns(tenantId)) {
+    const json = JSON.stringify(loadStores(c.sessionId).campaign ?? {});
+    if (json.includes(`"incentive":"${offerId}"`)) out.push({ id: c.sessionId, name: c.name, kind: c.kind, state: c.state });
+  }
+  return out;
+}
+
+function getItem(env: TurnEnv, id: string): unknown {
+  const inc = incentivesFor(env.tenant).find((i) => i.id === id);
+  if (inc) {
+    return { page: kindOfIncentive(inc) === 'cvp' ? 'Benefits / CVP' : 'Offers', status: inc.status, cards: inc.scope ?? 'all cards', ...incentiveForAgent(inc, signalsFor(env.tenant)), usedBy: usedBy(env.tenant.tenantId, id) };
+  }
+  const f = listCampaigns(env.tenant.tenantId).find((c) => c.sessionId === id);
+  if (f) {
+    const { campaign, context } = loadStores(id);
+    if (!campaign) return { error: 'That item has no design yet.' };
+    let cost = null;
+    try {
+      cost = campaignCost(campaign, context, env.tenant);
+    } catch {
+      /* estimates are optional */
+    }
+    const d = campaignDetails(id, campaign, context, { cost }) as Record<string, unknown>;
+    return { page: f.kind === 'flow' ? 'Flows' : 'Campaigns', status: f.state, cards: f.scope ?? 'not set', ...d };
+  }
+  return { error: `No item "${id}". Use list_items for this page's ids.` };
+}
+
+/** Who made a change, as its history shows it. */
+const agentName = (tab: Tab) => `${{ offerings: 'Offerings', links: 'Links', knowledge: 'Knowledge Base' }[tab as 'offerings'] ?? tab} agent`;
+const card = (c: Change, used?: string[]): ChangeCard => ({ id: c.id, tab: c.tab, itemId: c.itemId, itemName: c.itemName, summary: c.summary, before: c.before, after: c.after, ...(used?.length ? { usedBy: used } : {}) });
+
+async function* runTool(env: TurnEnv, name: string, input: Record<string, unknown>): AsyncGenerator<AnalystEvent, string> {
+  const s = (v: unknown) => (typeof v === 'string' ? v : '');
+  if (!TOOLSETS[env.tab].includes(name)) return `The tool ${name} isn't available on this tab.`;
+  const ops = isOpsTab(env.tab) ? env.tab : null;
+  switch (name) {
+    case 'list_items':
+      return JSON.stringify(itemsFor(env.tab, env.tenant));
+    case 'get_item':
+      return JSON.stringify(ops ? getOpsDetail(env, ops, s(input.id)) : getItem(env, s(input.id))).slice(0, 30_000);
+    case 'get_table_schema': {
+      const w = warehouseSchema(env.bank);
+      const bank = w.tables.map((t) => `- ${t.table} (${t.rows} rows): ${t.columns.map((c) => `${c.name}${c.examples ? ` [${c.examples.join('|')}]` : ''}`).join(', ')}`);
+      const res = env.resultsFile ? resultsSchema(env.resultsFile).map((t) => `- ${t.table} (${t.rows} rows): ${t.columns.join(', ')}. ${t.about}`) : ['(no results yet)'];
+      return `# The bank's data (runs to ${w.dataAsOf})\n${bank.join('\n')}\n\n# Results\n${res.join('\n')}`;
+    }
+    case 'run_sql_query': {
+      if (env.queries.length >= MAX_QUERIES) return 'Query limit reached for this answer. Answer with what you have.';
+      const q: QueryRecord = { id: env.qn(), purpose: s(input.purpose), sql: s(input.sql) };
+      try {
+        const r = runWithResults(env.bank, q.sql, env.resultsFile);
+        q.columns = r.columns;
+        q.rows = r.rows;
+        q.truncated = r.truncated;
+      } catch (e) {
+        q.error = (e as Error).message.split('\n')[0];
+      }
+      env.queries.push(q);
+      yield { type: 'query', query: { ...q, rows: q.rows?.slice(0, 20) } };
+      return q.error ? `Query failed: ${q.error}` : JSON.stringify({ columns: q.columns, rows: q.rows!.slice(0, ROWS_BACK), totalRows: q.rows!.length, truncated: q.truncated });
+    }
+    case 'show_chart': {
+      const c = parseChart(input, `ch-${randomBytes(3).toString('hex')}`);
+      if (typeof c === 'string') return `Not shown: ${c}.`;
+      const result = runTabChart(env.tenant.tenantId, c);
+      if (result.error) return `Not shown: ${result.error} Fix the query and try again.`;
+      yield { type: 'chart', chart: c, result };
+      return `Shown: "${c.title}" (${result.rows.length} rows): ${JSON.stringify(result.rows.slice(0, 20))}`;
+    }
+    case 'list_dashboards':
+      return JSON.stringify(listDashboards(env.tenant.tenantId, env.tab).map((d) => ({ id: d.id, title: d.title, charts: d.charts.map((c) => ({ id: c.id, title: c.title })) })));
+    case 'create_dashboard': {
+      const r = createDashboard(env.tenant.tenantId, env.tab, input, env.by);
+      if (!r.ok) return `Not saved: ${r.error}`;
+      await withSummary(env.tenant.tenantId, r.dashboard);
+      yield { type: 'dashboard', id: r.dashboard.id, title: r.dashboard.title, action: 'created' };
+      return `Saved dashboard "${r.dashboard.title}" (${r.dashboard.id}) with ${r.dashboard.charts.length} charts. It now shows under Dashboards on this page.`;
+    }
+    case 'add_to_dashboard': {
+      const r = editDashboard(env.tenant.tenantId, env.tab, s(input.dashboardId), { add: input.chart, removeChartId: s(input.removeChartId) || undefined });
+      if (!r.ok) return `Not changed: ${r.error}`;
+      await withSummary(env.tenant.tenantId, r.dashboard);
+      yield { type: 'dashboard', id: r.dashboard.id, title: r.dashboard.title, action: 'updated' };
+      return `Updated "${r.dashboard.title}": ${r.dashboard.charts.length} charts.`;
+    }
+    case 'draft_item': {
+      const own = ITEM_KIND[env.tab]!;
+      const asked = s(input.kind) as DraftRecord['kind'];
+      if (asked && asked !== own) return `Not drafted: this tab's agent only creates ${own}s. Tell the person to ask the ${TAB_FOR_KIND[asked] ?? 'right'} tab's agent for a ${asked}.`;
+      const kind = own;
+      const d = await draftItem(env, kind, s(input.brief), s(input.name));
+      yield { type: 'draft', draft: d };
+      if (d.state === 'failed') return `Not drafted: ${d.note}`;
+      return d.state === 'saved'
+        ? `Saved as a draft: "${d.name}" (${d.id}). It is not live: the person reviews and approves it on the ${kind === 'benefit' ? 'Benefits / CVP' : 'Offers'} page.`
+        : `Started designing "${d.name}" as a draft ${kind} (${d.id}). The designer decides its buckets and messages, and it takes a few minutes: don't describe its design, only what you asked for. The person opens it from the card in this chat. It is not live until they submit it and it is approved.`;
+    }
+    case 'draft_change': {
+      const own = ITEM_KIND[env.tab] as 'benefit' | 'offer';
+      const inc = incentivesFor(env.tenant).find((i) => i.id === s(input.id));
+      if (!inc || (kindOfIncentive(inc) === 'cvp' ? 'benefit' : 'offer') !== own) return `No ${own} "${s(input.id)}" on this tab. Use list_items.`;
+      if (inc.status === 'draft') return `"${inc.label}" is still a draft: change it by opening it on this tab and continuing its chat.`;
+      const d = await draftItem(env, own, `Change the live ${own} "${inc.label}" (id ${inc.id}): ${s(input.change)}`, inc.label, inc.id);
+      yield { type: 'draft', draft: d };
+      if (d.state === 'failed') return `Not drafted: ${d.note}`;
+      return `Saved a draft "${d.name}" (${d.id}) that replaces the live "${inc.label}" once a person approves it on this tab. The live one keeps running until then.`;
+    }
+    case 'request_change': {
+      const kind = ITEM_KIND[env.tab] as 'flow' | 'campaign';
+      const c = listCampaigns(env.tenant.tenantId).find((x) => x.sessionId === s(input.id));
+      if (!c || c.kind !== kind) return `No ${kind} "${s(input.id)}" on this tab. Use list_items.`;
+      const r = await (requestImpl ?? defaultRequest)({ tenant: env.tenant, by: env.by }, c.sessionId, c.name, kind, s(input.change));
+      yield { type: 'draft', draft: r };
+      if (r.state === 'failed') return `Not changed: ${r.note}`;
+      return r.copyOf
+        ? `"${c.name}" is live, so it is locked. A changed copy, "${r.name}" (${r.id}), is being designed as a new draft. When it's ready the person submits it, and stops the old one if they want to replace it. Don't describe the design.`
+        : `The designer is making the change to "${c.name}" in its own chat (a few minutes). The person opens it from the card. Don't describe the design.`;
+    }
+    case 'estimate_change':
+      return JSON.stringify(estimateChange(env.tenant.tenantId, s(input.benefitId), { ratePct: typeof input.ratePct === 'number' ? input.ratePct : undefined, cap: typeof input.cap === 'number' ? input.cap : undefined, category: input.category === undefined ? undefined : s(input.category) || null, cards: Array.isArray(input.cards) ? (input.cards as string[]) : undefined }));
+    case 'suggest_for':
+      return JSON.stringify(suggestFor(env.tenant.tenantId, s(input.segmentSql)));
+    case 'compare_to_plan':
+      return JSON.stringify(compareToPlan(env.tenant.tenantId, s(input.id)));
+    case 'suggest_convert':
+      return JSON.stringify(suggestConvert(env.tenant.tenantId));
+    case 'get_signals':
+      return JSON.stringify(signalsForAgent(signalsFor(env.tenant))).slice(0, 30_000);
+    case 'list_links':
+      return JSON.stringify(listLinks(env.tenant.tenantId).filter((l) => l.status === 'active').map((l) => ({ ref: l.ref, label: l.label, purpose: l.purpose })));
+    case 'size_eligibility':
+      return JSON.stringify(sizeEligibility(env.tenant.tenantId, Array.isArray(input.conditions) ? input.conditions : []));
+    case 'make_change': {
+      const r = makeChange(env.tenant.tenantId, ops!, s(input.action), s(input.id), (input.fields && typeof input.fields === 'object' ? input.fields : {}) as Record<string, unknown>, agentName(env.tab));
+      if (!r.ok) {
+        env.fails = (env.fails ?? 0) + 1;
+        return env.fails >= 3 ? `Not changed: ${r.error} That is three failed attempts: stop trying, and tell the person exactly what failed and what you need from them.` : `Not changed: ${r.error}`;
+      }
+      yield { type: 'change', change: card(r.change!, r.usedBy) };
+      return `Done, live now: ${r.change!.summary} on "${r.change!.itemName}" (change ${r.change!.id}; it can be undone).${r.usedBy?.length ? ` Still used by: ${r.usedBy.join(', ')}.` : ''}`;
+    }
+    case 'undo_change': {
+      const r = undoChange(env.tenant.tenantId, ops!, s(input.changeId) || 'last', agentName(env.tab));
+      if (!r.ok) return `Not undone: ${r.error}`;
+      yield { type: 'change', change: card(r.change!) };
+      return `Undone: "${r.change!.itemName}" is back as it was (change ${r.change!.id}).`;
+    }
+    case 'list_changes': {
+      const id = s(input.id);
+      if (id) return JSON.stringify({ versions: versionsOf(env.tenant.tenantId, ops!, id).map((v) => ({ version: v.n, when: v.at, by: v.by, what: v.summary, changeId: v.changeId, item: v.item })) }).slice(0, 30_000);
+      return JSON.stringify(recentChanges(env.tenant.tenantId, ops!).map((c) => ({ changeId: c.id, when: c.at, by: c.by, item: c.itemName, itemId: c.itemId, what: c.summary }))).slice(0, 20_000);
+    }
+    case 'restore_version': {
+      const r = restoreVersion(env.tenant.tenantId, ops!, s(input.id), Number(input.n), agentName(env.tab));
+      if (!r.ok) return `Not restored: ${r.error}`;
+      yield { type: 'change', change: card(r.change!) };
+      return `Restored version ${Number(input.n)} of "${r.change!.itemName}" as a new version (change ${r.change!.id}).`;
+    }
+    case 'check_links':
+      return JSON.stringify(checkLinks(env.tenant));
+    case 'find_conflicts':
+      return JSON.stringify(knowledgeByTopic(env.tenant.tenantId)).slice(0, 40_000);
+    case 'read_document': {
+      const doc = (knowledgeFor(env.tenant.tenantId).documents ?? []).find((d) => d.id === s(input.id));
+      if (!doc) return `No document "${s(input.id)}".`;
+      return doc.text ? `${doc.filename}:\n${doc.text.slice(0, 20_000)}` : `${doc.filename} could not be read (${doc.error ?? 'no text'}).`;
+    }
+  }
+  return `Unknown tool ${name}.`;
+}
+
+/** An Ops tab's item in full: what it is, what uses it, and (knowledge) how it shipped. */
+function getOpsDetail(env: TurnEnv, tab: 'offerings' | 'links' | 'knowledge', id: string): unknown {
+  const item = getOpsItem(env.tenant, tab, id);
+  if (!item) return { error: `No item "${id}". Use list_items for this tab's ids.` };
+  const versions = versionsOf(env.tenant.tenantId, tab, id).length;
+  if (tab === 'offerings') {
+    const p = item as Parameters<typeof productForAgent>[0];
+    return { ...productForAgent(p, signalsFor(env.tenant)), status: p.status, usedBy: opsUsedBy(env.tenant, tab, id), versions };
+  }
+  if (tab === 'links') return { ...linkForAgent(item as Parameters<typeof linkForAgent>[0]), usedBy: opsUsedBy(env.tenant, tab, id), versions };
+  const seed = seedEntry(id);
+  return { ...(item as object), asShipped: seed && seed.value !== (item as { value: string }).value ? seed.value : undefined, versions, documents: (knowledgeFor(env.tenant.tenantId).documents ?? []).map((d) => ({ id: d.id, filename: d.filename })) };
+}
+
+// ---------- the sub-agents that create ----------
+export type DraftFn = (env: { tenant: TenantConfig; by: string }, kind: DraftRecord['kind'], brief: string, name?: string, replaces?: string) => Promise<DraftRecord>;
+export type RequestFn = (env: { tenant: TenantConfig; by: string }, id: string, name: string, kind: 'flow' | 'campaign', change: string) => Promise<DraftRecord>;
+let requestImpl: RequestFn | null = null;
+/** Tests replace the designer. */
+export const setRequestImpl = (fn: RequestFn | null) => {
+  requestImpl = fn;
+};
+let draftImpl: DraftFn | null = null;
+/** Tests replace the creating agents. */
+export const setDraftImpl = (fn: DraftFn | null) => {
+  draftImpl = fn;
+};
+
+async function draftItem(env: TurnEnv, kind: DraftRecord['kind'], brief: string, name = '', replaces?: string): Promise<DraftRecord> {
+  if (!brief.trim()) return { kind, id: '', name: '', state: 'failed', note: 'The brief is empty.' };
+  try {
+    return await (draftImpl ?? defaultDraft)({ tenant: env.tenant, by: env.by }, kind, brief, name, replaces);
+  } catch (e) {
+    return { kind, id: '', name: '', state: 'failed', note: (e as Error).message };
+  }
+}
+
+const defaultDraft: DraftFn = async ({ tenant, by }, kind, brief, name, replaces) => {
+  if (kind === 'benefit' || kind === 'offer') {
+    if (!moduleOn(tenant, kind === 'benefit' ? 'benefits' : 'offers')) return { kind, id: '', name: '', state: 'failed', note: kind === 'benefit' ? 'This bank does not use Benefits / CVP.' : 'This bank does not use Offers.' };
+    const { offerTurn } = await import('../offerAgent/index');
+    const how = replaces
+      ? `Call base_on_existing with incentiveId ${replaces} first, then apply only this change and keep everything else as it is.`
+      : 'Use your suggested defaults for anything not given.';
+    const first = `${brief.trim()}\n\n(The bank's analyst is asking on the card team's behalf, from the ${kind === 'benefit' ? 'Benefits / CVP' : 'Offers'} page. Nobody is here to answer questions. ${how} Check it, and save it as a draft now. Then list what you assumed.)`;
+    let chatId: string | null = null;
+    type View = { saved?: { incentiveId: string }[] };
+    let view: View | null = null;
+    const replies = [first, 'Yes. Use your suggested defaults for everything still open and save it as a draft now.', 'Save it as a draft now with sensible defaults.'];
+    for (const text of replies) {
+      const gen = offerTurn(tenant.tenantId, chatId, text, by, kind === 'benefit' ? 'cvp' : 'offer');
+      let r = await gen.next();
+      while (!r.done) {
+        if (r.value.type === 'chat' && r.value.id) chatId = r.value.id;
+        r = await gen.next();
+      }
+      view = r.value as unknown as View;
+      if (view?.saved?.length) break;
+    }
+    const saved = view?.saved?.[view.saved.length - 1];
+    if (!saved) return { kind, id: chatId ?? '', name: '', state: 'failed', note: 'The offer agent did not save a draft; open the Offers page to continue that conversation.' };
+    const inc = incentivesFor(tenant).find((i) => i.id === saved.incentiveId);
+    if (replaces && inc?.replaces !== replaces) return { kind, id: saved.incentiveId, name: inc?.label ?? '', state: 'failed', note: 'The draft was saved as a new item, not as a change to the live one. Open it on this tab to fix that.' };
+    return { kind, id: saved.incentiveId, name: inc?.label ?? 'New draft', state: 'saved', ...(chatId ? { note: chatId } : {}), ...(replaces ? { replaces } : {}) };
+  }
+  const { startTurn } = await import('../mcp/runner');
+  const id = `cv-${Date.now().toString(36)}`;
+  const named = name?.trim() ? `${brief.trim()}\n\nCall it "${name.trim()}".` : brief.trim();
+  const r = startTurn(id, tenant.tenantId, { content: named }, { questionMode: 'assume', intent: { intent: 'other', kind } as never });
+  if (!r.ok) return { kind, id: '', name: '', state: 'failed', note: r.error };
+  return { kind, id, name: name?.trim() || brief.trim().split(/[.\n]/)[0].slice(0, 70), state: 'building' };
+};
+
+/** A change to a flow or campaign: in its own chat if it is a draft; on a changed copy if it is locked (live). */
+const defaultRequest: RequestFn = async ({ tenant }, id, name, kind, change) => {
+  const { startTurn } = await import('../mcp/runner');
+  let target = id;
+  let copyName = name;
+  if (loadSubmission(id)) {
+    const copy = copyCampaign(id, tenant.tenantId, `${name} (changed)`);
+    target = copy.sessionId;
+    copyName = copy.name;
+  }
+  const r = startTurn(target, tenant.tenantId, { content: change.trim() }, { questionMode: 'assume' });
+  if (!r.ok) return { kind, id: target, name: copyName, state: 'failed', note: r.error };
+  return { kind, id: target, name: copyName, state: 'building', ...(target !== id ? { copyOf: id } : {}) };
+};
+
+/** Words that report a change as made. */
+export const CLAIMS_CHANGE = /\b(done|undone|undid|restored|renamed|changed|updated|added|created|removed|retired|deleted|reverted|reverts|is now|are now|back to)\b/i;
+
+// ---------- the turn ----------
+let streamImpl: typeof streamClaude = streamClaude;
+/** Tests replace the model. */
+export const setAnalystStream = (fn: typeof streamClaude | null) => {
+  streamImpl = fn ?? streamClaude;
+};
+const running = new Set<string>();
+
+function historyFor(c: AnalystChat): ApiMessage[] {
+  // Earlier turns as text: what was asked, what was answered, and what each query found (purpose and first rows).
+  return c.messages
+    .filter((m) => !m.failed && m.text.trim())
+    .map((m) => {
+      if (m.role === 'user') return { role: 'user' as const, content: m.text };
+      const extra = [
+        ...(m.queries ?? []).filter((q) => !q.error).map((q) => `[${q.id}] ${q.purpose}: ${JSON.stringify(q.rows?.slice(0, 8) ?? [])}`),
+        ...(m.charts ?? []).map((ch) => `[chart] ${ch.chart.title}`),
+        ...(m.drafts ?? []).map((d) => `[draft ${d.kind}] ${d.name} (${d.id}, ${d.state})`),
+        ...(m.dashboards ?? []).map((d) => `[dashboard ${d.action}] ${d.title} (${d.id})`),
+        ...(m.changes ?? []).map((c) => `[change ${c.id}] ${c.summary} on ${c.itemName}`),
+      ];
+      return { role: 'assistant' as const, content: `${m.text}${extra.length ? `\n\n(Notes from this answer:\n${extra.join('\n')})` : ''}` };
+    });
+}
+
+/** One turn: streams progress and the answer; returns the chat. A failed turn is kept, marked, so nothing is lost. */
+export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | null, text: string, by = 'Campaign manager'): AsyncGenerator<AnalystEvent, AnalystChat> {
+  const tenant = resolveTenant(tenantId);
+  if (!tenant) throw new Error('Unknown bank.');
+  const bank = tenant.warehouse?.bank;
+  if (!bank || !warehouseAvailable(bank)) throw new Error("This bank's data isn't connected, so there is nothing to analyse yet.");
+  if (!text.trim()) throw new Error('Ask something first.');
+  const now = new Date().toISOString();
+  let chat = chatId ? loadAnalystChat(tenantId, tab, chatId) : null;
+  if (chatId && !chat) throw new Error('That conversation no longer exists.');
+  if (!chat) chat = { id: `ac-${randomBytes(5).toString('hex')}`, tenantId, tab, title: text.trim().slice(0, 80), createdAt: now, updatedAt: now, messages: [] };
+  if (running.has(chat.id)) throw new Error('The agent is still answering in this conversation.');
+  running.add(chat.id);
+  try {
+    const history = historyFor(chat);
+    chat.messages.push({ role: 'user', text: text.trim(), at: now });
+    saveAnalystChat(chat);
+    yield { type: 'chat', id: chat.id };
+
+    const resultsFile = ensureResults(tenantId);
+    let n = chat.messages.reduce((acc, m) => acc + (m.queries?.length ?? 0), 0);
+    const env: TurnEnv = { tenant, tab, bank, resultsFile, queries: [], qn: () => `Q${++n}`, by };
+    const answer: ChatMessage = { role: 'assistant', text: '', at: now, queries: env.queries, charts: [], drafts: [], dashboards: [], changes: [] };
+    const system = analystPrompt(tab, resultsWindow(bank), tenant.displayName);
+    const messages: ApiMessage[] = [...history, { role: 'user', content: text.trim() }];
+    const started = Date.now();
+    let claimChecked = false;
+    try {
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        const out = round >= MAX_ROUNDS - 1 || Date.now() - started > MAX_MS;
+        if (out) messages.push({ role: 'user', content: 'Time is up: no more tools. Answer now with what you have, and say in one line what you could not check.' });
+        let content: unknown[] = [];
+        let roundText = '';
+        const uses: { id: string; name: string; input: Record<string, unknown> }[] = [];
+        for await (const ch of streamImpl({ system, messages, tools: toolsFor(tab), ...(out ? { toolChoice: { type: 'none' }, disableThinking: true } : {}), maxTokens: 8000 })) {
+          if (ch.text) {
+            roundText += ch.text;
+            yield { type: 'text', text: ch.text };
+          }
+          if (ch.toolUse) uses.push(ch.toolUse);
+          if (ch.done) content = ch.done.content;
+        }
+        // Text before a tool call is the agent thinking aloud; only the final round's text is the answer.
+        answer.text = uses.length ? answer.text : roundText.trim() || answer.text;
+        messages.push({ role: 'assistant', content });
+        if (!uses.length) {
+          // On the Ops tabs a change is live, so saying "done" without making it is the worst failure: it happened
+          // (a rename and an undo were reported done with no tool call). Send the agent back once to make it, or say it didn't.
+          if (isOpsTab(tab) && !claimChecked && !answer.changes!.length && CLAIMS_CHANGE.test(answer.text)) {
+            claimChecked = true;
+            messages.push({ role: 'user', content: 'You said something was changed, undone or restored, but no change was made in this turn: nothing is saved yet. Call the tool now (make_change, undo_change or restore_version), then answer. If you did not mean to change anything, say plainly that nothing was changed.' });
+            answer.text = '';
+            // A step clears the words already streamed, so the screen doesn't keep the unbacked "done".
+            yield { type: 'step', label: 'Making sure the change is saved' };
+            continue;
+          }
+          break;
+        }
+        const results: unknown[] = [];
+        for (const u of uses) {
+          yield { type: 'step', label: STEP_LABEL[u.name] ?? 'Working' };
+          const gen = runTool(env, u.name, u.input);
+          let r = await gen.next();
+          while (!r.done) {
+            const ev = r.value;
+            if (ev.type === 'chart') answer.charts!.push({ chart: ev.chart, result: ev.result });
+            if (ev.type === 'draft') answer.drafts!.push(ev.draft);
+            if (ev.type === 'dashboard') answer.dashboards!.push({ id: ev.id, title: ev.title, action: ev.action });
+            if (ev.type === 'change') answer.changes!.push(ev.change);
+            yield ev;
+            r = await gen.next();
+          }
+          results.push({ type: 'tool_result', tool_use_id: u.id, content: r.value });
+        }
+        messages.push({ role: 'user', content: results });
+      }
+      if (!answer.text) answer.text = 'I could not finish this answer. Try asking it more narrowly.';
+    } catch (e) {
+      answer.failed = true;
+      answer.text = answer.text || `Something went wrong: ${(e as Error).message.split('\n')[0]}`;
+    }
+    answer.queries = env.queries.map((q) => ({ ...q, rows: q.rows?.slice(0, 50) }));
+    chat.messages.push(answer);
+    chat.updatedAt = new Date().toISOString();
+    saveAnalystChat(chat);
+    return chat;
+  } finally {
+    running.delete(chat.id);
+  }
+}

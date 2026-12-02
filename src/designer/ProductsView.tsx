@@ -6,6 +6,7 @@
 // (server/products.ts checkProduct).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiUrl } from './api';
+import { HistoryPanel } from './analyst/HistoryPanel';
 import { fmtDate } from './time';
 import { fetchLinks, type BankLink } from './LinksSection';
 import type { Tenant } from './types';
@@ -27,7 +28,7 @@ export interface Product {
   eligibility_rules: { include: string[]; exclude: string[] };
   eligibility: Cond[];
   link: string;
-  status: 'live' | 'paused';
+  status: 'live' | 'paused' | 'retired';
   updatedAt?: string;
 }
 interface SignalInfo {
@@ -62,6 +63,13 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
     setProducts((r as { products?: Product[] } | null)?.products ?? []);
     setLoading(false);
   };
+  // The tab's agent changed something: show it.
+  useEffect(() => {
+    const made = (e: Event) => (e as CustomEvent<{ tab: string }>).detail?.tab === 'offerings' && void reload();
+    window.addEventListener('agent:made', made);
+    return () => window.removeEventListener('agent:made', made);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantId]);
   useEffect(() => {
     setLoading(true);
     setEditing(null);
@@ -102,14 +110,14 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
     <div className="cd-page">
       <div className="cd-page-head">
         <div>
-          <h1>Products</h1>
+          <h1>Offerings</h1>
           <p className="cd-lede">
-            What {tenant.displayName} wants to sell beyond the card in hand: upgrades, add-on cards, loans on the card, insurance. Product campaigns pitch
-            them, and other campaigns can cross-sell them when you ask. Each one links to its product page from Links.
+            Everything {tenant.displayName} wants to sell beyond the card in hand: upgrades, add-on cards, loans on the card, insurance, and more. Product
+            campaigns pitch them, and other campaigns can cross-sell them when you ask. Each one links to its page from Links.
           </p>
         </div>
         <button className="of-create" onClick={() => open(blank(), true)}>
-          Add product
+          Add offering
         </button>
       </div>
 
@@ -127,9 +135,20 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
           onSave={save}
         />
       )}
+      {editing && !editing.isNew && tenant && (
+        <HistoryPanel
+          tenantId={tenant.tenantId}
+          tab="offerings"
+          itemId={editing.product.product_id}
+          onRestored={() => {
+            setEditing(null);
+            void reload();
+          }}
+        />
+      )}
 
-      {loading && <div className="of-empty">Loading products…</div>}
-      {!loading && !products.length && <div className="of-empty">No products yet. Add the first one the bank wants to sell.</div>}
+      {loading && <div className="of-empty">Loading offerings…</div>}
+      {!loading && !products.length && <div className="of-empty">No offerings yet. Add the first thing the bank wants to sell.</div>}
 
       <div className="of-list">
         {sorted.map((p) => {
@@ -142,10 +161,11 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
                   <code>{p.product_id}</code>
                   <span className="of-state pr-type">{TYPE[p.product_type]}</span>
                   {p.status === 'paused' && <span className="of-state">Paused</span>}
+                  {p.status === 'retired' && <span className="of-state">Retired</span>}
                 </div>
                 <div className="of-act">
                   <button onClick={() => open(p, false)}>Edit</button>
-                  {p.status === 'paused' ? <button onClick={() => setStatus(p.product_id, 'live')}>Resume</button> : <button className="warn" onClick={() => setStatus(p.product_id, 'paused')}>Pause</button>}
+                  {p.status !== 'live' ? <button onClick={() => setStatus(p.product_id, 'live')}>{p.status === 'retired' ? 'Bring back' : 'Resume'}</button> : <button className="warn" onClick={() => setStatus(p.product_id, 'paused')}>Pause</button>}
                 </div>
               </header>
               <p className="of-line pr-desc">{p.description}</p>
@@ -217,7 +237,7 @@ function ProductForm(props: {
         <label>
           Reference
           <input value={p.product_id} disabled={!isNew} placeholder="travel_card" onChange={(e) => set({ product_id: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} />
-          <span className="kl-hint">{isNew ? 'Lower-case, set once. Campaigns refer to the product by this.' : 'Set when the product was created; it never changes.'}</span>
+          <span className="kl-hint">{isNew ? 'Lower-case, set once. Campaigns refer to the offering by this.' : 'Set when the offering was created; it never changes.'}</span>
         </label>
         <label>
           Type
@@ -308,7 +328,7 @@ function ProductForm(props: {
           Cancel
         </button>
         <button className="cd-btn primary" disabled={saving} onClick={onSave}>
-          {saving ? 'Saving…' : 'Save product'}
+          {saving ? 'Saving…' : 'Save offering'}
         </button>
       </div>
     </div>

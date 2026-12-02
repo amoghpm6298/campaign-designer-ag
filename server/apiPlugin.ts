@@ -44,6 +44,25 @@ function readBody(req: IncomingMessage): Promise<unknown> {
   });
 }
 
+/** A raw upload (the recording for voice to text), up to `max` bytes. */
+function readRaw(req: IncomingMessage, max: number): Promise<Buffer> {
+  return new Promise((res, rej) => {
+    const chunks: Buffer[] = [];
+    let n = 0;
+    req.on('data', (c: Buffer) => {
+      n += c.length;
+      if (n > max) {
+        rej(new Error('That recording is too long. Keep it under a few minutes.'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => res(Buffer.concat(chunks)));
+    req.on('error', rej);
+  });
+}
+
 /**
  * Server-Sent Events. Chosen because the stream is one-directional and the
  * stack already speaks plain HTTP — no extra transport or queue needed.
@@ -516,6 +535,124 @@ export function agentApiPlugin(): Plugin {
             }
             return send(res, 200, { usage });
           }
+          // Voice to text (server/transcribe.ts): the recording in, the transcript out. GET says whether it is set up.
+          if (url === '/api/transcribe') {
+            const V = await load('transcribe.ts');
+            if (req.method === 'GET') return send(res, 200, { available: (V.hasTranscription as () => boolean)() });
+            if (req.method === 'POST') {
+              const q = new URL(req.url ?? '', 'http://x').searchParams;
+              try {
+                const audio = await readRaw(req, V.MAX_AUDIO_BYTES as unknown as number);
+                const text = await (V.transcribe as (a: Buffer, m: string, t: string) => Promise<string>)(audio, String(req.headers['content-type'] ?? 'audio/webm'), q.get('tenantId') ?? '');
+                return send(res, 200, { text });
+              } catch (e) {
+                return send(res, 400, { error: (e as Error).message });
+              }
+            }
+          }
+          // Each page's agent (server/analyst): analysis, charts, dashboards and drafts. One turn, streamed.
+          if (url === '/api/analyst/turn' && req.method === 'POST') {
+            const A = await load('analyst/agent.ts');
+            const L = await load('analyst/lenses.ts');
+            const body = (await readBody(req)) as { tenantId?: string; tab?: string; chatId?: string; text?: string };
+            if (!(L.isTab as (t: unknown) => boolean)(body.tab)) return send(res, 400, { error: 'Unknown page.' });
+            const text = String(body.text ?? '').trim();
+            if (!text) return send(res, 400, { error: 'Ask something first.' });
+            return streamSse(res, (A.analystTurn as (t: string, tab: string, c: string | null, x: string) => AsyncGenerator<unknown, unknown>)(String(body.tenantId ?? ''), String(body.tab), body.chatId ? String(body.chatId) : null, text));
+          }
+          if (url === '/api/analyst/chat' && req.method === 'DELETE') {
+            const A = await load('analyst/agent.ts');
+            const L = await load('analyst/lenses.ts');
+            const q = new URL(req.url ?? '', 'http://x').searchParams;
+            if (!(L.isTab as (t: unknown) => boolean)(q.get('tab'))) return send(res, 400, { error: 'Unknown page.' });
+            try {
+              return send(res, 200, { ok: (A.deleteAnalystChat as (t: string, tab: string, id: string) => boolean)(q.get('tenantId') ?? '', q.get('tab') ?? '', q.get('chatId') ?? '') });
+            } catch (e) {
+              return send(res, 409, { error: (e as Error).message });
+            }
+          }
+          if ((url === '/api/analyst/chats' || url === '/api/analyst/chat') && req.method === 'GET') {
+            const A = await load('analyst/agent.ts');
+            const L = await load('analyst/lenses.ts');
+            const q = new URL(req.url ?? '', 'http://x').searchParams;
+            const tab = q.get('tab') ?? '';
+            if (!(L.isTab as (t: unknown) => boolean)(tab)) return send(res, 400, { error: 'Unknown page.' });
+            const tenantId = q.get('tenantId') ?? '';
+            if (url === '/api/analyst/chats') return send(res, 200, { chats: (A.listAnalystChats as (t: string, tab: string) => unknown[])(tenantId, tab), starters: (L.STARTERS as unknown as Record<string, string[]>)[tab] });
+            const chat = (A.loadAnalystChat as (t: string, tab: string, id: string) => unknown)(tenantId, tab, q.get('chatId') ?? '');
+            return chat ? send(res, 200, { chat }) : send(res, 404, { error: 'That conversation no longer exists.' });
+          }
+          // Ops tabs: undo a change, an item's history, restore a version (server/analyst/changes.ts).
+          if (url === '/api/analyst/undo' && req.method === 'POST') {
+            const C = await load('analyst/changes.ts');
+            const body = (await readBody(req)) as { tenantId?: string; tab?: string; changeId?: string };
+            const r = (C.undoChange as (t: string, tab: string, id: string, by: string) => { ok: boolean })(String(body.tenantId ?? ''), String(body.tab ?? ''), String(body.changeId ?? ''), 'You');
+            return send(res, r.ok ? 200 : 400, r);
+          }
+          if (url === '/api/changes' && req.method === 'GET') {
+            const C = await load('analyst/changes.ts');
+            const q = new URL(req.url ?? '', 'http://x').searchParams;
+            const [t, tab, item] = [q.get('tenantId') ?? '', q.get('tab') ?? '', q.get('itemId') ?? ''];
+            if (!['offerings', 'links', 'knowledge'].includes(tab)) return send(res, 400, { error: 'Unknown tab.' });
+            return send(res, 200, item ? { versions: (C.versionsOf as (a: string, b: string, c: string) => unknown)(t, tab, item) } : { changes: (C.recentChanges as (a: string, b: string) => unknown)(t, tab) });
+          }
+          if (url === '/api/changes/restore' && req.method === 'POST') {
+            const C = await load('analyst/changes.ts');
+            const body = (await readBody(req)) as { tenantId?: string; tab?: string; itemId?: string; n?: number };
+            const r = (C.restoreVersion as (t: string, tab: string, id: string, n: number, by: string) => { ok: boolean })(String(body.tenantId ?? ''), String(body.tab ?? ''), String(body.itemId ?? ''), Number(body.n), 'You');
+            return send(res, r.ok ? 200 : 400, r);
+          }
+          // The Knowledge Base's changes, per bank, on the server (server/knowledgeOverrides.ts). PUT logs each entry that changed.
+          if (url === '/api/knowledge/overrides') {
+            const K = await load('knowledgeOverrides.ts');
+            const C = await load('analyst/changes.ts');
+            const tenantId = new URL(req.url ?? '', 'http://x').searchParams.get('tenantId') ?? '';
+            try {
+              if (req.method === 'GET') return send(res, 200, (K.readOverrides as (t: string) => unknown)(tenantId));
+              if (req.method === 'PUT') {
+                const raw = await readRaw(req, 20 * 1024 * 1024);
+                const next = JSON.parse(raw.toString('utf8') || '{}') as { overrides?: unknown };
+                const kb = K.knowledgeFor as (t: string) => { entries: { id: string }[] };
+                const beforeEntries = new Map(kb(tenantId).entries.map((e) => [e.id, e]));
+                (K.writeOverrides as (t: string, o: unknown) => void)(tenantId, next);
+                const after = new Map(kb(tenantId).entries.map((e) => [e.id, e]));
+                const log = C.logChange as (t: string, c: unknown) => void;
+                const ess = C.essence as (i: unknown) => string;
+                for (const id of new Set([...beforeEntries.keys(), ...after.keys()])) {
+                  const b = beforeEntries.get(id) ?? null;
+                  const a = after.get(id) ?? null;
+                  if (ess(b) === ess(a)) continue;
+                  const name = (x: { category?: string; label?: string } | null) => (x ? `${x.category}: ${x.label}` : id);
+                  log(tenantId, { tab: 'knowledge', itemId: id, itemName: name((a ?? b) as never), by: 'You, on the page', action: 'hand', summary: !b ? 'Added' : !a ? 'Removed' : 'Changed what it says', before: b, after: a });
+                }
+                return send(res, 200, { ok: true });
+              }
+            } catch (e) {
+              return send(res, 400, { ok: false, error: (e as Error).message });
+            }
+          }
+          // A page's dashboards (made by its agent): list, open (re-runs with refresh=1), rename, delete.
+          if (url === '/api/dashboards' || url === '/api/dashboard') {
+            const D = await load('dashboards.ts');
+            const L = await load('analyst/lenses.ts');
+            const q = new URL(req.url ?? '', 'http://x').searchParams;
+            const tab = q.get('tab') ?? '';
+            const tenantId = q.get('tenantId') ?? '';
+            if (!(L.isTab as (t: unknown) => boolean)(tab)) return send(res, 400, { error: 'Unknown page.' });
+            if (url === '/api/dashboards' && req.method === 'GET') return send(res, 200, { dashboards: (D.listDashboards as (t: string, tab: string) => unknown[])(tenantId, tab) });
+            const id = q.get('id') ?? '';
+            if (req.method === 'GET') {
+              const d = (D.getDashboard as (t: string, tab: string, id: string) => unknown)(tenantId, tab, id);
+              if (!d) return send(res, 404, { error: 'That dashboard no longer exists.' });
+              return send(res, 200, { dashboard: q.get('refresh') === '1' ? await (D.refreshDashboard as (t: string, d: unknown) => Promise<unknown>)(tenantId, d) : d });
+            }
+            if (req.method === 'POST') {
+              const body = (await readBody(req)) as { title?: string };
+              const r = (D.editDashboard as (t: string, tab: string, id: string, c: { title?: string }) => { ok: boolean; error?: string })(tenantId, tab, id, { title: String(body.title ?? '') });
+              return send(res, r.ok ? 200 : 400, r);
+            }
+            if (req.method === 'DELETE') return send(res, 200, { ok: (D.deleteDashboard as (t: string, tab: string, id: string) => boolean)(tenantId, tab, id) });
+          }
           // The offer creation agent (server/offerAgent): one turn, streamed (each tool it uses, then the conversation).
           if (url === '/api/offer-agent/turn' && req.method === 'POST') {
             const O = await load('offerAgent/index.ts');
@@ -563,14 +700,19 @@ export function agentApiPlugin(): Plugin {
           if ((url === '/api/products' || url === '/api/products/status') && req.method === 'POST') {
             const P = await load('products.ts');
             const T = await load('tenants.ts');
-            const body = (await readBody(req)) as { tenantId?: string; product?: unknown; id?: string; status?: string };
+            const C = await load('analyst/changes.ts');
+            const body = (await readBody(req)) as { tenantId?: string; product?: { product_id?: string }; id?: string; status?: string };
             const tenant = (T.resolveTenant as (id: string) => unknown)(String(body.tenantId ?? ''));
             if (!tenant) return send(res, 400, { ok: false, error: 'Unknown bank.' });
             try {
+              const id = String((url === '/api/products' ? body.product?.product_id : body.id) ?? '');
+              // Kept in the change log too, so a hand edit can be undone and shows in the offering's history.
+              const before = id ? (C.getItem as (t: unknown, tab: string, id: string) => unknown)(tenant, 'offerings', id) : null;
               const out =
                 url === '/api/products'
                   ? (P.saveProduct as (t: unknown, p: unknown) => { ok: boolean })(tenant, body.product ?? {})
-                  : (P.setProductStatus as (t: unknown, id: string, s: string) => { ok: boolean })(tenant, String(body.id ?? ''), String(body.status ?? ''));
+                  : (P.setProductStatus as (t: unknown, id: string, s: string) => { ok: boolean })(tenant, id, String(body.status ?? ''));
+              if (out.ok && id) (C.logHandChange as (t: string, tab: string, id: string, b: unknown) => void)(String(body.tenantId), 'offerings', id, before);
               return send(res, out.ok ? 200 : 400, out);
             } catch (e) {
               return send(res, 400, { ok: false, error: (e as Error).message });
@@ -673,12 +815,20 @@ export function agentApiPlugin(): Plugin {
           }
           if ((url === '/api/links' || url === '/api/links/retire') && req.method === 'POST') {
             const L = await load('links.ts');
-            const body = (await readBody(req)) as { tenantId?: string; link?: unknown; ref?: string };
+            const C = await load('analyst/changes.ts');
+            const T = await load('tenants.ts');
+            const body = (await readBody(req)) as { tenantId?: string; link?: { ref?: string }; ref?: string };
             try {
+              const tenantId = String(body.tenantId ?? '');
+              const ref = String((url === '/api/links' ? body.link?.ref : body.ref) ?? '');
+              const tenant = (T.resolveTenant as (id: string) => unknown)(tenantId);
+              // Kept in the change log too, so a hand edit can be undone and shows in the link's history.
+              const before = tenant && ref ? (C.getItem as (t: unknown, tab: string, id: string) => unknown)(tenant, 'links', ref) : null;
               const out =
                 url === '/api/links'
-                  ? (L.saveLink as (t: string, l: unknown) => { ok: boolean })(String(body.tenantId ?? ''), body.link ?? {})
-                  : (L.retireLink as (t: string, r: string) => { ok: boolean })(String(body.tenantId ?? ''), String(body.ref ?? ''));
+                  ? (L.saveLink as (t: string, l: unknown) => { ok: boolean })(tenantId, body.link ?? {})
+                  : (L.retireLink as (t: string, r: string) => { ok: boolean })(tenantId, ref);
+              if (out.ok && ref) (C.logHandChange as (t: string, tab: string, id: string, b: unknown) => void)(tenantId, 'links', ref, before);
               return send(res, out.ok ? 200 : 400, out);
             } catch (e) {
               return send(res, 400, { ok: false, error: (e as Error).message });

@@ -129,7 +129,8 @@ function KpiTile({ spec, res }: { spec: ChartSpec & { definition?: string; targe
   );
 }
 
-function ChartCard({ spec, res }: { spec: ChartSpec; res?: ChartResult }) {
+/** One chart. `compact`: a preview inside a clickable card, so no buttons of its own. */
+export function ChartCard({ spec, res, compact = false }: { spec: ChartSpec; res?: ChartResult; compact?: boolean }) {
   const [table, setTable] = useState(false);
   const rows = res?.rows ?? [];
   return (
@@ -151,14 +152,14 @@ function ChartCard({ spec, res }: { spec: ChartSpec; res?: ChartResult }) {
       ) : (
         <BarChart rows={rows} unit={spec.unit} labelKey={spec.type === 'funnel' ? 'step' : 'label'} valueKey={spec.type === 'funnel' ? 'count' : 'value'} />
       )}
-      <footer>
+      {!compact && <footer>
         {!!rows.length && !res?.error && spec.type !== 'number' && (
           <button type="button" className="cv-tool-btn" onClick={() => setTable((v) => !v)}>
             {table ? 'Chart' : 'Table'}
           </button>
         )}
         <Behind spec={spec} />
-      </footer>
+      </footer>}
     </article>
   );
 }

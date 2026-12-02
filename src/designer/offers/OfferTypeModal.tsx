@@ -2,6 +2,7 @@
 // then the offer agent takes it from there. Only Transaction and Milestone offers can be made today; the other
 // types are shown so the bank sees the whole range, marked coming soon.
 import { useEffect, useRef, useState } from 'react';
+import { MicButton } from '../voice/MicButton';
 import { ArrowLeftRight, BarChart3, CalendarClock, Gamepad2, Image, Mountain, PiggyBank, Trophy, X, Zap, type LucideIcon } from 'lucide-react';
 
 type Source = 'Transaction Data' | 'Account Balance' | 'Display Only' | 'Custom Event' | 'EMI Creation';
@@ -45,6 +46,7 @@ export function OfferTypeModal({ kind, onStart, onClose }: { kind: 'cvp' | 'offe
   const [step, setStep] = useState<'type' | 'brief'>('type');
   const [brief, setBrief] = useState('');
   const box = useRef<HTMLDivElement>(null);
+  const briefBox = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     box.current?.focus();
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -107,7 +109,10 @@ export function OfferTypeModal({ kind, onStart, onClose }: { kind: 'cvp' | 'offe
               <label htmlFor="ot-text" className="ot-text-label">
                 {isBenefit ? 'What should it give? Say which cards and what holders get.' : 'What should it do? Say which cards, what the customer gets and when.'}
               </label>
-              <textarea id="ot-text" rows={4} value={brief} placeholder={type?.example} onChange={(e) => setBrief(e.target.value)} autoFocus />
+              <div className="vx-field">
+                <textarea ref={briefBox} id="ot-text" rows={4} value={brief} placeholder={type?.example} onChange={(e) => setBrief(e.target.value)} autoFocus />
+                <MicButton value={brief} onChange={setBrief} target={briefBox} />
+              </div>
               <p className="ot-note">The agent asks for anything missing, then saves it as a draft. It goes live only when you approve it.</p>
             </div>
           )}

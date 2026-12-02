@@ -34,7 +34,8 @@ export interface Product {
   eligibility: SignalCondition[];
   /** The product page: a reference into the bank's Links. */
   link: string;
-  status: 'live' | 'paused';
+  /** live: pitched · paused: kept, not pitched for now · retired: no longer offered (kept so old campaigns still make sense). */
+  status: 'live' | 'paused' | 'retired';
   /** Starting data, not the bank's real product. */
   mock?: boolean;
   updatedAt?: string;
@@ -183,7 +184,7 @@ export function checkProduct(input: Partial<Product>, signals: Signal[], linkRef
       eligibility_rules: { include: words(input.eligibility_rules?.include), exclude: words(input.eligibility_rules?.exclude) },
       eligibility,
       link,
-      status: input.status === 'paused' ? 'paused' : 'live',
+      status: input.status === 'paused' || input.status === 'retired' ? input.status : 'live',
     },
   };
 }
@@ -199,11 +200,26 @@ export function saveProduct(tenant: BankTenant, input: Partial<Product>, by = 'o
 }
 
 export function setProductStatus(tenant: BankTenant, id: string, status: Product['status'], by = 'ops', dir = productsDir()): { ok: boolean; error?: string } {
-  if (status !== 'live' && status !== 'paused') return { ok: false, error: 'Unknown status.' };
+  if (status !== 'live' && status !== 'paused' && status !== 'retired') return { ok: false, error: 'Unknown status.' };
   const list = productsFor(tenant, dir);
   if (!list.some((x) => x.product_id === id)) return { ok: false, error: `No product "${id}".` };
   write(tenant.tenantId, list.map((x) => (x.product_id === id ? { ...x, status, updatedAt: new Date().toISOString(), updatedBy: by } : x)), dir);
   return { ok: true };
+}
+
+/** Deletes an offering for good. Callers check first that nothing uses it (server/analyst/changes.ts keeps it restorable). */
+export function deleteProduct(tenant: BankTenant, id: string, dir = productsDir()): { ok: boolean; error?: string } {
+  const list = productsFor(tenant, dir);
+  if (!list.some((x) => x.product_id === id)) return { ok: false, error: `No offering "${id}".` };
+  write(tenant.tenantId, list.filter((x) => x.product_id !== id), dir);
+  return { ok: true };
+}
+
+/** Puts an offering back exactly as it was (an undo or a restore), without re-checking it against today's signals and links. */
+export function putProduct(tenant: BankTenant, p: Product, by = 'ops', dir = productsDir()): void {
+  const list = productsFor(tenant, dir);
+  const saved = { ...p, updatedAt: new Date().toISOString(), updatedBy: by };
+  write(tenant.tenantId, list.some((x) => x.product_id === p.product_id) ? list.map((x) => (x.product_id === p.product_id ? saved : x)) : [...list, saved], dir);
 }
 
 /** The product as the designer sees it. */

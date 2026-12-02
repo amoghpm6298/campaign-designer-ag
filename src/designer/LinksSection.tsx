@@ -4,6 +4,7 @@
 // campaign. Short links come from the bank's own whitelisted shortener.
 import { useEffect, useState } from 'react';
 import { apiUrl } from './api';
+import { HistoryPanel } from './analyst/HistoryPanel';
 import { fmtDate } from './time';
 import type { Tenant } from './types';
 import './links.css';
@@ -45,6 +46,9 @@ export function LinksSection({ tenant }: { tenant: Tenant | null }) {
   const reload = () => tenantId && fetchLinks(tenantId).then(setLinks).catch(() => setLinks([]));
   useEffect(() => {
     reload();
+    const made = (e: Event) => (e as CustomEvent<{ tab: string }>).detail?.tab === 'links' && reload();
+    window.addEventListener('agent:made', made);
+    return () => window.removeEventListener('agent:made', made);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
 
@@ -145,6 +149,17 @@ export function LinksSection({ tenant }: { tenant: Tenant | null }) {
               {saving ? 'Saving…' : 'Save link'}
             </button>
           </div>
+          {!editing.isNew && tenantId && (
+            <HistoryPanel
+              tenantId={tenantId}
+              tab="links"
+              itemId={editing.link.ref}
+              onRestored={() => {
+                setEditing(null);
+                reload();
+              }}
+            />
+          )}
         </div>
       )}
 

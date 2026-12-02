@@ -1,26 +1,13 @@
 // Creating or changing a CVP or offer by chatting with the offer creation agent (server/offerAgent).
-// A floating ask bar at the bottom of CVP & Offers; sending from it opens a full-page conversation: the chat on the
-// left, the offer filling in on the right. The agent can only save a Draft: the manager makes it live by opening
+// The page's Create button opens the type wizard, then a full-page conversation: the chat on the left, the offer
+// filling in on the right. The agent can only save a Draft: the manager makes it live by opening
 // the offer and approving it.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUp, Gift, Sparkles, X, type LucideIcon } from 'lucide-react';
+import { ArrowUp, Sparkles, X } from 'lucide-react';
 import { apiUrl } from '../api';
 import { Markdown } from '../v2/Markdown';
-
-/** What you can ask for, shown in turn in the ask bar. */
-export const OFFER_HINTS = [
-  'Create a targeted offer for quiet KLICK cardholders…',
-  'Double points on travel over the holidays…',
-  'Give ₹500 cashback on spending ₹20,000 this month…',
-  'A win-back reward for lapsed ACE users…',
-];
-export const BENEFIT_HINTS = [
-  'Go live with a new card benefit…',
-  'Add 5X points on dining for KLICK…',
-  'Waive the annual fee on ₹1 lakh spend…',
-  'A quarterly milestone bonus for MARQUEE…',
-];
+import { MicButton } from '../voice/MicButton';
 
 export interface ChatOfferView {
   key: string;
@@ -62,29 +49,6 @@ const DOING: Record<string, string> = {
   save_draft: 'Saving the draft',
 };
 
-/**
- * A floating bar at the bottom of a page: it reads like an ask box (its text cycles through what you can do) but
- * is a button: tapping it opens the page's wizard. Used on CVP & Offers, Flows and Campaigns.
- */
-export function OfferAskBar({ onOpen, hints = OFFER_HINTS, label = 'Create a CVP or offer', Icon = Gift }: { onOpen: () => void; hints?: string[]; label?: string; Icon?: LucideIcon }) {
-  const [hint, setHint] = useState(0);
-  useEffect(() => {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const t = setInterval(() => setHint((h) => (h + 1) % hints.length), 3200);
-    return () => clearInterval(t);
-  }, [hints.length]);
-  return (
-    <button type="button" className="oa-bar" aria-label={label} onClick={onOpen}>
-      {/* The tab's own icon (the sidebar's), so the bar reads as part of this page. */}
-      <Icon className="oa-spark" aria-hidden="true" />
-      <span className="oa-hint">{hints[hint % hints.length]}</span>
-      <span className="oa-send" aria-hidden="true">
-        <ArrowUp />
-      </span>
-    </button>
-  );
-}
-
 async function runTurn(tenantId: string, kind: 'cvp' | 'offer', chatId: string | null, text: string, on: { tool: (name: string) => void; chat: (id: string) => void; saved: () => void }): Promise<ChatView> {
   const res = await fetch(apiUrl('/api/offer-agent/turn'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId, chatId, text, kind }) });
   if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Request failed (${res.status}).`);
@@ -120,6 +84,7 @@ export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer';
   const [doing, setDoing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState('');
+  const replyBox = useRef<HTMLTextAreaElement>(null);
   const chatId = useRef<string | null>(props.chatId ?? null);
   const endRef = useRef<HTMLDivElement>(null);
   const busy = pending != null;
@@ -217,6 +182,7 @@ export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer';
               }}
             >
               <textarea
+                ref={replyBox}
                 aria-label="Reply to the offer agent"
                 rows={2}
                 value={text}
@@ -229,6 +195,7 @@ export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer';
                   }
                 }}
               />
+              <MicButton value={text} onChange={setText} tenantId={props.tenantId} target={replyBox} disabled={busy} />
               <button type="submit" className="oa-send" aria-label="Send" disabled={busy || !text.trim()}>
                 <ArrowUp aria-hidden="true" />
               </button>

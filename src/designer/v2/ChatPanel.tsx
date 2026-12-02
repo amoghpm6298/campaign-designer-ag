@@ -1,6 +1,7 @@
 // The chat on the right: the conversation, what the agent did on each turn
 // (as compact chips you can open), and a cue card that points at the canvas.
 import { useEffect, useRef, useState } from 'react';
+import { MicButton } from '../voice/MicButton';
 import { AlertCircle, ArrowRight, ArrowUp, Check, ChevronRight, Highlighter, LayoutDashboard, Loader2, MessageCircleQuestion, MessageSquare, PanelRightClose, Pencil, Wrench, X } from 'lucide-react';
 import { RichText } from '../RichText';
 import { buildTrace } from './logic';
@@ -53,6 +54,7 @@ export function ChatPanel({
   onShowFocus?: (f: Focus) => void;
 }) {
   const [draft, setDraft] = useState('');
+  const composeBox = useRef<HTMLTextAreaElement>(null);
   const [openAnswers, setOpenAnswers] = useState<AnswerItem[] | null>(null);
   const [collapsed, setCollapsedState] = useState(readCollapsed);
   const [seen, setSeen] = useState(turns.length);
@@ -189,6 +191,7 @@ export function ChatPanel({
       {openAnswers && <AnswersModal items={openAnswers} onClose={() => setOpenAnswers(null)} />}
       <div className="cv-compose">
         <textarea
+          ref={composeBox}
           value={draft}
           placeholder={placeholder}
           onChange={(e) => setDraft(e.target.value)}
@@ -201,6 +204,7 @@ export function ChatPanel({
           rows={1}
           disabled={busy || locked}
         />
+        <MicButton value={draft} onChange={setDraft} target={composeBox} disabled={busy || locked} />
         <button className="cv-send" onClick={submit} disabled={busy || !draft.trim()} aria-label="Send">
           {busy ? <Loader2 size={16} className="v2-spin" /> : <ArrowUp size={16} />}
         </button>

@@ -43,8 +43,8 @@ function startWorker() {
  * analyst) wrote: such a query can run for ever, and an abandoned worker thread would keep burning
  * CPU (it did: a stuck query held the server at 99% CPU). ~36 ms start-up per query.
  */
-function runInProcess<T>(path: string, sql: string, mode: 'all' | 'get', timeoutMs = queryTimeoutMs()): T {
-  const r = spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('./warehouseQuery.mjs', import.meta.url)), JSON.stringify({ path, sql, mode })], {
+function runInProcess<T>(path: string, sql: string, mode: 'all' | 'get', timeoutMs = queryTimeoutMs(), attach?: string): T {
+  const r = spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('./warehouseQuery.mjs', import.meta.url)), JSON.stringify({ path, sql, mode, ...(attach ? { attach } : {}) })], {
     encoding: 'utf8',
     timeout: timeoutMs,
     killSignal: 'SIGKILL',
@@ -158,6 +158,21 @@ export function runWarehouseQuery(bank: string, sql: string): { columns: string[
   open(bank);
   const t0 = Date.now();
   const rows = runInProcess<Record<string, unknown>[]>(warehousePath(bank), `SELECT * FROM (${sql.trim().replace(/;+\s*$/, '')}) LIMIT ${MAX_ROWS + 1}`, 'all');
+  const truncated = rows.length > MAX_ROWS;
+  const kept = rows.slice(0, MAX_ROWS);
+  return { columns: kept.length ? Object.keys(kept[0]) : [], rows: kept, truncated, ms: Date.now() - t0 };
+}
+
+/**
+ * One read query for a tab agent: the warehouse plus the results tables (`attach`, a results file from
+ * server/results), both read-only. The same guards and limits as runWarehouseQuery.
+ */
+export function runWithResults(bank: string, sql: string, attach: string | null): { columns: string[]; rows: Record<string, unknown>[]; truncated: boolean; ms: number } {
+  const bad = checkReadOnly(sql);
+  if (bad) throw new Error(bad);
+  open(bank);
+  const t0 = Date.now();
+  const rows = runInProcess<Record<string, unknown>[]>(warehousePath(bank), `SELECT * FROM (${sql.trim().replace(/;+\s*$/, '')}) LIMIT ${MAX_ROWS + 1}`, 'all', queryTimeoutMs(), attach && existsSync(attach) ? attach : undefined);
   const truncated = rows.length > MAX_ROWS;
   const kept = rows.slice(0, MAX_ROWS);
   return { columns: kept.length ? Object.keys(kept[0]) : [], rows: kept, truncated, ms: Date.now() - t0 };

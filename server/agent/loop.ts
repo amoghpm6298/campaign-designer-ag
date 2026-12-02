@@ -9,6 +9,7 @@ import { resolveTenant } from '../tenants';
 import { benefitsBlock, rewardsOn } from '../incentives';
 import { todayIST } from './schedule';
 import { bankContext, knowledgeForPrompt, seedKnowledgeBase, type KnowledgeBase } from '../knowledge';
+import { knowledgeFor, readOverrides } from '../knowledgeOverrides';
 import { issuerContext } from '../blueprint';
 import type { Channel } from '../../src/data/sharedConstants';
 import { systemPrompt, statusBlock } from './prompt';
@@ -246,7 +247,10 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
   }
 
   // --- context: fixed per tenant, so the system prompt stays cacheable --------
-  const knowledge = (req.knowledge as KnowledgeBase | undefined) ?? (seedKnowledgeBase() as KnowledgeBase);
+  // The bank's shared Knowledge Base on the server wins once it exists (everyone, every run, the same knowledge);
+  // before that, what the browser sent, or the seed.
+  const shared = readOverrides(tenant.tenantId);
+  const knowledge = shared.exists ? knowledgeFor(tenant.tenantId) : ((req.knowledge as KnowledgeBase | undefined) ?? (seedKnowledgeBase() as KnowledgeBase));
   const availableChannels = channelsFor(tenant);
   const warehouseBank = tenant.warehouse && warehouseAvailable(tenant.warehouse.bank) ? tenant.warehouse.bank : undefined;
   const system = [

@@ -1,10 +1,11 @@
 // The standalone application shell: its own header, navigation and global
 // tenant selector. Nothing here comes from the ib-face-mock chrome.
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, TrendingUp, Trophy, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, Trophy, X } from 'lucide-react';
 import logo from '../assets/hyperfaceMark.jpeg';
 import {
   applyOverrides,
+  changeCount,
   loadOverrides,
   resetAll,
   type KnowledgeOverrides,
@@ -16,7 +17,8 @@ import { OffersView } from '../designer/OffersView';
 import { LinksView } from '../designer/LinksView';
 import { ProductsView } from '../designer/ProductsView';
 import { LogosView } from '../designer/LogosView';
-import { AnalyticsHome } from '../designer/AnalyticsHome';
+import { AgentSidebar } from '../designer/analyst/AgentSidebar';
+import { TAB_OF } from '../designer/analyst/api';
 import { fetchLogos } from '../designer/v2/api';
 import { CommApprovalsView } from '../designer/CommApprovalsView';
 import { KnowledgeBaseView } from '../designer/KnowledgeBaseView';
@@ -32,12 +34,12 @@ const tenantLabel = (t: Tenant) => `${t.displayName} (Data access: ${t.warehouse
 // 'flows' (always on) is the first page; 'designer' is Campaigns (one-time). Both list items and open one on the canvas.
 const OPS: [Page, string, typeof Megaphone][] = [
   ['logos', 'Card logos', CreditCard],
-  ['products', 'Products', Package],
+  ['products', 'Offerings', Package],
   ['links', 'Links', Link2],
   ['knowledge', 'Knowledge Base', Library],
   ['approvals', 'Comm approvals', ShieldCheck],
 ];
-type Page = 'benefits' | 'analytics' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'approvals';
+type Page = 'benefits' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'approvals';
 const isList = (p: Page) => p === 'flows' || p === 'designer';
 
 export function DesignerShell() {
@@ -180,6 +182,66 @@ export function DesignerShell() {
     };
   }, [tenant, page, openId]);
 
+  // The Knowledge Base's changes live on the server, per bank, shared by the team (server/knowledgeOverrides.ts).
+  // On choosing a bank they are loaded; a browser's own older changes are sent up once if the bank has none yet.
+  // Every change here is saved back (debounced); the agent's changes arrive with "agent:made".
+  const kbSynced = useRef<string>('');
+  const kbReady = useRef(false);
+  useEffect(() => {
+    if (!tenantId) return;
+    let live = true;
+    kbReady.current = false;
+    const pull = () =>
+      fetch(apiUrl(`/api/knowledge/overrides?tenantId=${encodeURIComponent(tenantId)}`))
+        .then((r) => r.json())
+        .then(async (d: { overrides?: KnowledgeOverrides; exists?: boolean }) => {
+          if (!live) return;
+          const local = loadOverrides();
+          const movedKey = `hf.kb.moved.${tenantId}`;
+          let moved = false;
+          try {
+            moved = localStorage.getItem(movedKey) === '1';
+          } catch {
+            /* private window */
+          }
+          if (!d.exists && !moved && changeCount(local) + local.documents.length > 0) {
+            await fetch(apiUrl(`/api/knowledge/overrides?tenantId=${encodeURIComponent(tenantId)}`), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(local) });
+            try {
+              localStorage.setItem(movedKey, '1');
+            } catch {
+              /* private window */
+            }
+            kbSynced.current = JSON.stringify(local);
+            setOverrides(local);
+          } else {
+            const o = d.overrides ?? local;
+            kbSynced.current = JSON.stringify(o);
+            setOverrides(o);
+          }
+          kbReady.current = true;
+        })
+        .catch(() => {
+          kbReady.current = true;
+        });
+    void pull();
+    const onMade = (e: Event) => (e as CustomEvent<{ tab: string }>).detail?.tab === 'knowledge' && void pull();
+    window.addEventListener('agent:made', onMade);
+    return () => {
+      live = false;
+      window.removeEventListener('agent:made', onMade);
+    };
+  }, [tenantId]);
+  useEffect(() => {
+    if (!tenantId || !kbReady.current) return;
+    const body = JSON.stringify(overrides);
+    if (body === kbSynced.current) return;
+    const t = setTimeout(() => {
+      kbSynced.current = body;
+      void fetch(apiUrl(`/api/knowledge/overrides?tenantId=${encodeURIComponent(tenantId)}`), { method: 'PUT', headers: { 'content-type': 'application/json' }, body });
+    }, 600);
+    return () => clearTimeout(t);
+  }, [overrides, tenantId]);
+
   // Drops the user's CHANGES, not the knowledge. The seed is recomputed on
   // every load, so this can no longer lose anything that was ours to give.
   const resetKnowledge = useCallback(() => setOverrides(resetAll()), []);
@@ -240,7 +302,7 @@ export function DesignerShell() {
         >
           {(() => {
           // The core of the product first: what the bank offers (CVPs and offers), the always-on journeys around
-          // them (flows), and one-time tries (campaigns). Then Analytics, the one blue item. The rest is Ops, folded away.
+          // them (flows), and one-time tries (campaigns). Analysis lives on each of those pages, in its agent. The rest is Ops, folded away.
           const item = ([k, label, Icon]: [Page, string, typeof Megaphone]) => {
             const on = page === k;
             return (
@@ -256,19 +318,16 @@ export function DesignerShell() {
                 className={`relative flex items-center rounded-lg transition-colors ${
                   railOpen ? 'gap-2.5 px-3 h-9 text-sm w-full' : 'justify-center w-9 h-9'
                 } ${
-                  k === 'analytics'
-                    ? `text-primary font-medium ${on ? 'bg-[#f2f4f7]' : 'hover:bg-surface-subtle'}`
-                    : on
+                  on
                       ? 'bg-[#f2f4f7] text-[#101828] font-medium'
                       : 'text-[#667085] hover:bg-surface-subtle hover:text-text-secondary'
                 }`}
               >
                 {/* A 3px bar at the edge, not a filled row: at rail width a
                     solid fill on white reads as a button, not a selection. */}
-                {on && <span className={`absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r ${k === 'analytics' ? 'bg-primary' : 'bg-[#101828]'}`} />}
+                {on && <span className={`absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#101828]`} />}
                 <Icon className="w-[18px] h-[18px] shrink-0" />
                 {railOpen && <span className="truncate">{label}</span>}
-                {k === 'analytics' && railOpen && <span className="hf-soon">Soon</span>}
                 {k === 'flows' && liveFlows > 0 && (
                   <span
                     className={railOpen ? 'ml-auto inline-flex items-center h-5 px-1.5 rounded-full bg-[#f2f4f7] text-[11px] font-medium tabular-nums text-[#475467]' : 'absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary'}
@@ -324,8 +383,6 @@ export function DesignerShell() {
                   ] as [Page, string, typeof Megaphone][]
                 ).map(item)}
               </div>
-              <span className="hf-rule" aria-hidden="true" />
-              {item(['analytics', 'Analytics', TrendingUp])}
               <span className="hf-rule" aria-hidden="true" />
               <button
                 type="button"
@@ -432,7 +489,6 @@ export function DesignerShell() {
         {!bootError && page === 'approvals' && <CommApprovalsView key={`${tenant?.tenantId}:${approvalsFocus}`} tenant={tenant} focusId={approvalsFocus} />}
         {!bootError && page === 'products' && <ProductsView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && page === 'logos' && <LogosView key={tenant?.tenantId} tenant={tenant} />}
-        {!bootError && page === 'analytics' && <AnalyticsHome tenant={tenant} />}
         {!bootError && (page === 'offers' || page === 'benefits') && (
           <OffersView
             key={`${tenant?.tenantId}-${page}`}
@@ -457,6 +513,24 @@ export function DesignerShell() {
         )}
       </div>
       </div>
+      {/* Each page's agent, on the right: analysis, dashboards and drafts for the items on that page. */}
+      {!bootError && tenant?.warehouseAccess && TAB_OF[page] && !(isList(page) && openId) && (
+        <AgentSidebar
+          key={`${tenant.tenantId}:${TAB_OF[page]}`}
+          tenantId={tenant.tenantId}
+          tab={TAB_OF[page]!}
+          onOpenItem={(d) => {
+            if (d.kind === 'flow' || d.kind === 'campaign') {
+              setPage(d.kind === 'flow' ? 'flows' : 'designer');
+              setOpenId(d.id);
+            } else {
+              setPage(d.kind === 'benefit' ? 'benefits' : 'offers');
+              // The page opens the draft once it has loaded its list.
+              setTimeout(() => window.dispatchEvent(new CustomEvent('offers:open', { detail: { id: d.id } })), 300);
+            }
+          }}
+        />
+      )}
     </>
   );
 }

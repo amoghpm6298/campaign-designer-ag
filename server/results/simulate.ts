@@ -1,0 +1,323 @@
+// Results for the tab agents to analyse: how each live flow, campaign, offer and benefit did.
+//
+// Nothing executes yet, so there is no engine to read results from. Until there is, results are made here from
+// the bank's real data and each item's own setup, over the 12 weeks that end on the data's last day:
+// - flows and campaigns: each bucket's real customers (its sizing query, or the scoped cards' holders), each
+//   message sent, delivered, opened and clicked at the designer's own funnel estimates, a control group (the
+//   bucket's holdout) converting at a lower rate, so uplift is in the data;
+// - offers: given on the messages that attach them, opted into (opt-in offers) and earned by those who converted;
+// - benefits: earned on the real transactions of every holder of the scoped cards, at the benefit's rate and cap.
+// Every random draw is seeded by the item and the customer, so the same item always gives the same results.
+//
+// One file per bank (data/results/<tenantId>.db), rebuilt only when the live items change. The warehouse is
+// never written: tab agents' queries attach this file read-only (warehouse.ts runWithResults).
+import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { listCampaigns, loadStores } from '../campaignFiles';
+import { incentivesFor, kindOfIncentive, type Incentive } from '../incentives';
+import { holdersSql, type Scope } from '../logos';
+import { resolveTenant } from '../tenants';
+import { warehouseAvailable, warehousePath, warehouseSchema } from '../warehouse';
+import { bucketContext } from '../../src/designer/v2/contextView';
+import { resolveAnalyticsSql } from '../analytics';
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const WINDOW_DAYS = 84;
+const AUDIENCE_CAP = 4000;
+const LIVE_STATES = new Set(['active', 'ended', 'stopped']);
+
+export function resultsDir(): string {
+  return process.env.RESULTS_DIR || resolve(here, '../../data/results');
+}
+export const resultsPath = (tenantId: string) => join(resultsDir(), `${tenantId}.db`);
+
+/** A number in [0, 1) from a key: the same key always gives the same number. */
+export function draw(...key: (string | number)[]): number {
+  const h = createHash('sha1').update(key.join('|')).digest();
+  return h.readUInt32BE(0) / 2 ** 32;
+}
+
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** The results window: 12 weeks ending on the bank data's last day. */
+export function resultsWindow(bank: string): { from: string; to: string } | null {
+  const to = warehouseSchema(bank).dataAsOf;
+  return to ? { from: addDays(to, -(WINDOW_DAYS - 1)), to } : null;
+}
+
+/** What each results table holds, for the agent's schema. */
+export const RESULTS_TABLES: Record<string, string> = {
+  items: 'every live flow, campaign, offer and benefit that has results: item_id, kind (flow | campaign | offer | benefit), name, status',
+  message_sends: 'one row per message sent by a flow or campaign: item_id, bucket_id, step_id, message (its name), channel, link (the ref of the page it sends customers to, from Links), customer_id, sent_date, delivered (0/1), opened (0/1, NULL for SMS: no read receipts), clicked (0/1). Control-group customers get no messages.',
+  conversions: "one row per customer who reached the flow's or campaign's goal: item_id, bucket_id, customer_id, converted_date, value (₹ spent on converting), arm (treatment | control). Treatment = got messages; control = the bucket's holdout.",
+  journey_entries: 'one row per customer who entered a flow or campaign: item_id, bucket_id, customer_id, entered_date, arm (treatment | control). The denominator for conversion rates.',
+  offer_events: "offers given, opted into and earned: offer_id, via_item_id (the flow or campaign that gave it), customer_id, event (given | opted_in | earned), event_date, reward (₹ to the customer, earned rows only), cost (₹ to the bank, earned rows only)",
+  benefit_earnings: "what each benefit paid out, per customer, per card logo, per month: benefit_id, customer_id, logo_id (the card it was earned on: split by card with this, never by joining cards, which counts a customer with two cards twice), month (YYYY-MM), eligible_spend (₹ on the benefit's spend), reward (₹), cost (₹ to the bank)",
+};
+
+interface Step {
+  kind?: string;
+  id?: string;
+  label?: string;
+  name?: string;
+  durationHours?: number;
+  channelPreference?: string[];
+  incentive?: string;
+  link?: string;
+  funnel?: { opens?: { rate?: number }; converts?: { rate?: number } };
+  paths?: { steps?: Step[] }[];
+  arms?: { steps?: Step[] }[];
+  yes?: Step[];
+  no?: Step[];
+}
+
+/**
+ * The messages one customer gets along a journey, each with the day it goes out (days after entry). At a fork the
+ * customer takes one path: `pick(n)` chooses which of n (by default the first, as most customers would).
+ */
+export function sendsAlong(journey: Step[] | null | undefined, pick: (n: number, at: string) => number = () => 0): { step: Step; day: number }[] {
+  const out: { step: Step; day: number }[] = [];
+  let hours = 0;
+  const walk = (steps: Step[] | null | undefined) => {
+    for (const s of steps ?? []) {
+      if (s.kind === 'send') out.push({ step: s, day: Math.floor(hours / 24) });
+      else if (s.kind === 'wait') hours += Number(s.durationHours) || 24;
+      const forks = (s.paths ?? s.arms)?.map((x) => x.steps ?? []) ?? (s.yes || s.no ? [s.yes ?? [], s.no ?? []] : null);
+      if (forks?.length) {
+        walk(forks[Math.min(forks.length - 1, Math.max(0, pick(forks.length, s.id ?? '')))]);
+        return;
+      }
+    }
+  };
+  walk(journey);
+  return out;
+}
+
+/** The transaction category a benefit or offer earns on, from its trigger (null: all spend). */
+export function categoryOf(i: Pick<Incentive, 'trigger' | 'label'>): string | null {
+  const text = `${i.trigger?.category ?? ''} ${i.label}`.toLowerCase();
+  for (const [c, words] of Object.entries({ dining: ['dining', 'restaurant', 'food'], travel: ['travel', 'flight', 'hotel'], fuel: ['fuel'], grocery: ['grocery', 'groceries'], online_shopping: ['online', 'e-commerce', 'ecommerce'], electronics: ['electronics'], utilities: ['utilit', 'bill'] })) {
+    if (words.some((w) => text.includes(w))) return c;
+  }
+  return null;
+}
+
+/** What one earned offer costs the bank on a spend of `value`. */
+export function earnedCost(i: Incentive, value: number, cardFee?: number): number {
+  const c = i.cost ?? {};
+  // A fee waiver costs the customer's own card's annual fee (from the card catalogue), when it is known.
+  if (i.costType === 'cardFee' && cardFee != null) return Math.round(cardFee);
+  let v = 0;
+  if (i.costType === 'flat') v = c.perRedemption ?? i.maxCostPerCustomer;
+  else if (i.costType === 'pctOfSpend') v = (value * (c.ratePct ?? 1)) / 100;
+  else if (i.costType === 'interest') v = (value * (c.interestDiscountPctPa ?? 3)) / 100 / 4;
+  else v = i.maxCostPerCustomer;
+  return Math.round(Math.min(v, c.capPerCustomer ?? i.maxCostPerCustomer ?? v));
+}
+
+interface Fingerprint {
+  key: string;
+}
+
+function liveItems(tenantId: string) {
+  const t = resolveTenant(tenantId);
+  const flows = listCampaigns(tenantId).filter((c) => LIVE_STATES.has(c.state));
+  const incentives = t ? incentivesFor(t).filter((i) => i.status === 'live') : [];
+  return { flows, incentives };
+}
+
+function fingerprint(tenantId: string, bank: string): string {
+  const { flows, incentives } = liveItems(tenantId);
+  return createHash('sha1')
+    .update(JSON.stringify([6, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
+    .digest('hex');
+}
+
+/**
+ * The results file for a bank, built or rebuilt if the live items changed. Null when the bank has no data.
+ * Cheap when nothing changed: one fingerprint check.
+ */
+export function ensureResults(tenantId: string): string | null {
+  const t = resolveTenant(tenantId);
+  const bank = t?.warehouse?.bank;
+  if (!bank || !warehouseAvailable(bank)) return null;
+  const path = resultsPath(tenantId);
+  const metaPath = `${path}.json`;
+  const key = fingerprint(tenantId, bank);
+  if (existsSync(path) && existsSync(metaPath)) {
+    try {
+      if ((JSON.parse(readFileSync(metaPath, 'utf8')) as Fingerprint).key === key) return path;
+    } catch {
+      /* rebuild */
+    }
+  }
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  rmSync(tmp, { force: true });
+  build(tenantId, bank, tmp);
+  renameSync(tmp, path);
+  writeFileSync(metaPath, JSON.stringify({ key, builtAt: new Date().toISOString() }));
+  return path;
+}
+
+function build(tenantId: string, bank: string, file: string): void {
+  const win = resultsWindow(bank)!;
+  const db = new DatabaseSync(file);
+  db.exec(`
+    CREATE TABLE items (item_id TEXT PRIMARY KEY, kind TEXT, name TEXT, status TEXT);
+    CREATE TABLE journey_entries (item_id TEXT, bucket_id TEXT, customer_id TEXT, entered_date TEXT, arm TEXT);
+    CREATE TABLE message_sends (item_id TEXT, bucket_id TEXT, step_id TEXT, message TEXT, channel TEXT, link TEXT, customer_id TEXT, sent_date TEXT, delivered INTEGER, opened INTEGER, clicked INTEGER);
+    CREATE TABLE conversions (item_id TEXT, bucket_id TEXT, customer_id TEXT, converted_date TEXT, value REAL, arm TEXT);
+    CREATE TABLE offer_events (offer_id TEXT, via_item_id TEXT, customer_id TEXT, event TEXT, event_date TEXT, reward REAL, cost REAL);
+    CREATE TABLE benefit_earnings (benefit_id TEXT, customer_id TEXT, logo_id TEXT, month TEXT, eligible_spend REAL, reward REAL, cost REAL);
+  `);
+  db.prepare('ATTACH DATABASE ? AS wh').run(warehousePath(bank));
+  const { flows, incentives } = liveItems(tenantId);
+  const byId = new Map(incentives.map((i) => [i.id, i]));
+  // Each card's annual fee (the card catalogue), and each customer's dearest card: what a fee waiver costs.
+  const feeOfLogo = new Map((db.prepare('SELECT logo_id, annual_fee FROM wh.logos').all() as { logo_id: string; annual_fee: number }[]).map((r) => [r.logo_id, Number(r.annual_fee) || 0]));
+  let feeOfCustomer: Map<string, number> | null = null;
+  const customerFee = (id: string) => {
+    feeOfCustomer ??= new Map((db.prepare('SELECT cd.customer_id AS id, MAX(l.annual_fee) AS fee FROM wh.cards cd JOIN wh.logos l ON l.logo_id = cd.logo_id GROUP BY 1').all() as { id: unknown; fee: number }[]).map((r) => [String(r.id), Number(r.fee) || 0]));
+    return feeOfCustomer.get(id) ?? 0;
+  };
+  const item = db.prepare('INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?)');
+  const entry = db.prepare('INSERT INTO journey_entries VALUES (?, ?, ?, ?, ?)');
+  const send = db.prepare('INSERT INTO message_sends VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const conv = db.prepare('INSERT INTO conversions VALUES (?, ?, ?, ?, ?, ?)');
+  const offer = db.prepare('INSERT INTO offer_events VALUES (?, ?, ?, ?, ?, ?, ?)');
+  db.exec('BEGIN');
+
+  for (const f of flows) {
+    const { campaign, context } = loadStores(f.sessionId);
+    if (!campaign) continue;
+    item.run(f.sessionId, f.kind, f.name, f.state);
+    const views = bucketContext((context?.entries ?? []) as Parameters<typeof bucketContext>[0]);
+    const scope = (campaign.scope ?? null) as Scope | null;
+    const taken = new Set<string>();
+    for (const b of [...campaign.buckets].sort((x, y) => x.priority - y.priority)) {
+      // Who: the bucket's own sizing query, else the scoped cards' holders (a sample).
+      let ids: string[] = [];
+      const sizing = views[b.id]?.sql;
+      try {
+        const sql = sizing ? resolveAnalyticsSql(sizing, scope) : holdersSql(scope);
+        ids = (db.prepare(`SELECT DISTINCT customer_id AS id FROM (${sql.replace(/\bFROM\s+(customers|cards|transactions|emi_eligibility|logos)\b/gi, 'FROM wh.$1').replace(/\bJOIN\s+(customers|cards|transactions|emi_eligibility|logos)\b/gi, 'JOIN wh.$1')})`).all() as { id: unknown }[]).map((r) => String(r.id));
+      } catch {
+        ids = (db.prepare(`SELECT DISTINCT customer_id AS id FROM wh.cards${scope && 'logos' in scope ? ` WHERE logo_id IN (${scope.logos.map((l) => `'${l.replace(/'/g, "''")}'`).join(',')})` : ''}`).all() as { id: unknown }[]).map((r) => String(r.id));
+      }
+      ids = ids.filter((id) => !taken.has(id));
+      if (!sizing) ids = ids.filter((id) => draw(f.sessionId, b.id, id, 'pick') < 0.15);
+      ids = ids.sort((a, z) => draw(f.sessionId, a) - draw(f.sessionId, z)).slice(0, AUDIENCE_CAP);
+      ids.forEach((id) => taken.add(id));
+      const holdout = Math.min(0.5, Math.max(0.05, (Number((b as { holdoutPct?: number }).holdoutPct) || 10) / 100));
+      const main = sendsAlong(b.journey as Step[]);
+      for (const id of ids) {
+        const sends = sendsAlong(b.journey as Step[], (n, at) => Math.floor(draw(f.sessionId, id, at, 'path') * n));
+        const arm = draw(f.sessionId, b.id, id, 'arm') < holdout ? 'control' : 'treatment';
+        // A flow takes people in all through the window; a campaign starts everyone on day one.
+        const entered = f.kind === 'flow' ? addDays(win.from, Math.floor(draw(f.sessionId, id, 'enter') * (WINDOW_DAYS - 14))) : win.from;
+        entry.run(f.sessionId, b.id, id, entered, arm);
+        let p = 0;
+        let lastDay = 0;
+        const given: { offer: Incentive; day: number; opened: boolean }[] = [];
+        if (arm === 'treatment') {
+          for (const { step, day } of sends) {
+            const sentDate = addDays(entered, day);
+            if (sentDate > win.to) break;
+            const channel = step.channelPreference?.[0] ?? 'SMS';
+            const sms = /sms/i.test(channel);
+            const delivered = draw(f.sessionId, id, step.id ?? '', 'dl') < (sms ? 0.97 : 0.93);
+            const openRate = step.funnel?.opens?.rate ?? 0.35;
+            const opened = delivered && (sms || draw(f.sessionId, id, step.id ?? '', 'op') < openRate * (0.85 + 0.3 * draw(f.sessionId, step.id ?? '', 'noise')));
+            // An SMS has no read receipt ("opened" is everyone it reached), so its clicks are a share of all who got it.
+            const clicked = opened && draw(f.sessionId, id, step.id ?? '', 'ck') < (sms ? 0.08 : 0.3);
+            send.run(f.sessionId, b.id, step.id ?? '', step.label ?? step.name ?? 'Message', channel, step.link ?? null, id, sentDate, delivered ? 1 : 0, sms ? null : opened ? 1 : 0, clicked ? 1 : 0);
+            if (opened) p = 1 - (1 - p) * (1 - (step.funnel?.converts?.rate ?? 0.08));
+            if (delivered && step.incentive && byId.has(step.incentive)) given.push({ offer: byId.get(step.incentive)!, day, opened });
+            lastDay = day;
+          }
+        } else {
+          p = 0.4 * main.reduce((acc, s) => 1 - (1 - acc) * (1 - (s.step.funnel?.converts?.rate ?? 0.08) * (s.step.funnel?.opens?.rate ?? 0.35)), 0);
+        }
+        const converts = draw(f.sessionId, id, 'conv') < p;
+        const value = Math.round(500 + 14_500 * draw(f.sessionId, id, 'val') ** 2);
+        const convDay = lastDay + 1 + Math.floor(draw(f.sessionId, id, 'cday') * 6);
+        const convDate = addDays(entered, convDay);
+        if (converts && convDate <= win.to) conv.run(f.sessionId, b.id, id, convDate, value, arm);
+        for (const g of given) {
+          const gDate = addDays(entered, g.day);
+          offer.run(g.offer.id, f.sessionId, id, 'given', gDate, null, null);
+          const optIn = g.offer.startsOn === 'opt_in';
+          const joined = !optIn || (g.opened && draw(g.offer.id, id, 'optin') < 0.35);
+          if (optIn && joined) offer.run(g.offer.id, f.sessionId, id, 'opted_in', addDays(gDate, Math.floor(draw(g.offer.id, id, 'od') * 3)), null, null);
+          if (joined && converts && convDate <= win.to && value >= (g.offer.trigger?.minAmount ?? 0) && draw(g.offer.id, id, 'earn') < 0.8) {
+            const cost = earnedCost(g.offer, value, g.offer.costType === 'cardFee' ? customerFee(id) : undefined);
+            if (cost > 0) offer.run(g.offer.id, f.sessionId, id, 'earned', convDate, cost, cost);
+          }
+        }
+      }
+    }
+  }
+
+  // Offers are listed even when no live flow gives them, so "not used yet" shows in the data.
+  for (const i of incentives) item.run(i.id, kindOfIncentive(i) === 'cvp' ? 'benefit' : 'offer', i.label, i.status);
+
+  // Benefits: earned on every holder's real spend, month by month.
+  for (const i of incentives.filter((x) => kindOfIncentive(x) === 'cvp')) {
+    const scope = (i.scope ?? null) as Scope | null;
+    const cat = categoryOf(i);
+    const lit = (v: string) => `'${v.replace(/'/g, "''")}'`;
+    const cards = `SELECT card_id FROM wh.cards${scope && 'logos' in scope ? ` WHERE logo_id IN (${scope.logos.map(lit).join(',')})` : ''}`;
+    const rows = db
+      .prepare(
+        `SELECT t.customer_id AS id, c.logo_id AS logo, substr(t.transaction_date, 1, 7) AS month, SUM(t.amount) AS spend
+         FROM wh.transactions t JOIN wh.cards c ON c.card_id = t.card_id
+         WHERE t.transaction_date BETWEEN ? AND ? AND t.card_id IN (${cards})${cat ? ` AND t.category = ${lit(cat)}` : ''}
+         GROUP BY 1, 2, 3`,
+      )
+      .all(win.from, win.to) as { id: unknown; logo: string; month: string; spend: number }[];
+    const ins = db.prepare('INSERT INTO benefit_earnings VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const min = i.trigger?.minAmount ?? 0;
+    if (i.costType === 'pctOfSpend' || i.costType === 'interest') {
+      for (const r of rows) {
+        const reward = earnedCost(i, Number(r.spend));
+        if (reward > 0 && Number(r.spend) >= min) ins.run(i.id, String(r.id), r.logo, r.month, Math.round(Number(r.spend)), reward, reward);
+      }
+    } else {
+      // A threshold benefit (a fee waiver, a milestone bonus): paid once per card, the month its spend crosses it.
+      const total = new Map<string, number>();
+      for (const r of rows.sort((a, z) => a.month.localeCompare(z.month))) {
+        const key = `${String(r.id)}|${r.logo}`;
+        const before = total.get(key) ?? 0;
+        const after = before + Number(r.spend);
+        total.set(key, after);
+        if (before < min && after >= min) {
+          // A waiver on a card with no annual fee costs nothing: no row.
+          const cost = earnedCost(i, after, i.costType === 'cardFee' ? (feeOfLogo.get(r.logo) ?? 0) : undefined);
+          if (cost > 0) ins.run(i.id, String(r.id), r.logo, r.month, Math.round(after), cost, cost);
+        }
+      }
+    }
+  }
+  db.exec('COMMIT');
+  db.exec('DETACH DATABASE wh');
+  db.close();
+}
+
+/** The results tables with their columns and row counts, for the agent's schema. */
+export function resultsSchema(path: string): { table: string; rows: number; columns: string[]; about: string }[] {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return Object.keys(RESULTS_TABLES).map((t) => ({
+      table: t,
+      rows: Number((db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n),
+      columns: (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name),
+      about: RESULTS_TABLES[t],
+    }));
+  } finally {
+    db.close();
+  }
+}

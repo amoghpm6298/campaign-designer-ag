@@ -27,6 +27,7 @@ import {
 import type { Capabilities, KnowledgeBase, KnowledgeDocument, Tenant } from './types';
 import './designer.css';
 import { DeliverySetting } from './DeliverySetting';
+import { HistoryPanel } from './analyst/HistoryPanel';
 
 interface Props {
   /** The seed with the user's changes already applied. What the agent reads. */
@@ -463,6 +464,18 @@ export function KnowledgeBaseView({ knowledge, seed, overrides, capabilities, on
                                 Cancel
                               </button>
                             </div>
+                            {tenant && (
+                              <HistoryPanel
+                                tenantId={tenant.tenantId}
+                                tab="knowledge"
+                                itemId={e.id}
+                                onRestored={() => {
+                                  setEditing(null);
+                                  // The shell reloads the bank's knowledge from the server.
+                                  window.dispatchEvent(new CustomEvent('agent:made', { detail: { tab: 'knowledge' } }));
+                                }}
+                              />
+                            )}
                           </>
                         ) : (
                           <span className="cd-kb-value">{e.value}</span>

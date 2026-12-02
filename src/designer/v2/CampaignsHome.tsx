@@ -3,28 +3,15 @@
 // component, filtered by kind. Opening a card loads its campaign and its chat from the
 // server, exactly as it was left.
 import { useEffect, useState } from 'react';
-import { Calendar, Megaphone, MessageSquare, Plus, Repeat, Route, X } from 'lucide-react';
+import { Calendar, ChevronLeft, MessageSquare, Plus, Repeat, Route, X } from 'lucide-react';
 import { apiUrl } from '../api';
 import { fetchLogos, scopeNames, type LogoView } from './api';
 import type { KnowledgeBase, Tenant } from '../types';
 import { DesignerV2, loadChat, type Stored } from './DesignerV2';
 import { IntentModal, LOOK } from './IntentModal';
-import { OfferAskBar } from '../offers/OfferChat';
+import { DashboardsSection } from '../analyst/Dashboards';
 import '../offers.css';
 
-/** What a flow or campaign could be, shown in turn in the ask bar. */
-const FLOW_HINTS = [
-  'Welcome new ACE cardholders who haven’t spent in 14 days…',
-  'Win back KLICK users who’ve gone quiet for 45 days…',
-  'Nudge Prosperity Edge spenders whose spend dropped…',
-  'Turn big purchases into EMI on PaisaSave…',
-];
-const CAMPAIGN_HINTS = [
-  'A Diwali spend push for MARQUEE cardholders…',
-  'Test a ₹100 cashback on first UPI spend for KLICK…',
-  'A year-end travel push for RESERV…',
-  'Get light ELITE+ users to a second purchase this month…',
-];
 import { intentLabel, type CampaignIntent, type IntentChoice } from './intent';
 import { KIND_LABEL, KIND_PLURAL, type CampaignKind } from './kind';
 import './v2.css';
@@ -98,6 +85,15 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
   // Tapping a card's scope chip shows only that card logo; tapping it again shows all.
   const [logoFilter, setLogoFilter] = useState<string | null>(null);
   const [logos, setLogos] = useState<LogoView[]>([]);
+  /** The page shows the latest 6; "See all" shows every one, with the filters. */
+  const [all, setAll] = useState(false);
+  const [reloads, setReloads] = useState(0);
+  useEffect(() => {
+    // The page's agent started designing one: show it.
+    const made = () => setReloads((n) => n + 1);
+    window.addEventListener('agent:made', made);
+    return () => window.removeEventListener('agent:made', made);
+  }, []);
   useEffect(() => {
     fetchLogos(tenant.tenantId).then(setLogos).catch(() => setLogos([]));
   }, [tenant.tenantId]);
@@ -113,7 +109,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
     return () => {
       live = false;
     };
-  }, [tenant.tenantId, kind]);
+  }, [tenant.tenantId, kind, reloads]);
 
   const inIntent = (list ?? [])
     .filter((c) => !intentFilter || (c.intent ?? 'other') === intentFilter)
@@ -173,7 +169,29 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
           </button>
         </div>
       ) : (
+        !all ? (
+          <>
+            <div className="cv-grid cv-grid-tabbed">
+              {[...list]
+                .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+                .slice(0, 6)
+                .map((c) => (
+                  <CampaignCard key={c.sessionId} c={c} kind={kind} onOpen={onOpen} onIntent={(k) => { setAll(true); toggleIntent(k); }} intentOn={false} logos={logos} onLogo={(id) => { setAll(true); toggleLogo(id); }} logoOn={null} />
+                ))}
+            </div>
+            {list.length > 6 && (
+              <div className="pg-see-all">
+                <button onClick={() => setAll(true)}>See all {list.length}</button>
+              </div>
+            )}
+          </>
+        ) : (
         <>
+        <div className="pg-see-all">
+          <button onClick={() => setAll(false)}>
+            <ChevronLeft size={15} aria-hidden="true" /> Back to latest
+          </button>
+        </div>
         <div className="cv-states" role="tablist">
           <button role="tab" aria-selected={filter === 'all'} className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
             All <span>{inIntent.length}</span>
@@ -206,15 +224,9 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
             ))}
         </div>
         </>
+      )
       )}
-      <div className="oa-dock">
-        <OfferAskBar
-          label={`Describe a new ${noun}`}
-          hints={kind === 'flow' ? FLOW_HINTS : CAMPAIGN_HINTS}
-          Icon={kind === 'flow' ? Route : Megaphone}
-          onOpen={() => setChoosing({})}
-        />
-      </div>
+      {!all && list && tenant.warehouseAccess && <DashboardsSection tenantId={tenant.tenantId} tab={kind === 'flow' ? 'flows' : 'campaigns'} />}
     </div>
   );
 }

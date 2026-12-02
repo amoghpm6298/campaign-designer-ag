@@ -156,6 +156,21 @@ export function retireLink(tenantId: string, ref: string, dir = linksDir()): { o
   return { ok: true };
 }
 
+/** Deletes a link for good. Callers check first that nothing uses it (server/analyst/changes.ts keeps it restorable). */
+export function deleteLink(tenantId: string, ref: string, dir = linksDir()): { ok: boolean; error?: string } {
+  const links = listLinks(tenantId, dir);
+  if (!links.some((l) => l.ref === ref)) return { ok: false, error: `No link "${ref}".` };
+  write(tenantId, links.filter((l) => l.ref !== ref), dir);
+  return { ok: true };
+}
+
+/** Puts a link back exactly as it was (an undo or a restore). */
+export function putLink(tenantId: string, link: BankLink, by = 'admin', dir = linksDir()): void {
+  const links = listLinks(tenantId, dir);
+  const saved = { ...link, updatedAt: new Date().toISOString(), updatedBy: by };
+  write(tenantId, links.some((l) => l.ref === link.ref) ? links.map((l) => (l.ref === link.ref ? saved : l)) : [...links, saved], dir);
+}
+
 /** Why a link reference cannot be used on a channel, or null if it can. */
 export function linkProblem(links: BankLink[], ref: string, channel: string | undefined): string | null {
   const l = links.find((x) => x.ref === ref);
