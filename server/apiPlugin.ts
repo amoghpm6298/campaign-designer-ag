@@ -240,6 +240,28 @@ export function agentApiPlugin(): Plugin {
     name: 'drip-agent-api',
     configureServer(server: ViteDevServer) {
       const load = viteLoader(server);
+      // Warm the slow first calls once the server is up (2026-12-02: every deploy restarts it, and the first person
+      // after waited 1-2 s for customer fields and signals). Each bank with data, in the background; a failure here
+      // only means the first request computes it, as before.
+      server.httpServer?.once('listening', () => {
+        setTimeout(async () => {
+          try {
+            const T = await load('tenants.ts');
+            const S = await load('signals.ts');
+            const L = await load('logos.ts');
+            const F = await load('../src/designer/v2/personalFields.ts');
+            for (const t of (T.listTenants as () => { tenantId: string; warehouseAccess: boolean }[])()) {
+              if (!t.warehouseAccess) continue;
+              const tenant = (T.resolveTenant as (id: string) => unknown)(t.tenantId);
+              (L.logosFor as (t: unknown) => unknown)(tenant);
+              (S.signalsFor as (t: unknown) => unknown)(tenant);
+              (S.fieldSamples as (t: unknown, f: unknown) => unknown)(tenant, F.formatValue);
+            }
+          } catch (e) {
+            console.warn('[warm-up] skipped:', (e as Error).message);
+          }
+        }, 2000);
+      });
       // Hosted copy only (APP_PASSWORD in its .env). First, so it covers
       // the page, every module and /api.
       const gate = passwordGate(process.env.APP_PASSWORD, server.config.base, process.env.LINK_SECRET);

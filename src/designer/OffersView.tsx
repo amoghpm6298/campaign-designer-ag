@@ -328,13 +328,17 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
 
       {tenant.incentiveMenu && (
         <div className="of-filters">
-          <div className="of-cardf of-linef" role="group" aria-label="Product type">
-            {(['all', ...LINES] as const).map((l) => (
-              <button key={l} aria-pressed={lineF === l} onClick={() => (setLineF(l), setCardF('any'))}>
-                {l === 'all' ? 'All products' : LINE_TITLE[l]} <span>{l === 'all' ? mineAll.length : mineAll.filter((o) => lineOfOffer(o) === l).length}</span>
-              </button>
-            ))}
-          </div>
+          {/* The product type as a dropdown (Nimit, 2026-12-02); once a type is chosen, its products appear as chips. */}
+          <label className="of-linesel">
+            <span className="sr-only">Product type</span>
+            <select value={lineF} onChange={(e) => (setLineF(e.target.value as 'all' | Line), setCardF('any'))}>
+              {(['all', ...LINES] as const).map((l) => (
+                <option key={l} value={l}>
+                  {l === 'all' ? 'All products' : LINE_TITLE[l]} ({l === 'all' ? mineAll.length : mineAll.filter((o) => lineOfOffer(o) === l).length})
+                </option>
+              ))}
+            </select>
+          </label>
           {lineF !== 'all' && <div className="of-cardf" role="group" aria-label="Product">
             {(() => {
               // Any, each product of the type (cards drawn), all of them only. The first 5, then "+N more"; the chosen one always shows.

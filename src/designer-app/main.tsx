@@ -2,6 +2,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DesignerShell } from './DesignerShell';
+import { installFetchCache } from './fetchCache';
+
+// Before anything reads: one cache under every page's lists (see fetchCache.ts).
+installFetchCache();
 // THEME FIRST. `theme.css` carries Tailwind plus the agent360 token layer,
 // and the two legacy sheets below still bind to the old variable names — so
 // the tokens have to be defined before they are read.

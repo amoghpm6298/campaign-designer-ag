@@ -28,7 +28,9 @@ export default defineConfig(({ mode }) => {
     // does not sit under the mock app's /drip-campaigns/ subpath.
     base: '/',
     root: '.',
-    server: { port: 5174 },
+    // Prepare the app's code when the server starts, not on the first visitor's request (2026-12-02: every deploy
+    // restarts the server, and the first page load after it waited while Vite compiled each file on demand).
+    server: { port: 5174, warmup: { clientFiles: ['./src/designer-app/main.tsx', './src/designer/**/*.tsx'] } },
     preview: { port: 5174 },
     build: {
       outDir: 'dist-designer',

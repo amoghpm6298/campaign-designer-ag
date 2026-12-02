@@ -3,7 +3,7 @@
 // component, filtered by kind. Opening a card loads its campaign and its chat from the
 // server, exactly as it was left.
 import { useEffect, useState } from 'react';
-import { ChevronLeft, Plus, Repeat, Route, X } from 'lucide-react';
+import { Plus, Repeat, Route, X } from 'lucide-react';
 import { apiUrl } from '../api';
 import { fetchLogos, scopeNames, type LogoView } from './api';
 import type { KnowledgeBase, Tenant } from '../types';
@@ -115,6 +115,25 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
     .filter((c) => !intentFilter || (c.intent ?? 'other') === intentFilter)
     // A logo filter keeps items scoped to that logo, and those for all cards.
     .filter((c) => !logoFilter || !c.scope || 'all' in c.scope || c.scope.logos.includes(logoFilter));
+  // The chosen use case and product, each a chip with × to clear it.
+  const pills = (
+    <>
+            {logoFilter && (
+              <button className="cv-intent-filter" onClick={() => setLogoFilter(null)} title="Show every card" aria-label={`Showing ${scopeNames({ logos: [logoFilter] }, logos)?.[0]} only. Clear.`}>
+                {scopeNames({ logos: [logoFilter] }, logos)?.[0]} <X size={13} aria-hidden="true" />
+              </button>
+            )}
+            {intentFilter && (() => {
+              const { Icon } = LOOK[intentFilter];
+              return (
+                <button className="cv-intent-filter" onClick={() => setIntentFilter(null)} title="Show every intent" aria-label={`Showing ${intentLabel(intentFilter, kind)} only. Clear.`}>
+                  <Icon size={13} aria-hidden="true" /> {intentLabel(intentFilter, kind)} <X size={13} aria-hidden="true" />
+                </button>
+              );
+            })()}
+    </>
+  );
+  const filtering = !!(intentFilter || logoFilter);
   return (
     <div className="cv-home">
       {choosing && (
@@ -169,64 +188,40 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
           </button>
         </div>
       ) : (
-        !all ? (
-          <>
-            <div className="cv-grid cc-grid">
-              {[...list]
-                .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-                .slice(0, 6)
-                .map((c) => (
-                  <CampaignCard key={c.sessionId} c={c} kind={kind} onOpen={onOpen} onIntent={(k) => { setAll(true); toggleIntent(k); }} intentOn={false} logos={logos} onLogo={(id) => { setAll(true); toggleLogo(id); }} logoOn={null} />
+        // One view (Nimit, 2026-12-02): the status tabs always show, with any use-case or product filter as a chip
+        // with × beside them. "All" with no filter shows the latest 6 and "See all" opens the rest in place.
+        (() => {
+          const shown = inIntent.filter((c) => filter === 'all' || c.state === filter).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+          const capped = !all && filter === 'all' && !filtering && shown.length > 6;
+          return (
+            <>
+              <div className="cv-states" role="tablist">
+                <button role="tab" aria-selected={filter === 'all'} className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
+                  All <span>{inIntent.length}</span>
+                </button>
+                {states.map((st) => (
+                  <button key={st.key} role="tab" title={st.hint} aria-selected={filter === st.key} className={`st-${st.key}${filter === st.key ? ' on' : ''}`} onClick={() => setFilter(st.key)}>
+                    {st.label} <span>{inIntent.filter((c) => c.state === st.key).length}</span>
+                  </button>
                 ))}
-            </div>
-            {list.length > 6 && (
-              <div className="pg-see-all">
-                <button onClick={() => setAll(true)}>See all {list.length}</button>
+                {pills}
               </div>
-            )}
-          </>
-        ) : (
-        <>
-        <div className="pg-see-all">
-          <button onClick={() => setAll(false)}>
-            <ChevronLeft size={15} aria-hidden="true" /> Back to latest
-          </button>
-        </div>
-        <div className="cv-states" role="tablist">
-          <button role="tab" aria-selected={filter === 'all'} className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
-            All <span>{inIntent.length}</span>
-          </button>
-          {states.map((s) => (
-            <button key={s.key} role="tab" title={s.hint} aria-selected={filter === s.key} className={`st-${s.key}${filter === s.key ? ' on' : ''}`} onClick={() => setFilter(s.key)}>
-              {s.label} <span>{inIntent.filter((c) => c.state === s.key).length}</span>
-            </button>
-          ))}
-          {logoFilter && (
-            <button className="cv-intent-filter" onClick={() => setLogoFilter(null)} title="Show every card" aria-label={`Showing ${scopeNames({ logos: [logoFilter] }, logos)?.[0]} only. Clear.`}>
-              {scopeNames({ logos: [logoFilter] }, logos)?.[0]} <X size={13} aria-hidden="true" />
-            </button>
-          )}
-          {intentFilter && (() => {
-            const { Icon } = LOOK[intentFilter];
-            return (
-              <button className="cv-intent-filter" onClick={() => setIntentFilter(null)} title="Show every intent" aria-label={`Showing ${intentLabel(intentFilter, kind)} only. Clear.`}>
-                <Icon size={13} aria-hidden="true" /> {intentLabel(intentFilter, kind)} <X size={13} aria-hidden="true" />
-              </button>
-            );
-          })()}
-        </div>
-        {/* One grid; each card carries its intent as a small tab on its top edge. */}
-        <div className="cv-grid cc-grid">
-          {inIntent
-            .filter((c) => filter === 'all' || c.state === filter)
-            .map((c) => (
-              <CampaignCard key={c.sessionId} c={c} kind={kind} onOpen={onOpen} onIntent={toggleIntent} intentOn={!!intentFilter} logos={logos} onLogo={toggleLogo} logoOn={logoFilter} />
-            ))}
-        </div>
-        </>
-      )
+              <div className="cv-grid cc-grid">
+                {(capped ? shown.slice(0, 6) : shown).map((c) => (
+                  <CampaignCard key={c.sessionId} c={c} kind={kind} onOpen={onOpen} onIntent={toggleIntent} intentOn={!!intentFilter} logos={logos} onLogo={toggleLogo} logoOn={logoFilter} />
+                ))}
+              </div>
+              {!shown.length && <div className="cv-home-empty small">No {noun}s here.</div>}
+              {capped && (
+                <div className="pg-see-all">
+                  <button onClick={() => setAll(true)}>See all {shown.length}</button>
+                </div>
+              )}
+            </>
+          );
+        })()
       )}
-      {!all && list && tenant.warehouseAccess && <DashboardsSection tenantId={tenant.tenantId} tab={kind === 'flow' ? 'flows' : 'campaigns'} />}
+      {list && tenant.warehouseAccess && <DashboardsSection tenantId={tenant.tenantId} tab={kind === 'flow' ? 'flows' : 'campaigns'} />}
     </div>
   );
 }
@@ -248,8 +243,8 @@ export function CampaignView({ knowledge, tenant, sessionId, onBack }: { knowled
 
 /**
  * One flow or campaign, in the same compact card as a Benefits / CVP item (Nimit, 2026-12-02): name and status on one
- * line, the brief in two lines, the use case and the products as small chips (each taps to filter), then dates and
- * the last edit in a footer.
+ * line, the brief in two lines, the products as small chips (each taps to filter), then dates and the last edit in a
+ * footer. The use case is a tab on the card's top edge, at the right.
  */
 function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logoOn }: { c: CampaignSummary; kind: CampaignKind; onOpen: (id: string) => void; onIntent: (k: CampaignIntent) => void; intentOn: boolean; logos: LogoView[]; onLogo: (id: string) => void; logoOn: string | null }) {
   const key = (c.intent ?? 'other') as CampaignIntent;
@@ -279,16 +274,17 @@ function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logo
         : 'Dates not set';
   return (
     <button className={`cc-card st-${c.state}`} onClick={() => onOpen(c.sessionId)}>
+      {/* The use case sits on the card's top edge, at the right: a tab of its own, not squeezed in with the products. */}
+      <span className={`cc-intent${intentOn ? ' on' : ''}`} title={intentOn ? 'Show every use case' : `Show only ${intentLabel(key, kind)}`} {...tap(() => onIntent(key))}>
+        <Icon size={12} aria-hidden="true" />
+        {intentLabel(key, kind)}
+      </span>
       <span className="cc-head">
         <b className="cc-name">{c.name}</b>
         <span className={`cv-camp-status st-${c.state}`}>{STATES_BY_KIND[kind].find((x) => x.key === c.state)?.label ?? c.state}</span>
       </span>
       {c.ask && <span className="cc-line">{c.ask}</span>}
       <span className="cc-chips">
-        <span className={`cc-intent${intentOn ? ' on' : ''}`} title={intentOn ? 'Show every use case' : `Show only ${intentLabel(key, kind)}`} {...tap(() => onIntent(key))}>
-          <Icon size={12} aria-hidden="true" />
-          {intentLabel(key, kind)}
-        </span>
         {c.scope &&
           ('all' in c.scope ? (
             <span className="cc-product">All products</span>

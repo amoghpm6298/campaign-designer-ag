@@ -3,18 +3,21 @@
 // or more of these, or for all of them. Read-only: the catalogue is the bank's lineup from public sources, so fees,
 // rates and rewards are indicative. (Card logos only until 2026-12-02, when Smart Engage became bank-wide.)
 import { useEffect, useState } from 'react';
+import { CreditCard, PiggyBank, Wallet, type LucideIcon } from 'lucide-react';
 import type { Tenant } from './types';
 import { fetchLogos, type LogoView } from './v2/api';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
-const SECTIONS: { line: NonNullable<LogoView['line']>; title: string; held: string; active: string; note: string }[] = [
-  { line: 'credit_card', title: 'Credit cards', held: 'cards', active: 'activated', note: 'Card logos: their fees, rewards and benefits.' },
-  { line: 'savings', title: 'Savings accounts', held: 'accounts', active: 'operative', note: 'Account variants: the minimum average balance, interest rate, the debit card that comes with them, and their benefits.' },
-  { line: 'debit_card', title: 'Debit cards', held: 'cards', active: 'activated', note: 'Debit card variants, each with the savings account it comes with.' },
+/** One tab per product type (Nimit, 2026-12-02: tabs at the top, each with its icon, instead of stacked sections). */
+const SECTIONS: { line: NonNullable<LogoView['line']>; title: string; held: string; active: string; Icon: LucideIcon }[] = [
+  { line: 'credit_card', title: 'Credit cards', held: 'cards', active: 'activated', Icon: CreditCard },
+  { line: 'savings', title: 'Savings accounts', held: 'accounts', active: 'operative', Icon: PiggyBank },
+  { line: 'debit_card', title: 'Debit cards', held: 'cards', active: 'activated', Icon: Wallet },
 ];
 
 export function LogosView({ tenant }: { tenant: Tenant | null }) {
   const [logos, setLogos] = useState<LogoView[] | null>(null);
+  const [tab, setTab] = useState<NonNullable<LogoView['line']>>('credit_card');
   useEffect(() => {
     if (!tenant) return;
     setLogos(null);
@@ -28,26 +31,25 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
       <div className="cd-page-head">
         <div>
           <h1>Accounts &amp; cards</h1>
-          <p className="cd-lede">
-            {tenant.displayName}'s products: credit cards, savings accounts and debit cards. Every flow, campaign, offer and benefit is for one or more of
-            them, or all of them, and its numbers count only their customers. Fees, rates and rewards are from public sources and indicative.
-          </p>
         </div>
       </div>
       {logos === null && <div className="of-empty">Loading products…</div>}
       {logos && !logos.length && <div className="of-empty">No products for this bank yet.</div>}
-      {SECTIONS.map((sec) => {
+      {logos && !!logos.length && (
+        <div className="lg-tabs" role="tablist" aria-label="Product type">
+          {SECTIONS.map(({ line, title, Icon }) => (
+            <button key={line} role="tab" aria-selected={tab === line} className={tab === line ? 'on' : ''} onClick={() => setTab(line)}>
+              <Icon size={15} aria-hidden="true" /> {title} <span>{(logos ?? []).filter((l) => lineOf(l) === line).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {SECTIONS.filter((sec) => sec.line === tab).map((sec) => {
         const items = (logos ?? []).filter((l) => lineOf(l) === sec.line);
-        if (!items.length) return null;
+        if (!items.length) return logos?.length ? <div key={sec.line} className="of-empty">No {sec.title.toLowerCase()} for this bank yet.</div> : null;
         const total = items.reduce((n, l) => n + (l.cards ?? 0), 0);
         return (
-          <section key={sec.line} className="og-sec">
-            <h2>
-              {sec.title} <span>{items.length}</span>
-            </h2>
-            <p className="cd-lede" style={{ marginTop: 0 }}>
-              {sec.note}
-            </p>
+          <section key={sec.line} className="og-sec" role="tabpanel">
             <div className="lg-grid">
               {items.map((l) => (
                 <article key={l.logo_id} className="lg-card">

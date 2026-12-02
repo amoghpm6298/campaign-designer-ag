@@ -25,6 +25,7 @@ import { KnowledgeBaseView } from '../designer/KnowledgeBaseView';
 import { ReloadPrompt } from './ReloadPrompt';
 import { listTenants, seedKnowledge } from '../designer/api';
 import { apiUrl } from '../designer/api';
+import { prefetchLists } from './fetchCache';
 import { loadTenantId, saveTenantId } from '../designer/storage';
 import type { Capabilities, KnowledgeBase, Tenant } from '../designer/types';
 
@@ -132,6 +133,10 @@ export function DesignerShell() {
   }, [tenantId]);
 
   const tenant = tenants.find((t) => t.tenantId === tenantId) ?? null;
+  // Each page's lists load in the background once the bank is known, so the first visit to a tab is instant too.
+  useEffect(() => {
+    if (tenant) prefetchLists(apiUrl, tenant.tenantId);
+  }, [tenant?.tenantId]); // eslint-disable-line react-hooks/exhaustive-deps
   // Pending Comm approvals, counted on the sidebar item. Refreshed on page changes and whenever a decision or a build changes the queue.
   const [pendingApprovals, setPendingApprovals] = useState(0);
   useEffect(() => {
