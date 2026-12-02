@@ -12,7 +12,7 @@ Smart Engage 2.0 is Hyperface's own campaign agent. From a brief, anything from 
 
 You need the **team token** your user was given (it starts with `hfcd_`). If they have not given it to you, ask for it. Never print the token back in full, write it into any file other than the MCP configuration, or share it.
 
-- MCP server URL: `https://ai.product.hyperface.co/campaigndesigneragent/mcp`
+- MCP server URL: `https://ai.product.hyperface.co/smartengagev2/mcp`
 - Transport: Streamable HTTP
 - Auth header: `Authorization: Bearer <team token>`
 - Bank: the token works for **IndusInd Bank (IBL)** only.
@@ -22,7 +22,7 @@ You need the **team token** your user was given (it starts with `hfcd_`). If the
 Run this, with the token in place of `<team token>`:
 
 ```
-claude mcp add --transport http --scope user campaign-designer https://ai.product.hyperface.co/campaigndesigneragent/mcp --header "Authorization: Bearer <team token>"
+claude mcp add --transport http --scope user campaign-designer https://ai.product.hyperface.co/smartengagev2/mcp --header "Authorization: Bearer <team token>"
 ```
 
 Then tell your user: "Done. Restart Claude Code (or open a new session) so the Smart Engage tools load, then type `/mcp` to check that **campaign-designer** is connected with 10 tools." The tools only appear in a new session.
@@ -36,7 +36,7 @@ Tell your user to add this to their MCP configuration and restart the app. In Cl
   "mcpServers": {
     "campaign-designer": {
       "type": "http",
-      "url": "https://ai.product.hyperface.co/campaigndesigneragent/mcp",
+      "url": "https://ai.product.hyperface.co/smartengagev2/mcp",
       "headers": { "Authorization": "Bearer <team token>" }
     }
   }

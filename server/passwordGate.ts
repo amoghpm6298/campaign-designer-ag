@@ -5,7 +5,8 @@
 //
 // It runs as the first middleware, so it covers the page, every module Vite
 // serves and /api. Paths honour the Vite base, because the hosted copy runs
-// under /campaigndesigneragent/.
+// under /smartengagev2/ (until 2026-12-02 /campaigndesigneragent/, which redirects). The cookie digest keeps its old
+// "campaigndesigneragent:" salt on purpose: changing it would sign everyone out.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { VIEW_COOKIE, checkViewToken, parseViewCookie, viewAllows } from './viewLinks.ts';

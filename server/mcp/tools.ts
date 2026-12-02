@@ -25,7 +25,7 @@ import { VIEW_HOURS, makeViewToken } from '../viewLinks';
 export interface Caller {
   label: string;
   tenantId: string;
-  /** e.g. https://ai.product.hyperface.co/campaigndesigneragent */
+  /** e.g. https://ai.product.hyperface.co/smartengagev2 */
   appUrl: string;
 }
 

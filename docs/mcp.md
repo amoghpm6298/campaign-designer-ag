@@ -1,6 +1,6 @@
 # Campaign Designer MCP
 
-The guide teammates' AI assistants read (setup and usage) is `docs/mcp-guide.md`, served publicly at https://ai.product.hyperface.co/campaigndesigneragent/mcp/guide. A teammate pastes one message into Claude that points at it, with their token.
+The guide teammates' AI assistants read (setup and usage) is `docs/mcp-guide.md`, served publicly at https://ai.product.hyperface.co/smartengagev2/mcp/guide. A teammate pastes one message into Claude that points at it, with their token.
 
 Use Hyperface's Campaign Designer from your own agent (Claude Code, Claude Desktop, or any MCP client). You describe a campaign idea; Hyperface's campaign agent designs it (customer buckets and a message journey for each); you get back a canvas link. Your agent never designs anything itself: it passes your idea on, relays the agent's questions and your changes, and submits when you say go.
 
@@ -11,7 +11,7 @@ You need two things from the Campaign Designer team: the **team token** (each to
 **Claude Code**
 
 ```
-claude mcp add --transport http campaign-designer https://ai.product.hyperface.co/campaigndesigneragent/mcp --header "Authorization: Bearer <team token>"
+claude mcp add --transport http campaign-designer https://ai.product.hyperface.co/smartengagev2/mcp --header "Authorization: Bearer <team token>"
 ```
 
 **Claude Desktop / other clients** (MCP config):
@@ -21,7 +21,7 @@ claude mcp add --transport http campaign-designer https://ai.product.hyperface.c
   "mcpServers": {
     "campaign-designer": {
       "type": "http",
-      "url": "https://ai.product.hyperface.co/campaigndesigneragent/mcp",
+      "url": "https://ai.product.hyperface.co/smartengagev2/mcp",
       "headers": { "Authorization": "Bearer <team token>" }
     }
   }
@@ -47,4 +47,4 @@ claude mcp add --transport http campaign-designer https://ai.product.hyperface.c
 
 ## For the Campaign Designer team
 
-Tokens live in the server's `.env` as `MCP_TOKENS=label:token:TENANT` (comma-separated for several, at least 16 characters each, e.g. `growth:<token>:TEN-IBL`), and `PUBLIC_APP_URL=https://ai.product.hyperface.co/campaigndesigneragent` (so links use the public address), then restart the app (`pm2 restart campaign-designer`). The label is recorded as "submitted by". Code: `server/mcp/`.
+Tokens live in the server's `.env` as `MCP_TOKENS=label:token:TENANT` (comma-separated for several, at least 16 characters each, e.g. `growth:<token>:TEN-IBL`), and `PUBLIC_APP_URL=https://ai.product.hyperface.co/smartengagev2` (so links use the public address), then restart the app (`pm2 restart campaign-designer`). The label is recorded as "submitted by". Code: `server/mcp/`.
