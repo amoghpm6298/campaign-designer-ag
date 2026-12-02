@@ -15,11 +15,13 @@ Validator: `server/validators/lanes/milestone.js` + `server/milestone.js` (thres
 ## The milestone block
 ```json
 "milestone": { "measure": "SPEND" | "COUNT", "comparator": "GTE" (at least, default) | "GT", "threshold": 50000,
-  "period": "QUARTER" | "CALENDAR_MONTH" | "CALENDAR_YEAR" | "BILLING_MONTH" | "ANNIVERSARY_YEAR" | "WEEK" | "DAY" | "ACCOUNT_CREATION_DATE",
+  "period": "QUARTER" | "CALENDAR_MONTH" | "CALENDAR_YEAR" | "BILLING_MONTH" | "ANNIVERSARY_YEAR" | "WEEK" | "DAY" | "ACCOUNT_CREATION_DATE" | "CUSTOMER_WINDOW",
   "cycles": 2, "windowDays": 30, "lockOnAchievement": false, "partialCycle": false }
 ```
 - threshold is rupees for SPEND, a count for COUNT (whole number).
 - windowDays only for ACCOUNT_CREATION_DATE (the welcome window); cycles 1 for a welcome offer.
+- CUSTOMER_WINDOW: the offer starts per customer (spec startsOn OPT_IN or GIVEN, spec windowDays): "spend ₹2,000 within 7 days of
+  opting in". cycles 1. Counted from that customer's own start, so there are no calendar dates to align.
 - `transactionEligibility.groups` say which transactions count towards the total (e.g. Transaction Value >= 500, an MCC list).
   No conditions = every transaction counts.
 

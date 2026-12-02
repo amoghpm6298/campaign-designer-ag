@@ -6,6 +6,8 @@ import { callClaude, resolveModel, streamClaude, type ApiMessage, type ToolUseBl
 import { compactIfNeeded, compactionCutoff, contextWindow, estimateTokens, isTooLong, type ApiMessage as CompactMessage, type Summarise } from './compaction';
 import { EventEmitterSeq, type RunEvent } from '../runEvents';
 import { resolveTenant } from '../tenants';
+import { benefitsBlock, rewardsOn } from '../incentives';
+import { todayIST } from './schedule';
 import { bankContext, knowledgeForPrompt, seedKnowledgeBase, type KnowledgeBase } from '../knowledge';
 import { issuerContext } from '../blueprint';
 import type { Channel } from '../../src/data/sharedConstants';
@@ -248,7 +250,7 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
   const availableChannels = channelsFor(tenant);
   const warehouseBank = tenant.warehouse && warehouseAvailable(tenant.warehouse.bank) ? tenant.warehouse.bank : undefined;
   const system = [
-    systemPrompt(!!warehouseBank, !!tenant.incentives, kindOf(state.campaign)),
+    systemPrompt(!!warehouseBank, rewardsOn(tenant), kindOf(state.campaign)),
     `# Context\nIssuer: ${tenant.issuer} (synthetic tenant).\n${issuerContext(availableChannels, tenant.templateLibraryAccess === 'synthetic-demo' ? 'synthetic-demo' : 'unavailable')}`,
     `# Knowledge base\n${knowledgeForPrompt(knowledge, tenant.tenantId)}`,
   ].join('\n\n');
@@ -263,7 +265,7 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
       role: 'user',
       content: [
         { type: 'text', text: String(last.content) },
-        { type: 'text', text: [statusBlock(state, bankLinks, delivery.smsFallback), intentBlock(state.campaign, tenant), scopeBlock(state.campaign, tenant), approvalsBlock(req.sessionId, state, tenant), focusSection(state, req.focus)].filter(Boolean).join('\n\n') },
+        { type: 'text', text: [statusBlock(state, bankLinks, delivery.smsFallback), intentBlock(state.campaign, tenant), scopeBlock(state.campaign, tenant), benefitsBlock(state.campaign, tenant, todayIST()), approvalsBlock(req.sessionId, state, tenant), focusSection(state, req.focus)].filter(Boolean).join('\n\n') },
       ],
     };
   }
@@ -279,7 +281,7 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
     links: bankLinks,
     smsFallback: delivery.smsFallback,
   };
-  const tools = toolsFor(!!warehouseBank, !!tenant.incentives).map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
+  const tools = toolsFor(!!warehouseBank, rewardsOn(tenant)).map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
 
   // Compaction (server/agent/compaction.ts): the turn's opening messages are never touched.
   const baseLen = conversation.length;

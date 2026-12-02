@@ -246,7 +246,7 @@ describe('the agent keeps its campaign strategy (money included) in view', () =>
     expect(statusBlock({ ...initialState(), campaign: campaign(), context: legacy })).toMatch(/Your earlier strategy notes/);
   });
   it('rules only the engine can check are flagged: counts and cost may be lower', () => {
-    const r = campaignCost(campaign(offerSend({ incentive: 'annual_fee_waiver' })), context(), NO_DATA);
+    const r = campaignCost(campaign(offerSend({ incentive: 'emi_fee_waiver' })), context(), NO_DATA); // any EMI offer; the fee waiver (a benefit) can be attached too
     expect(r.lines[0].engineOnly.join(' ')).toMatch(/fee waiver in the last 12 months/);
     expect(r.notes.join(' ')).toMatch(/may be lower than shown, because the engine also checks/);
   });

@@ -12,6 +12,10 @@ import { describeMilestone } from "./milestone.js";
 // {
 //   name, description,
 //   startAt: "YYYY-MM-DDTHH:mm", endAt: "YYYY-MM-DDTHH:mm",     // issuer-local time (IST)
+//   startsOn: "FIXED" | "OPT_IN" | "GIVEN",   // when a customer's own window starts: the offer's dates (FIXED), the day the
+//                                            // customer opts in, or the day a flow or campaign gives them the offer
+//   windowDays: 7,                            // OPT_IN / GIVEN: each customer's window. Joining closes windowDays before
+//                                            // endAt, so everyone who joins gets the full window (joinBy below)
 //   eligibilityLevel: "ACCOUNT" | "CUSTOMER",
 //   issuer: "AU Small Finance Bank",
 //   programType: "CREDIT_CARD",
@@ -90,6 +94,8 @@ export function emptySpec() {
     description: "",
     startAt: "",
     endAt: "",
+    startsOn: "FIXED",
+    windowDays: null,
     eligibilityLevel: "ACCOUNT",
     issuer: "",
     programType: "CREDIT_CARD",
@@ -126,11 +132,30 @@ export function mergeSpec(spec, patch) {
 // Returns { errors, warnings, missing, ok }; `missing` is what the agent asks for next.
 export { validateSpec, laneOf, LANES, OUTCOMES } from "./validators/index.js";
 
+export const STARTS_ON = ["FIXED", "OPT_IN", "GIVEN"];
+export const perCustomer = (s) => s?.startsOn === "OPT_IN" || s?.startsOn === "GIVEN";
+
+/** The last day ("YYYY-MM-DD") a customer can opt in or be given a per-customer offer: windowDays before its end. */
+export function joinBy(s) {
+  const days = Number(s?.windowDays);
+  if (!perCustomer(s) || !(days > 0) || !/^\d{4}-\d{2}-\d{2}/.test(s?.endAt || "")) return null;
+  const end = new Date(`${s.endAt.slice(0, 10)}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() - days);
+  return end.toISOString().slice(0, 10);
+}
+
+/** When each customer's window starts, in words. */
+export function windowText(s) {
+  if (!perCustomer(s)) return null;
+  return `${s.windowDays || "?"} days from when ${s.startsOn === "OPT_IN" ? "the customer opts in" : "a flow or campaign gives it to the customer"}`;
+}
+
 // One-paragraph, human-readable summary used by the UI and in confirmations.
 export function describeSpec(s) {
   const lines = [];
   lines.push(`${s.name || "(unnamed offer)"} — ${s.description || ""}`.trim());
   lines.push(`Runs ${s.startAt || "?"} → ${s.endAt || "?"} (IST), ${s.eligibilityLevel === "CUSTOMER" ? "customer" : "account"} level`);
+  if (perCustomer(s)) lines.push(`Each customer's window: ${windowText(s)}. ${s.startsOn === "OPT_IN" ? "Opt-ins" : "Giving it"} close${s.startsOn === "OPT_IN" ? "" : "s"} on ${joinBy(s) || "?"}, so everyone gets the full window.`);
   lines.push(`Issuer: ${s.issuer || "?"} · Programs: ${(s.programs || []).join(", ") || "?"}`);
   const conds = (s.transactionEligibility?.groups || []).map((g) =>
     g.map((c) => {

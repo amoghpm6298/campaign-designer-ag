@@ -5,29 +5,31 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { dirname, join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { campaignDir } from '../campaignFiles';
-import { resolveTenant, type TenantConfig } from '../tenants';
+import { moduleOn, resolveTenant, type TenantConfig } from '../tenants';
 import { logosFor, parseScope, scopeText, type Logo, type Scope } from '../logos';
-import { incentivesFor, saveAgentDraft, type Incentive } from '../incentives';
+import { incentivesFor, kindOfIncentive, saveAgentDraft, type Incentive } from '../incentives';
 // The copied agent is plain JS.
 // @ts-expect-error untyped JS module
 import { chatTurn, transcript, readiness, detailsMissing } from './agent.js';
 // @ts-expect-error untyped JS module
 import { newSession, offerList, selectTenant } from './session.js';
 // @ts-expect-error untyped JS module
-import { describeSpec, laneOf, LANES, OUTCOMES } from './offerSpec.js';
+import { describeSpec, joinBy, laneOf, LANES, OUTCOMES } from './offerSpec.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Spec = Record<string, any>;
 interface ChatOffer {
   id: string;
   spec: Spec;
-  details?: { label?: 'cvp' | 'offer'; customerLine?: string; terms?: string; maxCostPerCustomer?: number };
+  details?: { customerLine?: string; terms?: string; earnsOn?: string; maxCostPerCustomer?: number };
   replaces?: string;
   incentiveId?: string;
 }
 interface Session {
   id: string;
   tenantId: string;
+  /** Which tab it was started from: Benefits / CVP or Offers. Decides the agent's brief and what it saves. */
+  kind?: 'cvp' | 'offer';
   createdAt: string;
   updatedAt: string;
   messages: unknown[];
@@ -87,20 +89,26 @@ export function scopeOfPrograms(programs: string[], logos: Logo[]): Scope {
  * costs the bank, worked out from the calculation, caps and the bank's point value. Throws, in words the agent can act
  * on, when the cost to the bank can't be bounded.
  */
-export function specToIncentive(o: ChatOffer, t: TenantConfig, chatId: string): Partial<Incentive> {
+export function specToIncentive(o: ChatOffer, t: TenantConfig, chatId: string, kind: 'cvp' | 'offer' = 'offer'): Partial<Incentive> {
   const s = o.spec;
   const d = o.details ?? {};
+  if (kind === 'cvp' && (s.startsOn === 'OPT_IN' || s.startsOn === 'GIVEN')) throw new Error('Not saved: a benefit is always on for every holder, with no opt-in or per-customer window. Set startsOn FIXED, or make it on the Offers tab.');
   const logos = logosFor(t);
   const setup = setupFor(t);
   const cash = s.outcomeType === 'CASHBACK';
   const v = cash ? 1 : (setup.rewardCurrencies.find((c) => c.name === s.rewardCurrency)?.valueInRupees ?? setup.rewardCurrencies[0].valueInRupees);
   const from = String(s.startAt ?? '').slice(0, 10);
   const to = String(s.endAt ?? '').slice(0, 10);
-  const window = days(from, to);
+  // Per-customer offers (opt-in, or given by a flow or campaign) earn over each customer's own window, not the offer's dates.
+  const own = s.startsOn === 'OPT_IN' || s.startsOn === 'GIVEN';
+  const ownDays = own ? Number(s.windowDays) : NaN;
+  const window = own && ownDays > 0 ? ownDays : days(from, to);
+  const startWords = s.startsOn === 'OPT_IN' ? 'of opting in' : 'of getting the offer';
   const c = s.calculation ?? {};
   const groups: any[][] = s.transactionEligibility?.groups ?? [];
   const minAmount = Number(groups.flat().find((x) => x?.attribute === 'TXN_AMOUNT' && x.operator === 'GTE')?.value) || undefined;
-  const mccList = groups.flat().find((x) => x?.attribute === 'MCC' && x.operator === 'IN')?.list as string | undefined;
+  // What it earns on, in the agent's plain words ("dining"), never the internal list name.
+  const mccList = d.earnsOn?.trim() || undefined;
   const unit = cash ? 'cashback' : s.rewardCurrency || 'points';
 
   // The most one customer can earn, from the usage caps over the offer's window (or what the agent was told).
@@ -115,13 +123,13 @@ export function specToIncentive(o: ChatOffer, t: TenantConfig, chatId: string): 
   let maxCost: number;
   if (s.milestone) {
     const m = s.milestone;
-    const per = m.period ? (PERIOD_DAYS[m.period] ?? 30) : window;
+    const per = m.period === 'CUSTOMER_WINDOW' ? window : m.period ? (PERIOD_DAYS[m.period] ?? 30) : window;
     const pay = Number(c.points) * v;
     trigger = { action: 'spend', ...(m.measure === 'SPEND' ? { minAmount: Number(m.threshold) } : {}), withinDays: Math.min(365, per), ...(mccList ? { category: mccList } : {}) };
     costType = 'flat';
     cost = { perRedemption: Math.round(pay) };
     maxCost = Math.round(pay);
-    mechanic = `${cash ? `₹${c.points} cashback` : `${c.points} ${unit}`} on ${m.measure === 'COUNT' ? `${m.threshold} transactions` : `spending ₹${Number(m.threshold).toLocaleString('en-IN')}`} in a ${String(m.period ?? 'cycle').toLowerCase().replace(/_/g, ' ')}${mccList ? ` (${mccList})` : ''}.`;
+    mechanic = `${cash ? `₹${c.points} cashback` : `${c.points} ${unit}`} on ${m.measure === 'COUNT' ? `${m.threshold} transactions` : `spending ₹${Number(m.threshold).toLocaleString('en-IN')}`} ${m.period === 'CUSTOMER_WINDOW' ? `within ${window} days ${startWords}` : `in a ${String(m.period ?? 'cycle').toLowerCase().replace(/_/g, ' ')}`}${mccList ? ` (${mccList})` : ''}.`;
   } else {
     const pctOf = (pct: number) => (cash ? pct : pct * v);
     let rate = 0;
@@ -135,7 +143,7 @@ export function specToIncentive(o: ChatOffer, t: TenantConfig, chatId: string): 
     costType = 'pctOfSpend';
     cost = { ratePct: Math.min(100, Math.round(rate * 100) / 100), capPerCustomer: Math.round(cap) };
     maxCost = Math.round(cap);
-    mechanic = `${describeCalcShort(c, unit)}${mccList ? ` on ${mccList}` : ''}${minAmount ? ` (transactions of ₹${minAmount.toLocaleString('en-IN')}+)` : ''}.`;
+    mechanic = `${describeCalcShort(c, unit)}${mccList ? ` on ${mccList}` : ''}${minAmount ? ` (transactions of ₹${minAmount.toLocaleString('en-IN')}+)` : ''}${own ? `, for ${window} days ${startWords}` : ''}.`;
   }
   const lines = String(describeSpec(s)).split('\n');
   const elig = lines.find((l) => l.startsWith('Eligible transactions:'));
@@ -153,11 +161,13 @@ export function specToIncentive(o: ChatOffer, t: TenantConfig, chatId: string): 
     unmatchedCriteria: elig && !/: all/.test(elig) ? [elig.replace('Eligible transactions: ', 'Only transactions where ')] : [],
     validFrom: from,
     validTo: to,
+    startsOn: own ? (s.startsOn === 'OPT_IN' ? 'opt_in' : 'given') : 'fixed',
+    ...(own && joinBy(s) ? { joinBy: joinBy(s) as string } : {}),
     terms: d.terms ?? '',
     offerLine: d.customerLine ?? '',
     status: 'draft',
     scope: scopeOfPrograms(s.programs ?? [], logos),
-    kind: d.label ?? 'offer',
+    kind,
     spec: s,
     chatId,
     ...(o.replaces ? { replaces: o.replaces } : {}),
@@ -187,7 +197,7 @@ function offerView(o: ChatOffer, t: TenantConfig) {
     lane: lane?.label ?? null,
     supported: lane?.supported ?? true,
     outcome: OUTCOMES[o.spec.outcomeType]?.label ?? null,
-    label: o.details?.label ?? null,
+    label: null as null,
     cards: (o.spec.programs ?? []).length ? scopeText(scopeOfPrograms(o.spec.programs, logosFor(t)), logosFor(t)) : null,
     summary: describeSpec(o.spec),
     customerLine: o.details?.customerLine ?? null,
@@ -202,7 +212,7 @@ function offerView(o: ChatOffer, t: TenantConfig) {
 
 export function chatView(s: Session) {
   const t = resolveTenant(s.tenantId)!;
-  return { chatId: s.id, turns: transcript(s), offers: s.offers.map((o) => offerView(o, t)), activeOffer: s.activeOfferId, saved: s.created ?? [] };
+  return { chatId: s.id, kind: s.kind ?? 'offer', turns: transcript(s), offers: s.offers.map((o) => offerView(o, t)), activeOffer: s.activeOfferId, saved: s.created ?? [] };
 }
 
 const running = new Set<string>();
@@ -211,13 +221,14 @@ const running = new Set<string>();
  * One turn of the conversation (a new one when chatId is empty). Yields each tool the agent uses, so the screen can
  * say what it is doing, and returns the conversation. A failed turn leaves the conversation as it was.
  */
-export async function* offerTurn(tenantId: string, chatId: string | null, text: string, by: string): AsyncGenerator<{ type: string; name?: string; id?: string }, ReturnType<typeof chatView>> {
+export async function* offerTurn(tenantId: string, chatId: string | null, text: string, by: string, kind: 'cvp' | 'offer' = 'offer'): AsyncGenerator<{ type: string; name?: string; id?: string }, ReturnType<typeof chatView>> {
   const t = resolveTenant(tenantId);
   if (!t?.incentives) throw new Error('This bank has no offer menu.');
+  if (!chatId && !moduleOn(t, kind === 'cvp' ? 'benefits' : 'offers')) throw new Error(kind === 'cvp' ? 'This bank does not use Benefits / CVP.' : 'This bank does not use Offers.');
   let s = chatId ? loadChat(tenantId, chatId) : null;
   if (chatId && !s) throw new Error('That conversation no longer exists.');
   if (!s) {
-    s = { ...newSession(`oc-${randomBytes(5).toString('hex')}`), tenantId } as Session;
+    s = { ...newSession(`oc-${randomBytes(5).toString('hex')}`), tenantId, kind } as Session;
     selectTenant(s, { id: tenantId, name: t.displayName });
   }
   if (running.has(s.id)) throw new Error('The agent is still answering in this conversation.');
@@ -230,10 +241,10 @@ export async function* offerTurn(tenantId: string, chatId: string | null, text: 
     bankName: t.displayName,
     logos,
     setup: setupFor(t),
-    existing: () => incentivesFor(t),
+    existing: () => incentivesFor(t).filter((i) => kindOfIncentive(i) === (s!.kind ?? 'offer')),
     cardsText: (sc: Scope | undefined) => scopeText(sc ?? { all: true }, logos),
     saveDraft: (o: ChatOffer) => {
-      const r = saveAgentDraft(t, specToIncentive(o, t, s!.id), by);
+      const r = saveAgentDraft(t, specToIncentive(o, t, s!.id, s!.kind ?? 'offer'), by);
       if (!r.ok || !r.incentive) throw new Error(`Not saved: ${(r.problems ?? [r.error]).join(' ')}`);
       return r.incentive;
     },

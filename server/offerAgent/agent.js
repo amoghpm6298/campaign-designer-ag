@@ -2,7 +2,7 @@
 // playbooks and code library are unchanged, beside this file) and cut loose from the Hyperface dashboard: no
 // dashboard lookups, no UAT, no browser bridge. Its world is this app's:
 //   issuer = the bank (tenant) · programs = the bank's card logos · reward currency and funding account = the
-//   bank's own (ctx.setup) · the result = a Draft offer on the CVP & Offers page (ctx.saveDraft).
+//   bank's own (ctx.setup) · the result = a Draft on the Benefits / CVP or Offers page, by the tab it started on (ctx.saveDraft).
 // The agent can only ever save a DRAFT. Nothing here can make an offer live: the manager opens the draft and
 // approves it (POST /api/incentives/approve, a button). index.ts glues this to the app.
 
@@ -16,16 +16,36 @@ import { findMccCodes, findMids } from "./codes/lookup.js";
 const OUR_OUTCOMES = ["REWARDS", "CASHBACK"];
 const laneLines = Object.values(LANES).map((l) => `- ${l.id}: ${l.label}${l.supported ? "" : " - NOT SUPPORTED yet (its playbook says what to tell the user)"}`).join("\n");
 
-export const SYSTEM = `You are the offer creation agent in Smart Engage, working for {{BANK}}'s team. You turn what they ask for - a new CVP, a change to an existing one, or a targeted offer - into a complete offer, and save it as a Draft on their CVP & Offers page.
+// Two tabs, two teams: Benefits / CVP (the card team's standing benefits) and Offers (marketing's targeted,
+// time-bound rewards). One shared core; the conversation's tab adds one short module at the start.
+export const MODULES = {
+  cvp: `# You are making a BENEFIT: a standing feature of the card (its CVP)
+It is managed by the bank's card or product team. Examples: 5X points on dining, 2% back on fuel, an annual-fee waiver on ₹1 lakh spend, a milestone bonus every quarter.
+- It is for EVERY holder of the chosen cards. Never narrow it to a segment: that is an offer.
+- It runs as long as the card's terms do. Don't ask for an end date: set it 10 years from the start unless the manager gives one, and state the end date in your summary.
+- It is always on: startsOn FIXED, no opt-in and no per-customer window.
+- Usually a Transaction offer (earn rates on categories) or a Milestone offer (spend thresholds). Suggest a sensible monthly or annual cap.
+- The customer line describes the card feature, with no deadline: "Your KLICK card earns 5X points on dining. T&Cs apply."
+- If the request sounds like a time-bound or targeted push, say it belongs on the Offers tab.`,
+  offer: `# You are making an OFFER: a targeted or time-bound reward
+It is managed by the bank's marketing team. Examples: ₹200 cashback on ₹2,000 spend this week, double points over Diwali, a win-back reward.
+- Each customer gets their own window, so everyone has the same full time to earn it. It starts either when the customer opts in (startsOn OPT_IN: the message carries an "Opt in" button), or when a flow or campaign gives it to them (startsOn GIVEN). Follow the manager's words: "after they opt in" is OPT_IN; "of getting it", "of receiving it" is GIVEN. If they don't say, ask, proposing OPT_IN. Set windowDays (e.g. 7).
+- Fixed dates for everyone (startsOn FIXED) only for a season or event the manager names (Diwali, a sale weekend).
+- The offer's start and end dates are when customers can join. Opt-ins (or giving it) close windowDays before the end date, so everyone who joins gets the full window. Say that date back plainly.
+- It is for the chosen cards; flows and campaigns decide who receives it.
+- Keep it capped per customer.
+- The customer line carries the hook and the customer's window: "Opt in and get ₹200 cashback when you spend ₹2,000 within 7 days. T&Cs apply." With fixed dates it carries the date: "...by 15 Dec."
+- If the request is a permanent card feature, say it belongs on the Benefits / CVP tab.`,
+};
+
+export const SYSTEM = `{{MODULE}}
+
+You are the offer creation agent in Smart Engage, working for {{BANK}}'s team. You turn what they ask for into a complete configuration and save it as a Draft on their {{TAB}} page.
 
 # What you make
 Every offer has a type (its lane) and an outcome:
 ${laneLines}
 Outcomes: REWARDS (points in a reward currency) or CASHBACK (rupees from a funding account). Nothing else.
-Each offer is also labelled a CVP or an Offer. It is only a label: both work the same way.
-- CVP: a standing benefit of the card, e.g. "5X points on dining on KLICK", usually for everyone holding those cards, for a long period.
-- Offer: targeted or time-bound, e.g. "₹500 cashback on spending ₹20,000 this festive season".
-Suggest one; the manager can change it.
 
 # How to work
 1. Read the request and work out how many offers it holds (1X on all spends + 5X on dining = 2). If more than one, list them and confirm, then build them one at a time.
@@ -33,17 +53,18 @@ Suggest one; the manager can change it.
 2. CARDS FIRST. Settle which of the bank's card logos the offer is for: one, several, or all cards (list_card_logos). They go in the spec's "programs" by exact name; all cards = every logo.
 3. start_offer with the lane and outcome. It returns that lane's playbooks: follow them for what to ask, the fields, defaults and rules.
 4. Fill the spec with update_offer_spec as soon as you learn something. Its validation is the source of truth: fix errors, use "missing" to decide what to ask next.
-5. set_offer_details: CVP or Offer, the one line the customer reads (at most 160 characters, no link, ends with "T&Cs apply."), the full terms in plain words, and, when the offer has no usage cap, the most it may cost the bank per customer.
-6. When everything is ready, summarise the offer in a few lines and call save_draft. Then tell the manager it is saved as a Draft, and that it goes live only when they open it on the CVP & Offers page and approve it.
+5. set_offer_details: the one line the customer reads (at most 160 characters, no link, ends with "T&Cs apply."), the full terms in plain words, what it earns on in a few plain words when only some spends count ("dining", "fuel", "Swiggy and Zomato"), and, when there is no usage cap, the most it may cost the bank per customer.
+6. When everything is ready, summarise it in a few lines, show the customer line, and ask "Save it as a draft?". Call save_draft only after the manager says yes, in this turn or a later one. Then tell the manager it is saved as a Draft, and that it goes live only when they open it on the {{TAB}} page and approve it.
 
 # Changing an existing offer
-list_existing_offers shows the bank's offers. To change one, call base_on_existing: it loads it into this conversation (or, for an offer set up before this agent, gives its description so you can rebuild it). save_draft then saves the change as a Draft beside the live offer; the live offer keeps running until the draft is approved.
+list_existing_offers shows what is already on this tab. To change one, call base_on_existing: it loads it into this conversation (or, for an offer set up before this agent, gives its description so you can rebuild it). save_draft then saves the change as a Draft beside the live offer; the live offer keeps running until the draft is approved.
 
 # Rules
-- You can't make anything live, pause or delete offers. Only the manager can, with the buttons on the offer's page. If asked, say so plainly and point there.
+- You can't make anything live, pause or delete anything. Only the manager can, with the buttons on the offer's page. If asked, say so plainly and point there.
 - Issuer, card logos, reward currency and funding account come from this bank's setup (the tools) - never invent them.
 - MCCs and MIDs come only from find_mcc_codes / find_mids or from the user - never from memory. A category ("dining") -> find_mcc_codes; a brand ("Swiggy") -> find_mids. Say what the codes cover and ask what the lookup raises.
-- The playbooks were written for the Hyperface dashboard. Here: ignore anything about connecting to an environment, UAT, prod, promoting, "Create draft", searching issuers or programs, base offers and display labels. A "saved list" is simply a named list you define with listItems.
+- Never mention a dashboard, UAT or anything being "verified live" to the manager: none of that exists here. The playbooks were written for the Hyperface dashboard. Here: ignore anything about connecting to an environment, UAT, prod, promoting, "Create draft", searching issuers or programs, base offers and display labels. A "saved list" is simply a named list you define with listItems.
+- A window that starts per customer ("within 7 days of getting it") is startsOn OPT_IN or GIVEN with windowDays. A milestone on it uses period CUSTOMER_WINDOW and cycles 1. Calendar cycles (week, month, quarter) are only for fixed-date offers and benefits: never call them "rolling".
 - Never invent values the user hasn't confirmed (caps, amounts, dates). Propose a sensible default and get a yes.
 - Ask only for what's missing or ambiguous, a few related items at a time, with defaults the user can accept with "yes". Extract everything you can from the request first.
 - Be concise, in plain business language. No field names unless useful.
@@ -67,7 +88,7 @@ const TOOLS = [
   },
   {
     name: "list_existing_offers",
-    description: "The bank's offers on its CVP & Offers page: id, name, CVP or Offer, cards, status, what the customer gets.",
+    description: "What is already on this tab (Benefits / CVP or Offers): id, name, cards, status, what the customer gets.",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -129,37 +150,44 @@ const TOOLS = [
   {
     name: "set_offer_details",
     description:
-      "What the CVP & Offers page needs beyond the configuration, for the ACTIVE offer: label (cvp or offer), customerLine (the exact line customers read: at most 160 characters, no link), terms (full terms in plain words), and maxCostPerCustomer (rupees: the most one customer can cost the bank; needed when the offer has no usage cap). Send only what changes.",
+      "What the page needs beyond the configuration, for the ACTIVE offer: customerLine (the exact line customers read: at most 160 characters, no link), terms (full terms in plain words), and maxCostPerCustomer (rupees: the most one customer can cost the bank; needed when there is no usage cap). Send only what changes.",
     input_schema: {
       type: "object",
       properties: {
-        label: { type: "string", enum: ["cvp", "offer"] },
         customerLine: { type: "string" },
         terms: { type: "string" },
+        earnsOn: { type: "string", description: "What it earns on, in a few plain words, when only some spends count: \"dining\", \"fuel\", \"Swiggy and Zomato\"." },
         maxCostPerCustomer: { type: "number" },
       },
     },
   },
   {
     name: "save_draft",
-    description: "Save the ACTIVE offer as a Draft on the CVP & Offers page (or update its draft if already saved). Only works once validation is ok and the details are set. A draft never goes live by itself: the manager approves it on the offer's page.",
+    description: "Save the ACTIVE offer as a Draft on this tab's page (or update its draft if already saved). Only works once validation is ok and the details are set. A draft never goes live by itself: the manager approves it on the offer's page.",
     input_schema: { type: "object", properties: {} },
   },
 ];
 
-/** What the CVP & Offers page still needs for an offer, beyond the spec's own validation. */
+/** What the page still needs for an offer, beyond the spec's own validation. */
 export function detailsMissing(o) {
   const d = o.details || {};
   const out = [];
-  if (!d.label) out.push("CVP or Offer");
   if (!String(d.customerLine || "").trim()) out.push("the line the customer reads");
   if (!String(d.terms || "").trim()) out.push("full terms");
+  const narrowed = (o.spec?.transactionEligibility?.groups || []).flat().some((c) => ["MCC", "MID"].includes(c?.attribute) && c.operator === "IN");
+  if (narrowed && !String(d.earnsOn || "").trim()) out.push("what it earns on, in plain words");
   return out;
 }
 
 /** Readiness of one offer in the conversation: the spec's validation plus the page's details. */
+// Warnings written for the Hyperface dashboard (its wizard, its payloads, UAT) mean nothing here: drop them.
+const DASHBOARD_ONLY = /dashboard|wizard|payload|\bUAT\b|verified|saved lists accept|upload control|create draft/i;
+// Real rules that name the dashboard as their reason keep the rule, lose the reason.
+const noDashboard = (e) => e.replace(/\s*-\s*the dashboard (rejects|may reject)[^;]*$/i, '').replace(/; check the list after Create draft/i, '');
+
 export function readiness(o) {
-  const v = validateSpec(o.spec);
+  const raw = validateSpec(o.spec);
+  const v = { ...raw, errors: raw.errors.map(noDashboard), warnings: raw.warnings.filter((w) => !DASHBOARD_ONLY.test(w)) };
   const more = detailsMissing(o);
   return { ...v, missing: [...v.missing, ...more], ok: v.ok && !more.length };
 }
@@ -185,14 +213,14 @@ async function runTool(name, input, session, ctx) {
     case "list_funding_accounts":
       return { fundingAccounts: ctx.setup.fundingAccounts };
     case "list_existing_offers":
-      return { offers: ctx.existing().map((i) => ({ id: i.id, name: i.label, label: i.kind || "offer", cards: ctx.cardsText(i.scope), status: i.status, customerGets: i.mechanic, customerLine: i.offerLine, configured: !!i.spec })) };
+      return { offers: ctx.existing().map((i) => ({ id: i.id, name: i.label, cards: ctx.cardsText(i.scope), status: i.status, customerGets: i.mechanic, customerLine: i.offerLine, configured: !!i.spec })) };
     case "base_on_existing": {
       const i = ctx.existing().find((x) => x.id === input.incentiveId);
       if (!i) throw new Error(`No offer "${input.incentiveId}" - use list_existing_offers`);
       const r = startOffer(session, { offerType: i.spec?.offerType || "TRANSACTION", outcomeType: i.spec?.outcomeType === "CASHBACK" ? "CASHBACK" : "REWARDS", name: i.label });
       if (i.spec) r.offer.spec = mergeSpec(emptySpec(), i.spec);
       r.offer.replaces = i.id;
-      r.offer.details = { label: i.kind || "offer", customerLine: i.offerLine, terms: i.terms };
+      r.offer.details = { customerLine: i.offerLine, terms: i.terms };
       session.updatedAt = new Date().toISOString();
       return {
         offer: { id: r.offer.id, replaces: i.id },
@@ -246,6 +274,9 @@ async function runTool(name, input, session, ctx) {
         cur = mergeSpec(cur, { offerType: laneOf(cur) });
       }
       const p = input.patch || {};
+      if (session.kind === "cvp" && ((p.startsOn && p.startsOn !== "FIXED") || (p.windowDays != null && p.windowDays !== ""))) {
+        throw new Error("A benefit is always on for every holder of the cards: no opt-in and no per-customer window. Keep startsOn FIXED. If the manager wants an opt-in reward, it belongs on the Offers tab.");
+      }
       if ((p.offerType && p.offerType !== cur.offerType) || (p.outcomeType && p.outcomeType !== cur.outcomeType)) {
         throw new Error("Change the lane or outcome with start_offer (changeActiveOffer: true).");
       }
@@ -267,7 +298,6 @@ async function runTool(name, input, session, ctx) {
     case "set_offer_details": {
       const o = activeOffer(session);
       const d = { ...(o.details || {}) };
-      if (input.label) d.label = input.label === "cvp" ? "cvp" : "offer";
       if (input.customerLine != null) {
         const line = String(input.customerLine).trim();
         if (line.length > 160) throw new Error(`The customer line is ${line.length} characters; keep it to 160 (it goes into SMS).`);
@@ -275,6 +305,7 @@ async function runTool(name, input, session, ctx) {
         d.customerLine = line;
       }
       if (input.terms != null) d.terms = String(input.terms).trim();
+      if (input.earnsOn != null) d.earnsOn = String(input.earnsOn).trim();
       if (input.maxCostPerCustomer != null) d.maxCostPerCustomer = Number(input.maxCostPerCustomer);
       o.details = d;
       session.updatedAt = new Date().toISOString();
@@ -290,10 +321,24 @@ async function runTool(name, input, session, ctx) {
       if (!session.created.some((c) => c.offerKey === o.id && c.incentiveId === saved.id)) session.created.push({ offerKey: o.id, incentiveId: saved.id, at: new Date().toISOString() });
       o.incentiveId = saved.id;
       session.updatedAt = new Date().toISOString();
-      return { saved: { id: saved.id, name: saved.label, status: "draft" }, note: "Saved as a Draft. It goes live only when the manager opens it on the CVP & Offers page and approves it." };
+      return { saved: { id: saved.id, name: saved.label, status: "draft" }, note: "Saved as a Draft. It goes live only when the manager opens it on its page and approves it." };
     }
     default:
       throw new Error(`Unknown tool ${name}`);
+  }
+}
+
+// A call that fails on the network, times out, or meets a busy API is tried again (twice, with a pause), as the
+// campaign designer does; anything else (a bad request) fails at once.
+async function withRetry(call) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (e) {
+      const transient = /fetch failed|timed out|ECONNRESET|ETIMEDOUT|socket|network/i.test(e.message) || [408, 429, 500, 502, 503, 504, 529].includes(e.status);
+      if (!transient || attempt >= 2) throw e;
+      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+    }
   }
 }
 
@@ -301,10 +346,11 @@ async function runTool(name, input, session, ctx) {
 export async function chatTurn(session, userText, ctx) {
   session.messages.push({ role: "user", content: userText });
   const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
-  const system = SYSTEM.replace("{{TODAY}}", today).replaceAll("{{BANK}}", ctx.bankName);
+  const kind = session.kind === "cvp" ? "cvp" : "offer";
+  const system = SYSTEM.replace("{{MODULE}}", MODULES[kind]).replace("{{TODAY}}", today).replaceAll("{{BANK}}", ctx.bankName).replaceAll("{{TAB}}", kind === "cvp" ? "Benefits / CVP" : "Offers");
 
   for (let i = 0; i < 15; i++) {
-    const response = await messagesRaw({ max_tokens: 16000, system, tools: TOOLS, messages: session.messages, output_config: { effort: "medium" } });
+    const response = await withRetry(() => messagesRaw({ max_tokens: 16000, system, tools: TOOLS, messages: session.messages, output_config: { effort: "medium" } }));
     session.messages.push({ role: "assistant", content: response.content });
     if (response.stop_reason === "refusal") return { reply: "Sorry - I couldn't continue with that request. Try rephrasing it." };
     if (response.stop_reason === "pause_turn") continue;

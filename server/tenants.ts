@@ -47,6 +47,12 @@ export interface TenantConfig {
    * for now (server/incentives.ts).
    */
   incentives?: boolean;
+  /**
+   * Which of the two modules the bank uses (each on unless set false): Benefits / CVP (standing card benefits,
+   * managed by the card team) and Offers (targeted, time-bound rewards, managed by marketing). A bank may buy one
+   * without the other. Only Offers can be attached to messages in flows and campaigns.
+   */
+  modules?: { benefits?: boolean; offers?: boolean };
   /** The smallest a route of a split may be (hidden from the agent): the larger of `customers` and `pctOfBucket`% of its bucket. */
   minRouteSize?: { customers: number; pctOfBucket: number };
 }
@@ -108,7 +114,7 @@ const TENANTS: TenantConfig[] = [
 
 export const DEFAULT_TENANT_ID = 'TEN-IBL';
 
-export function listTenants(): { tenantId: string; displayName: string; issuer: string; synthetic: true; templateLibraryAccess: TemplateLibraryAccess; warehouseAccess: boolean; incentiveMenu: boolean }[] {
+export function listTenants(): { tenantId: string; displayName: string; issuer: string; synthetic: true; templateLibraryAccess: TemplateLibraryAccess; warehouseAccess: boolean; incentiveMenu: boolean; modules: { benefits: boolean; offers: boolean } }[] {
   return TENANTS.map((t) => ({
     tenantId: t.tenantId,
     displayName: t.displayName,
@@ -118,7 +124,13 @@ export function listTenants(): { tenantId: string; displayName: string; issuer: 
     // On only when the bank's data is actually there, same test the agent uses.
     warehouseAccess: !!t.warehouse && warehouseAvailable(t.warehouse.bank),
     incentiveMenu: !!t.incentives,
+    modules: { benefits: moduleOn(t, 'benefits'), offers: moduleOn(t, 'offers') },
   }));
+}
+
+/** Whether a bank uses the Benefits / CVP or the Offers module (both need its menu). */
+export function moduleOn(t: Pick<TenantConfig, 'incentives' | 'modules'> | null | undefined, m: 'benefits' | 'offers'): boolean {
+  return !!t?.incentives && t.modules?.[m] !== false;
 }
 
 /**

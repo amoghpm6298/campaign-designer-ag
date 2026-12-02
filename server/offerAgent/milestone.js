@@ -31,6 +31,7 @@ export const PERIODS = {
   CALENDAR_YEAR: { label: "Calendar Year", months: 12 },
   ANNIVERSARY_YEAR: { label: "Anniversary Year" },
   ACCOUNT_CREATION_DATE: { label: "Days from account creation" }, // welcome milestone: sent as CUSTOM + accountCreationDateFlag
+  CUSTOMER_WINDOW: { label: "The customer's own window" }, // opt-in / given offers: one cycle of spec.windowDays from the customer's start
 };
 const VERIFIED_ALIGNMENT = ["QUARTER"];
 
@@ -62,6 +63,10 @@ export function validateMilestone(s) {
   else if (!PERIODS[ms.period]) errors.push(`milestone.period must be one of ${Object.keys(PERIODS).join(", ")}`);
   if (ms.cycles == null || ms.cycles === "") missing.push("milestone.cycles");
   else if (!(num(ms.cycles) >= 1 && num(ms.cycles) % 1 === 0)) errors.push("milestone.cycles must be a whole number, 1 or more");
+  const own = s.startsOn === "OPT_IN" || s.startsOn === "GIVEN";
+  if (own && ms.period && ms.period !== "CUSTOMER_WINDOW") errors.push(`This offer starts for each customer when they ${s.startsOn === "OPT_IN" ? "opt in" : "are given it"}: set milestone.period to CUSTOMER_WINDOW (counted over their ${s.windowDays || "N"}-day window), with cycles 1`);
+  if (!own && ms.period === "CUSTOMER_WINDOW") errors.push("milestone.period CUSTOMER_WINDOW needs startsOn OPT_IN or GIVEN, with windowDays");
+  if (ms.period === "CUSTOMER_WINDOW" && ms.cycles != null && ms.cycles !== "" && num(ms.cycles) !== 1) errors.push("A milestone over the customer's own window has one cycle: set cycles to 1");
   if (ms.period === "ACCOUNT_CREATION_DATE") {
     if (!(num(ms.windowDays) > 0)) missing.push("milestone.windowDays");
     warnings.push("The account-creation (welcome) window hasn't been created live yet - check the draft in the dashboard");
@@ -74,7 +79,7 @@ export function validateMilestone(s) {
     if (!end) errors.push(`A ${label} milestone must start at 00:00 on the first day of a ${label} (e.g. ${ms.period === "QUARTER" ? "1 Jan / 1 Apr / 1 Jul / 1 Oct" : ms.period === "CALENDAR_YEAR" ? "1 Jan" : "the 1st"}) - the dashboard rejects other starts`);
     else if (s.endAt !== end) errors.push(`For ${ms.cycles} ${label} cycle(s) from ${s.startAt.replace("T", " ")}, endAt must be ${end.replace("T", " ")} (00:00 right after the last cycle) - the dashboard rejects other ends`);
     if (!VERIFIED_ALIGNMENT.includes(ms.period)) warnings.push(`Cycle alignment for ${label} is assumed to work like quarters (calendar boundaries, end exclusive) - not yet verified live`);
-  } else if (ms.period && !PERIODS[ms.period]?.months) {
+  } else if (ms.period && ms.period !== "CUSTOMER_WINDOW" && !PERIODS[ms.period]?.months) {
     warnings.push(`The dashboard checks that the offer dates align with ${PERIODS[ms.period]?.label || ms.period} cycles; the rule for this period hasn't been captured - if create fails at Eligibility with "must be aligned", adjust the dates`);
   }
 
@@ -148,6 +153,6 @@ export function readMilestone(offer) {
 export function describeMilestone(ms) {
   if (!ms) return "";
   const what = ms.measure === "COUNT" ? `${ms.threshold} eligible transactions` : `₹${Number(ms.threshold).toLocaleString("en-IN")} of eligible spend`;
-  const per = ms.period === "ACCOUNT_CREATION_DATE" ? `within ${ms.windowDays} days of account creation` : `per ${PERIODS[ms.period]?.label || ms.period}`;
+  const per = ms.period === "ACCOUNT_CREATION_DATE" ? `within ${ms.windowDays} days of account creation` : ms.period === "CUSTOMER_WINDOW" ? "within the customer's own window" : `per ${PERIODS[ms.period]?.label || ms.period}`;
   return `Milestone: ${ms.comparator === "GT" ? "more than" : "at least"} ${what} ${per}, ${ms.cycles} cycle${ms.cycles === 1 ? "" : "s"}${ms.lockOnAchievement ? " (progress locked once reached)" : ""}`;
 }

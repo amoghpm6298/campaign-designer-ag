@@ -5,7 +5,7 @@ import type { CampaignContext, CampaignObject } from './types';
 import type { BpStep } from '../blueprint';
 import type { TenantConfig } from '../tenants';
 import { walkSteps } from './stepIds';
-import { coversScope, incentivesFor, qualifyingShare, validFor } from '../incentives';
+import { coversScope, offersFor, qualifyingShare, validFor } from '../incentives';
 import { logosFor, scopeText } from '../logos';
 import { signalsFor } from '../signals';
 import { warehouseAvailable } from '../warehouse';
@@ -27,7 +27,7 @@ const AMOUNT = /(₹\s?\d)|(\brs\.?\s?\d)|(\binr\s?\d)|(\d+(\.\d+)?\s?%)|(\b\d+x
 /** Every problem with the offers, plus the cost report they were judged against. */
 export function offerProblems(campaign: CampaignObject, context: CampaignContext | null, tenant: Pick<TenantConfig, 'tenantId' | 'incentives' | 'warehouse' | 'minRouteSize'> | null): { problems: string[]; cost: CostReport } {
   const problems: string[] = [];
-  const menu = incentivesFor(tenant);
+  const menu = offersFor(tenant);
   const bank = tenant?.warehouse?.bank && warehouseAvailable(tenant.warehouse.bank) ? tenant.warehouse.bank : null;
   const signals = signalsFor(tenant);
   const views = bucketContext(context?.entries ?? []);
@@ -48,7 +48,8 @@ export function offerProblems(campaign: CampaignObject, context: CampaignContext
         problems.push(`${step}: "${s.incentive}" is not an offer on this bank's menu. Use an id from list_incentives, or remove the offer.`);
         return;
       }
-      if (!validFor(inc, campaign.schedule, todayIST())) problems.push(`${step}: the offer "${inc.label}" isn't valid for the campaign's dates (${inc.validFrom} to ${inc.validTo}) or is paused. Choose another offer or change the dates.`);
+      if (!validFor(inc, campaign.schedule, todayIST())) problems.push(`${step}: the offer "${inc.label}" isn't valid for the campaign's dates (${inc.validFrom} to ${inc.joinBy ? `${inc.joinBy}, the last day it can be given so each customer gets the full ${inc.trigger.withinDays} days` : inc.validTo}) or is paused. Choose another offer or change the dates.`);
+      if (inc.startsOn === 'opt_in' && !/opt[\s-]?in/i.test(String(s.cta ?? ''))) problems.push(`${step}: "${inc.label}" is an opt-in offer: customers earn it only after they opt in. Make this message's call to action an opt-in ("Opt in now").`);
       if (!coversScope(inc, campaign.scope)) problems.push(`${step}: the offer "${inc.label}" is for ${scopeText(inc.scope, logosFor(tenant as never))} only; this ${campaign.kind === 'flow' ? 'flow' : 'campaign'} is for ${scopeText(campaign.scope, logosFor(tenant as never))}. Choose an offer for all of its cards, or remove it.`);
       if (campaign.goal && !inc.fitsGoals.includes(campaign.goal.eventType)) problems.push(`${step}: the offer "${inc.label}" is earned by ${inc.trigger.action.replace('_', ' ')}, which doesn't serve the goal "${campaign.goal.eventType}". Choose an offer whose trigger fits the goal.`);
       const words = `${String(s.copy ?? '')} ${String(s.cta ?? '')}`;

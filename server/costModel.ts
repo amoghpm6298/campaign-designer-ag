@@ -20,7 +20,7 @@ import type { CampaignContext, CampaignObject } from './agent/types';
 import type { BpStep } from './blueprint';
 import type { TenantConfig } from './tenants';
 import { bucketContext } from '../src/designer/v2/contextView';
-import { incentivesFor, type Incentive } from './incentives';
+import { offersFor, type Incentive } from './incentives';
 import { conditionSql, signalsFor } from './signals';
 import { scopeContext, withinScope } from './logos';
 import { customerIds, runWarehouseQuery, warehouseAvailable } from './warehouse';
@@ -184,7 +184,7 @@ export const NO_READS = new Set(['SMS']);
 
 /** Every offer in the campaign, costed, per step, per bucket and in total, from a step-by-step funnel. */
 export function campaignCost(campaign: CampaignObject, context: CampaignContext | null, tenant: Pick<TenantConfig, 'tenantId' | 'incentives' | 'warehouse'> | null): CostReport {
-  const menu = incentivesFor(tenant);
+  const menu = offersFor(tenant);
   const bank = tenant?.warehouse?.bank && warehouseAvailable(tenant.warehouse.bank) ? tenant.warehouse.bank : null;
   const signals = signalsFor(tenant);
   const views = bucketContext(context?.entries ?? []);
@@ -315,7 +315,7 @@ export function campaignCost(campaign: CampaignObject, context: CampaignContext 
         ...p.steps,
         ...m.msgSteps,
         ...(share < 1 ? [{ name: 'Qualify for the offer', count: openedCount == null ? null : openedCount * share, source: 'code' as const, rate: share }] : []),
-        { name: 'Take the offer up', count: takers, source: 'designer', rate: m.converts?.rate, why: m.converts?.why },
+        { name: inc.startsOn === 'opt_in' ? 'Opt in and take the offer up' : 'Take the offer up', count: takers, source: 'designer', rate: m.converts?.rate, why: m.converts?.why },
       ];
       const why = `${m.converts?.why ?? ''} ${m.opens?.why ?? ''}`;
       const fromResults = /(past|previous|last) campaign|measured|history shows|from (past )?results/i.test(why) && !/\bno (campaign )?(history|past)|judg(e)?ment/i.test(why);

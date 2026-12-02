@@ -63,4 +63,6 @@ export interface Tenant {
   warehouseAccess?: boolean;
   /** The bank has an offer menu (managed on the Offers page). */
   incentiveMenu?: boolean;
+  /** Which modules the bank uses: Benefits / CVP and Offers (each can be bought alone). */
+  modules?: { benefits: boolean; offers: boolean };
 }

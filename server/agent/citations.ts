@@ -227,13 +227,16 @@ export function systemNumbers(campaign: CampaignObject, context: CampaignContext
   return out.flatMap((v) => [v, v - 1, v + 1]);
 }
 
+const NOT_FIGURES = new Set(['id', 'chatId', 'replaces', 'updatedAt', 'updatedBy', 'approvedAt', 'approvedBy', 'madeBy']);
+
 function offerNumbers(tenant: Pick<TenantConfig, 'tenantId' | 'incentives' | 'warehouse'> | null): number[] {
   const out: number[] = [];
   const grab = (v: unknown): void => {
     if (typeof v === 'number' && Number.isFinite(v)) out.push(v);
     else if (typeof v === 'string') for (const n of extractNumbers(v)) out.push(n.value);
     else if (Array.isArray(v)) v.forEach(grab);
-    else if (v && typeof v === 'object') Object.values(v).forEach(grab);
+    // Ids, conversation ids and timestamps are not figures ("oc-45f2…" once counted as 45).
+    else if (v && typeof v === 'object') Object.entries(v).forEach(([k, x]) => !NOT_FIGURES.has(k) && grab(x));
   };
   try {
     grab(incentivesFor(tenant));

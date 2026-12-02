@@ -4,13 +4,14 @@
 // and pausing an offer takes it off the menu at once. Every save is checked
 // by the server (server/incentives.ts checkIncentive).
 import { useEffect, useRef, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Gift, Plus, Trophy } from 'lucide-react';
 import { apiUrl } from './api';
 import type { Tenant } from './types';
 import { fetchLogos, scopeNames, shortLogoName, type LogoView } from './v2/api';
-import { OfferAskBar, OfferChatModal } from './offers/OfferChat';
+import { BENEFIT_HINTS, OFFER_HINTS, OfferAskBar, OfferChatModal } from './offers/OfferChat';
 import { OfferDetail, laneOf } from './offers/OfferDetail';
 import { OfferTypeModal } from './offers/OfferTypeModal';
+import { AllCardsThumb, CardThumb } from './offers/CardThumb';
 import './links.css';
 import './offers.css';
 
@@ -21,6 +22,13 @@ interface Cond {
   operator?: string;
   value?: string;
 }
+/** "Opt-in · 7 days each" / "From when given · 7 days each" for offers whose window starts per customer; nothing for fixed dates. */
+export function windowLabel(o: Pick<Offer, 'startsOn' | 'trigger'>): string | null {
+  if (o.startsOn === 'opt_in') return `Opt-in · ${o.trigger.withinDays} days each`;
+  if (o.startsOn === 'given') return `From when given · ${o.trigger.withinDays} days each`;
+  return null;
+}
+
 export interface Offer {
   id: string;
   label: string;
@@ -35,6 +43,9 @@ export interface Offer {
   unmatchedCriteria: string[];
   validFrom: string;
   validTo: string;
+  /** When each customer's window starts (server/incentives.ts). */
+  startsOn?: 'fixed' | 'opt_in' | 'given';
+  joinBy?: string;
   terms: string;
   offerLine: string;
   status: 'live' | 'paused' | 'draft';
@@ -81,7 +92,8 @@ function costText(o: Offer): string {
   return `The annual fee: ${Object.entries(c.feeByCardType ?? {}).map(([k, v]) => `${k} ${inr(v)}`).join(', ')}`;
 }
 
-export function OffersView({ tenant, onOpenItem }: { tenant: Tenant | null; onOpenItem?: (id: string, kind: string) => void }) {
+export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null; kind: 'cvp' | 'offer'; onOpenItem?: (id: string, kind: string) => void }) {
+  const isBenefit = kind === 'cvp';
   const [offers, setOffers] = useState<Offer[]>([]);
   const [signals, setSignals] = useState<SignalInfo[]>([]);
   const [logos, setLogos] = useState<LogoView[]>([]);
@@ -92,10 +104,10 @@ export function OffersView({ tenant, onOpenItem }: { tenant: Tenant | null; onOp
   const [saving, setSaving] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [chat, setChat] = useState<{ first?: string; chatId?: string } | null>(null);
-  const [kindF, setKindF] = useState<'all' | 'cvp' | 'offer'>('all');
   const [cardF, setCardF] = useState<string>('any');
   const [soon, setSoon] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [moreCards, setMoreCards] = useState(false);
   const tenantId = tenant?.tenantId ?? '';
 
   const reload = async () => {
@@ -124,11 +136,13 @@ export function OffersView({ tenant, onOpenItem }: { tenant: Tenant | null; onOp
   if (!tenant) return null;
   const cardsOf = (o: Offer) => scopeNames(o.scope ?? { all: true }, logos) ?? ['All cards'];
   const forCard = (o: Offer) => cardF === 'any' || (cardF === 'all' ? !o.scope || 'all' in o.scope : !o.scope || 'all' in o.scope || o.scope.logos.includes(cardF));
-  const shown = offers.filter((o) => (kindF === 'all' || (o.kind ?? 'offer') === kindF) && forCard(o));
+  // This tab's items only: Benefits / CVP or Offers.
+  const mine = offers.filter((o) => (o.kind === 'cvp' ? 'cvp' : 'offer') === kind);
+  const shown = mine.filter(forCard);
   const order: Offer['status'][] = ['live', 'paused'];
   const drafts = shown.filter((o) => o.status === 'draft');
   const rest = shown.filter((o) => o.status !== 'draft').sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.maxCostPerCustomer - b.maxCostPerCustomer);
-  const countFor = (id: string) => offers.filter((o) => (kindF === 'all' || (o.kind ?? 'offer') === kindF) && (id === 'any' || (id === 'all' ? !o.scope || 'all' in o.scope : !o.scope || 'all' in o.scope || o.scope.logos.includes(id)))).length;
+  const countFor = (id: string) => mine.filter((o) => (id === 'any' || (id === 'all' ? !o.scope || 'all' in o.scope : !o.scope || 'all' in o.scope || o.scope.logos.includes(id)))).length;
 
   const open = (offer: Offer, isNew: boolean) => {
     setProblems([]);
@@ -164,6 +178,7 @@ export function OffersView({ tenant, onOpenItem }: { tenant: Tenant | null; onOp
   const chatModal = chat && (
     <OfferChatModal
       tenantId={tenantId}
+      kind={kind}
       first={chat.first}
       chatId={chat.chatId}
       onClose={() => {
@@ -216,14 +231,15 @@ export function OffersView({ tenant, onOpenItem }: { tenant: Tenant | null; onOp
 
   const card = (o: Offer) => (
     <button key={o.id} className={`og-card ${o.status}`} onClick={() => setOpenId(o.id)}>
-      <span className="og-top">
-        <span className={`of-kind ${o.kind ?? 'offer'}`}>{o.kind === 'cvp' ? 'CVP' : 'Offer'}</span>
-        {laneOf(o) && <span className="of-type">{laneOf(o)}</span>}
-        <span className={`of-status ${o.status}`}>{STATUS[o.status]}</span>
+      {/* Name and status on one line; the type and the cards together below the line customers read. */}
+      <span className="og-head">
+        <b className="og-name">{o.label}</b>
+        <span className={`og-status ${o.status}`}>{STATUS[o.status]}</span>
       </span>
-      <b className="og-name">{o.label}</b>
       <span className="og-line">{o.offerLine}</span>
       <span className="og-chips">
+        {laneOf(o) && <span className="of-type">{laneOf(o)}</span>}
+        {windowLabel(o) && <span className="of-type">{windowLabel(o)}</span>}
         {cardsOf(o).map((c) => (
           <span key={c} className="of-logo">
             {c}
@@ -241,13 +257,17 @@ export function OffersView({ tenant, onOpenItem }: { tenant: Tenant | null; onOp
     <div className="cd-page of-page">
       <div className="cd-page-head">
         <div>
-          <h1>CVP & Offers</h1>
-          <p className="cd-lede">What {tenant.displayName} gives its cardholders. Launch one on its own, wrap it in a flow, or try it in a campaign. Flows and campaigns use only live ones.</p>
+          <h1>{isBenefit ? 'Benefits / CVP' : 'Offers'}</h1>
+          <p className="cd-lede">
+            {isBenefit
+              ? `The standing benefits of ${tenant.displayName}'s cards: what every holder of a card gets, for as long as its terms run. Flows and campaigns mention them in messages.`
+              : `${tenant.displayName}'s targeted and time-bound rewards. Flows and campaigns attach live ones to their messages.`}
+          </p>
         </div>
         {tenant.incentiveMenu && (
           <div className="of-create-wrap">
             <button className="of-create-btn" aria-expanded={soon} onClick={() => setSoon((v) => !v)}>
-              <Plus aria-hidden="true" /> Create CVP / Offer
+              <Plus aria-hidden="true" /> {isBenefit ? 'Create benefit' : 'Create offer'}
             </button>
             {soon && (
               <div className="of-soon-note" role="status">
@@ -264,25 +284,33 @@ export function OffersView({ tenant, onOpenItem }: { tenant: Tenant | null; onOp
 
       {tenant.incentiveMenu && (
         <div className="of-filters">
-          <div className="of-seg" role="group" aria-label="Show">
-            {(['all', 'cvp', 'offer'] as const).map((k) => (
-              <button key={k} aria-pressed={kindF === k} onClick={() => setKindF(k)}>
-                {k === 'all' ? 'All' : k === 'cvp' ? 'CVPs' : 'Offers'}
-              </button>
-            ))}
+          <div className="of-cardf" role="group" aria-label="Card logo">
+            {(() => {
+              // Any card, each logo (with a drawn card), All cards only. The first 5, then "+N more"; the chosen one always shows.
+              const all = [{ id: 'any', name: 'Any card' }, ...logos.map((l) => ({ id: l.logo_id, name: shortLogoName(l.name), l })), { id: 'all', name: 'All cards only' }];
+              const shownChips = moreCards ? all : all.filter((c, i) => i < 5 || c.id === cardF);
+              return (
+                <>
+                  {shownChips.map((c) => (
+                    <button key={c.id} aria-pressed={cardF === c.id} onClick={() => setCardF(c.id)}>
+                      {'l' in c && c.l ? <CardThumb logoId={c.l.logo_id} tier={c.l.tier} network={c.l.network} /> : c.id === 'all' ? <AllCardsThumb /> : null}
+                      {c.name} <span>{countFor(c.id)}</span>
+                    </button>
+                  ))}
+                  {all.length > 5 && (
+                    <button className="of-more" aria-expanded={moreCards} onClick={() => setMoreCards((v) => !v)}>
+                      {moreCards ? 'Show less' : `+${all.length - shownChips.length} more`}
+                    </button>
+                  )}
+                </>
+              );
+            })()}
           </div>
-          <select id="of-card-filter" className="of-cardsel" aria-label="Card logo" value={cardF} onChange={(e) => setCardF(e.target.value)}>
-            {[{ id: 'any', name: 'Any card' }, ...logos.map((l) => ({ id: l.logo_id, name: shortLogoName(l.name) })), { id: 'all', name: 'All cards only' }].map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({countFor(c.id)})
-              </option>
-            ))}
-          </select>
         </div>
       )}
 
       {tenant.incentiveMenu && loading && <div className="of-empty">Loading…</div>}
-      {tenant.incentiveMenu && !loading && !shown.length && <div className="of-empty">Nothing here yet. Ask the agent below to create one.</div>}
+      {tenant.incentiveMenu && !loading && !shown.length && <div className="of-empty">Nothing here yet. Tap the bar below to create {isBenefit ? 'a benefit' : 'an offer'} with the agent.</div>}
 
       {drafts.length > 0 && (
         <section className="og-sec">
@@ -301,11 +329,12 @@ export function OffersView({ tenant, onOpenItem }: { tenant: Tenant | null; onOp
 
       {tenant.incentiveMenu && (
         <div className="oa-dock">
-          <OfferAskBar onOpen={() => setPicking(true)} />
+          <OfferAskBar onOpen={() => setPicking(true)} hints={isBenefit ? BENEFIT_HINTS : OFFER_HINTS} Icon={isBenefit ? Trophy : Gift} label={isBenefit ? 'Create a benefit' : 'Create an offer'} />
         </div>
       )}
       {picking && (
         <OfferTypeModal
+          kind={kind}
           onClose={() => setPicking(false)}
           onStart={(first) => {
             setPicking(false);

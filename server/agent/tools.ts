@@ -19,7 +19,7 @@ import { forAgent, type BankLink } from '../links';
 import { signalsFor, signalsForAgent } from '../signals';
 import { logoForAgent, logosFor, parseScope, scopeText, shortLogoName, withinScope } from '../logos';
 import { parseAnalytics, runChart } from '../analytics';
-import { incentiveForAgent, incentivesFor, qualifyingShare, validFor, coversScope } from '../incentives';
+import { incentiveForAgent, offersFor, qualifyingShare, validFor, coversScope } from '../incentives';
 import { todayIST } from './schedule';
 import { costLine, offerProblems } from './offerChecks';
 import { funnelReport } from '../costModel';
@@ -347,7 +347,7 @@ const INCENTIVE_TOOLS: ToolDef[] = [
     name: 'list_incentives',
     title: "Checking the bank's offers",
     description:
-      "The bank's incentive menu: special offers a campaign may use on top of what customers are already eligible for, cheapest first, valid for the campaign's dates. Each has its mechanic, trigger (what the customer must do), the goals it fits, its cost to the bank, what it requires (product eligibility set by the bank: a campaign never grants it), who it is meant for, rules only the engine can check, and its exact terms. Never invent an offer, amount or term; use only these, by id. Give bucketId (with data access, once the bucket is sized) to see how many of that bucket meet each offer's requirements and targeting.",
+      "The bank's incentive menu: its card benefits and special offers (each marked Benefit or Offer), any of which a campaign may attach, cheapest first, valid for the campaign's dates. Each has its mechanic, trigger (what the customer must do), the goals it fits, its cost to the bank, what it requires (product eligibility set by the bank: a campaign never grants it), who it is meant for, rules only the engine can check, and its exact terms. Never invent an offer, amount or term; use only these, by id. Give bucketId (with data access, once the bucket is sized) to see how many of that bucket meet each offer's requirements and targeting.",
     input_schema: { type: 'object', properties: { bucketId: { type: 'string', description: 'Optional: a sized bucket, to count who qualifies.' } } },
   },
 ];
@@ -688,7 +688,7 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
     }
 
     case 'list_incentives': {
-      const all = incentivesFor(env.tenant);
+      const all = offersFor(env.tenant);
       if (!all.length) return { state, ok: true, summary: 'No incentive menu', forModel: 'This bank has no incentive menu: campaigns persuade with communication only. Never offer or invent an incentive.' };
       const signals = signalsFor(env.tenant);
       // Only offers that cover every card logo this campaign is for (an ACE-only offer can't go to ELITE+ holders).

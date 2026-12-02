@@ -30,6 +30,19 @@ export function basics({ s, errors, warnings, missing }) {
     if (s.startAt < nowIst) warnings.push("startAt is in the past (IST) - the dashboard may reject it");
   }
 
+  // when each customer's window starts: the offer's own dates, or per customer (opt-in / given by a flow or campaign)
+  const startsOn = s.startsOn || "FIXED";
+  if (!["FIXED", "OPT_IN", "GIVEN"].includes(startsOn)) errors.push("startsOn must be FIXED, OPT_IN or GIVEN");
+  else if (startsOn !== "FIXED") {
+    const w = num(s.windowDays);
+    if (s.windowDays == null || s.windowDays === "") missing.push("windowDays");
+    else if (!(Number.isInteger(w) && w >= 1 && w <= 365)) errors.push("windowDays (each customer's window) must be a whole number of days, 1 to 365");
+    else if (DT_RE.test(s.startAt || "") && DT_RE.test(s.endAt || "")) {
+      const runs = Math.round((Date.parse(`${s.endAt.slice(0, 10)}T00:00:00Z`) - Date.parse(`${s.startAt.slice(0, 10)}T00:00:00Z`)) / 86400e3);
+      if (runs <= w) errors.push(`The offer runs ${runs} days, but each customer gets ${w} days and ${startsOn === "OPT_IN" ? "opt-ins" : "giving it"} must close ${w} days before the end: nobody could join. Run it longer or shorten the window`);
+    }
+  } else if (s.windowDays != null && s.windowDays !== "") errors.push("windowDays only applies when startsOn is OPT_IN or GIVEN - set startsOn or clear windowDays");
+
   if (!["ACCOUNT", "CUSTOMER"].includes(s.eligibilityLevel)) errors.push("eligibilityLevel must be ACCOUNT or CUSTOMER");
   if (s.eligibilityLevel === "CUSTOMER") warnings.push("Customer-level eligibility has not been verified end-to-end yet");
 

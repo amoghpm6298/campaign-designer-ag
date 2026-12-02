@@ -11,7 +11,14 @@ type Spec = Record<string, any>;
 
 const LANE: Record<string, string> = { TRANSACTION: 'Transaction offer', MILESTONE: 'Milestone offer' };
 const OUTCOME: Record<string, string> = { REWARDS: 'Reward points', CASHBACK: 'Cashback', ACCELERATED_REWARDS: 'Accelerated rewards' };
-const PERIOD: Record<string, string> = { DAY: 'Day', WEEK: 'Week', CALENDAR_MONTH: 'Calendar month', BILLING_MONTH: 'Billing month', MONTH: 'Month', BILLING_CYCLE: 'Billing cycle', QUARTER: 'Quarter', CALENDAR_YEAR: 'Calendar year', ANNIVERSARY_YEAR: 'Card anniversary year', ANNUAL: 'Year', LIFETIME: 'Lifetime', ACCOUNT_CREATION_DATE: 'From card issue' };
+const PERIOD: Record<string, string> = { DAY: 'Day', WEEK: 'Week', CALENDAR_MONTH: 'Calendar month', BILLING_MONTH: 'Billing month', MONTH: 'Month', BILLING_CYCLE: 'Billing cycle', QUARTER: 'Quarter', CALENDAR_YEAR: 'Calendar year', ANNIVERSARY_YEAR: 'Card anniversary year', ANNUAL: 'Year', LIFETIME: 'Lifetime', ACCOUNT_CREATION_DATE: 'From card issue', CUSTOMER_WINDOW: "The customer's own window" };
+
+/** A cap's period in words. On an opt-in or given offer a lifetime cap covers only the customer's own window, so say that: "for 14 days from opt-in". */
+function capPeriod(s: any, period: string): string {
+  const own = (s?.startsOn === 'OPT_IN' || s?.startsOn === 'GIVEN') && s?.windowDays;
+  if (own && (period === 'LIFETIME' || period === 'CUSTOMER_WINDOW')) return `for ${s.windowDays} days from ${s.startsOn === 'OPT_IN' ? 'opt-in' : 'getting the offer'}`;
+  return `a ${(PERIOD[period] ?? period).toLowerCase()}`;
+}
 const ATTR: Record<string, string> = { MCC: 'Merchant category (MCC)', MID: 'Merchant (MID)', TID: 'Terminal (TID)', POS: 'POS entry mode', TXN_AMOUNT: 'Transaction value', TXN_TYPE: 'Transaction type', TXN_CODE: 'Transaction code', SOV_IND: 'Domestic or international', PAYER_VPA: 'Payer VPA', PAYEE_VPA: 'Payee VPA' };
 const inr = (n: unknown) => (Number.isFinite(Number(n)) ? `₹${Math.round(Number(n)).toLocaleString('en-IN')}` : '—');
 const dt = (s: unknown) => (s ? `${fmtDate(String(s).slice(0, 10))}${String(s).length > 10 ? `, ${String(s).slice(11, 16)}` : ''}` : '—');
@@ -92,7 +99,7 @@ export function OfferDetail(props: {
     <div className="cd-page od">
       <nav className="od-crumbs" aria-label="Breadcrumb">
         <button onClick={props.onBack}>
-          <ChevronLeft aria-hidden="true" /> CVP & Offers
+          <ChevronLeft aria-hidden="true" /> {o.kind === 'cvp' ? 'Benefits / CVP' : 'Offers'}
         </button>
         <span>/</span>
         <span>{o.label}</span>
@@ -100,7 +107,6 @@ export function OfferDetail(props: {
 
       <div className="od-head">
         <div className="od-badges">
-          <span className={`of-kind ${o.kind ?? 'offer'}`}>{o.kind === 'cvp' ? 'CVP' : 'Offer'}</span>
           {lane && <span className="of-type">{lane}</span>}
           {o.mock && <span className="of-type">Example</span>}
         </div>
@@ -169,6 +175,14 @@ export function OfferDetail(props: {
           <Field label="Program type">Credit card</Field>
           <Field label="Offer starts on">{dt(s?.startAt ?? o.validFrom)}</Field>
           <Field label="Offer ends on">{dt(s?.endAt ?? o.validTo)}</Field>
+          {(o.startsOn === 'opt_in' || o.startsOn === 'given') && (
+            <>
+              <Field label="Each customer gets">
+                {o.trigger.withinDays} days from when {o.startsOn === 'opt_in' ? 'they opt in' : 'a flow or campaign gives it to them'}
+              </Field>
+              <Field label={o.startsOn === 'opt_in' ? 'Opt-ins close on' : 'Can be given until'}>{dt(o.joinBy)}</Field>
+            </>
+          )}
         </dl>
       </section>
 
@@ -213,7 +227,7 @@ export function OfferDetail(props: {
           <p className="od-muted">
             Caps:{' '}
             {s!.usageLimits
-              .map((u: any) => `${[u.maxCount ? `${u.maxCount} times` : null, u.maxPoints ? `${u.maxPoints} points` : null, u.maxAmount ? inr(u.maxAmount) : null].filter(Boolean).join(' or ')} a ${(PERIOD[u.period] ?? u.period).toLowerCase()}`)
+              .map((u: any) => `${[u.maxCount ? `${u.maxCount} times` : null, u.maxPoints ? `${Number(u.maxPoints).toLocaleString('en-IN')} points` : null, u.maxAmount ? inr(u.maxAmount) : null].filter(Boolean).join(' or ')} ${capPeriod(s, u.period)}`)
               .join(' · ')}
           </p>
         )}

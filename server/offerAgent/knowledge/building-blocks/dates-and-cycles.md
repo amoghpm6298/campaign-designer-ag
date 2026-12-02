@@ -5,6 +5,13 @@
 - The start can't be in the past - the dashboard rejects submitting a draft whose start has passed. A draft's dates can be changed later with
   the app's "Change dates" button (it re-saves only the dates).
 
+## When each customer's window starts (startsOn)
+- FIXED (default): every customer earns between startAt and endAt.
+- OPT_IN: each customer earns for windowDays from the day they opt in. GIVEN: from the day a flow or campaign gives them the offer.
+- With OPT_IN / GIVEN, startAt to endAt is when customers can join. Joining closes windowDays before endAt, so everyone gets the
+  full window. The offer must run longer than windowDays.
+- Benefits (CVP) are always FIXED.
+
 ## Cycle-aligned dates (milestone offers)
 The dashboard rejects milestone offers whose dates don't line up with the cycles ("Benefit start/end must be aligned with subscription cycle").
 - QUARTER = calendar quarters: start at 00:00 on 1 Jan / 1 Apr / 1 Jul / 1 Oct; set endAt to 00:00 right after the last cycle (end exclusive).

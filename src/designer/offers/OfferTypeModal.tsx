@@ -26,12 +26,22 @@ const TYPES: OfferType[] = [
   { key: 'EMI_CONVERSION', label: 'EMI Conversion', hint: 'Earned by converting spends to EMI', source: 'EMI Creation', Icon: CalendarClock, ready: false, example: '' },
 ];
 const SOURCES: Source[] = ['Transaction Data', 'Account Balance', 'Display Only', 'Custom Event', 'EMI Creation'];
+
+/** The Benefits tab: the types a standing card benefit takes, in the card team's words. */
+const BENEFIT_TYPES: OfferType[] = [
+  { ...TYPES[0], label: 'Earn rates', hint: 'Points or cashback on spend categories, for every holder of the card', example: 'e.g. 5X reward points on dining for KLICK cardholders' },
+  { ...TYPES[1], label: 'Spend milestones', hint: 'Bonus points or fee waivers on reaching a spend threshold', example: 'e.g. Annual fee waived on ₹1 lakh spend in the card year, for ACE' },
+  { ...TYPES[2] },
+  { ...TYPES[5], hint: 'A card feature shown to customers, with nothing credited' },
+];
 const TONE: Record<Source, string> = { 'Transaction Data': 'violet', 'Account Balance': 'orange', 'Display Only': 'teal', 'Custom Event': 'blue', 'EMI Creation': 'amber' };
 
-export function OfferTypeModal({ onStart, onClose }: { onStart: (firstMessage: string) => void; onClose: () => void }) {
+export function OfferTypeModal({ kind, onStart, onClose }: { kind: 'cvp' | 'offer'; onStart: (firstMessage: string) => void; onClose: () => void }) {
+  const isBenefit = kind === 'cvp';
+  const types = isBenefit ? BENEFIT_TYPES : TYPES;
+  const sources = SOURCES.filter((s) => types.some((t) => t.source === s));
   const [source, setSource] = useState<Source | 'all'>('all');
   const [type, setType] = useState<OfferType | null>(null);
-  const [label, setLabel] = useState<'cvp' | 'offer'>('offer');
   const [step, setStep] = useState<'type' | 'brief'>('type');
   const [brief, setBrief] = useState('');
   const box = useRef<HTMLDivElement>(null);
@@ -41,8 +51,9 @@ export function OfferTypeModal({ onStart, onClose }: { onStart: (firstMessage: s
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
-  const shown = TYPES.filter((t) => source === 'all' || t.source === source);
-  const start = () => type && brief.trim() && onStart(`A new ${label === 'cvp' ? 'CVP' : 'offer'}, as a ${type.label.replace(/s$/, '').replace('Offer', 'offer')}: ${brief.trim()}`);
+  const shown = types.filter((t) => source === 'all' || t.source === source);
+  const lane = type?.key === 'MILESTONE' ? 'Milestone offer' : 'Transaction offer';
+  const start = () => type && brief.trim() && onStart(`A new ${isBenefit ? 'card benefit' : 'offer'} (${lane}): ${brief.trim()}`);
 
   return (
     <div className="im-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -50,7 +61,7 @@ export function OfferTypeModal({ onStart, onClose }: { onStart: (firstMessage: s
         <header className="im-head">
           <div>
             {step === 'brief' && <div className="im-step">Step 2 of 2 · {type?.label}</div>}
-            <h2 id="ot-title">{step === 'type' ? 'What type of offer are you creating?' : 'Describe it'}</h2>
+            <h2 id="ot-title">{step === 'type' ? (isBenefit ? 'What kind of benefit is it?' : 'What type of offer are you creating?') : 'Describe it'}</h2>
           </div>
           <button className="fpm-x" onClick={onClose} aria-label="Close">
             <X size={18} />
@@ -60,9 +71,9 @@ export function OfferTypeModal({ onStart, onClose }: { onStart: (firstMessage: s
           {step === 'type' ? (
             <>
               <div className="ot-filters" role="group" aria-label="Earned through">
-                {(['all', ...SOURCES] as const).map((s) => (
+                {(['all', ...sources] as const).map((s) => (
                   <button key={s} aria-pressed={source === s} onClick={() => setSource(s)}>
-                    {s === 'all' ? 'All offers' : s}
+                    {s === 'all' ? (isBenefit ? 'All' : 'All offers') : s}
                   </button>
                 ))}
               </div>
@@ -93,19 +104,11 @@ export function OfferTypeModal({ onStart, onClose }: { onStart: (firstMessage: s
             </>
           ) : (
             <div className="ot-brief">
-              <div className="ot-label" role="radiogroup" aria-label="CVP or offer">
-                {(['offer', 'cvp'] as const).map((l) => (
-                  <button key={l} role="radio" aria-checked={label === l} className={label === l ? 'on' : ''} onClick={() => setLabel(l)}>
-                    <b>{l === 'cvp' ? 'CVP' : 'Offer'}</b>
-                    <span>{l === 'cvp' ? 'A standing benefit of the card, for its cardholders' : 'Targeted or time-bound: a season, a segment, a test'}</span>
-                  </button>
-                ))}
-              </div>
               <label htmlFor="ot-text" className="ot-text-label">
-                What should it do? Say which cards, what the customer gets and when.
+                {isBenefit ? 'What should it give? Say which cards and what holders get.' : 'What should it do? Say which cards, what the customer gets and when.'}
               </label>
               <textarea id="ot-text" rows={4} value={brief} placeholder={type?.example} onChange={(e) => setBrief(e.target.value)} autoFocus />
-              <p className="ot-note">The offer agent asks for anything missing, then saves it as a draft. It goes live only when you approve it.</p>
+              <p className="ot-note">The agent asks for anything missing, then saves it as a draft. It goes live only when you approve it.</p>
             </div>
           )}
         </div>

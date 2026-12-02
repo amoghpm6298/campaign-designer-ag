@@ -15,7 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { campaignDir } from './campaignFiles';
-import type { TenantConfig } from './tenants';
+import { moduleOn, type TenantConfig } from './tenants';
 import { canonicalCondition, conditionSql, signalConditionProblem, signalConditionText, signalsFor, type Signal, type SignalCondition } from './signals';
 import { runWarehouseQuery, warehouseAvailable } from './warehouse';
 import { scopeContext, type Scope } from './logos';
@@ -49,6 +49,14 @@ export interface Incentive {
   unmatchedCriteria: string[];
   validFrom: string;
   validTo: string;
+  /**
+   * When each customer's window (trigger.withinDays) starts: on the offer's own dates (fixed), when the customer opts in
+   * (opt_in: the message must carry an "Opt in" button), or when a flow or campaign gives it (given). Absent: given, as
+   * offers set up before this was a choice always counted withinDays from the message.
+   */
+  startsOn?: 'fixed' | 'opt_in' | 'given';
+  /** Opt-in or given offers: the last day ("YYYY-MM-DD") a customer can join, withinDays before validTo, so everyone gets the full window. */
+  joinBy?: string;
   /** Exact terms, to be quoted in messages. */
   terms: string;
   /**
@@ -95,7 +103,7 @@ function mockLibrary(feeByCardType: Record<string, number>): Incentive[] {
       maxCostPerCustomer: 199,
       requires: [{ attribute: 'emi_eligible', operator: 'Is', value: 'true' }],
       eligibility: [],
-      unmatchedCriteria: [],
+      unmatchedCriteria: ['Not given an EMI fee waiver in the last 12 months (the engine checks).'],
       ...VALID,
       terms: 'Zero processing fee (usually ₹199 + GST) on converting a purchase of ₹5,000 or more to EMI within 30 days. One conversion per customer.',
       offerLine: 'Zero processing fee when you convert ₹5,000+ to EMI within 30 days. T&Cs apply.',
@@ -233,10 +241,27 @@ const fileFor = (tenantId: string, dir: string) => {
   return join(dir, `${tenantId}.json`);
 };
 
-type MenuTenant = Pick<TenantConfig, 'tenantId' | 'incentives' | 'warehouse'>;
+type MenuTenant = Pick<TenantConfig, 'tenantId' | 'incentives' | 'warehouse'> & Partial<Pick<TenantConfig, 'modules'>>;
 
 /** The example menu a bank starts with, marked as example data. */
-const exampleMenu = (tenant: MenuTenant): Incentive[] => mockLibrary(MOCK_FEES[tenant.warehouse?.bank ?? ''] ?? { Standard: 499 }).map((i) => ({ ...i, mock: true }));
+const exampleMenu = (tenant: MenuTenant): Incentive[] => mockLibrary(MOCK_FEES[tenant.warehouse?.bank ?? ''] ?? { Standard: 499 }).map((i) => settleKind({ ...i, mock: true }));
+
+/** Benefits / CVP or Offers: which tab an item lives on. The fee waiver on spend is a standing card benefit. */
+export const kindOfIncentive = (i: Pick<Incentive, 'kind'>): 'cvp' | 'offer' => (i.kind === 'cvp' ? 'cvp' : 'offer');
+function settleKind(i: Incentive): Incentive {
+  return !i.kind && i.id === 'annual_fee_waiver' ? { ...i, kind: 'cvp' } : i;
+}
+/** The module an item belongs to. */
+const moduleOf = (i: Pick<Incentive, 'kind'>) => (kindOfIncentive(i) === 'cvp' ? 'benefits' : 'offers');
+const NO_MODULE = { benefits: 'This bank does not use Benefits / CVP.', offers: 'This bank does not use Offers.' } as const;
+
+/** Whether a flow or campaign has anything to attach: the bank uses Benefits / CVP, Offers or both. */
+export const rewardsOn = (tenant: MenuTenant | null | undefined) => moduleOn(tenant, 'offers') || moduleOn(tenant, 'benefits');
+
+/** What a flow or campaign may attach to a message: benefits and offers alike, from whichever modules the bank uses. */
+export function offersFor(tenant: MenuTenant | null | undefined, dir = incentivesDir()): Incentive[] {
+  return incentivesFor(tenant, dir).filter((i) => moduleOn(tenant, moduleOf(i)));
+}
 
 /** The incentive menu for a bank, paused and draft offers included. Empty when it has none. */
 export function incentivesFor(tenant: MenuTenant | null | undefined, dir = incentivesDir()): Incentive[] {
@@ -246,7 +271,7 @@ export function incentivesFor(tenant: MenuTenant | null | undefined, dir = incen
   const p = fileFor(tenant.tenantId, dir);
   if (existsSync(p)) {
     try {
-      return JSON.parse(readFileSync(p, 'utf8')) as Incentive[];
+      return (JSON.parse(readFileSync(p, 'utf8')) as Incentive[]).map(settleKind);
     } catch {
       /* a broken file falls back to the example menu */
     }
@@ -365,6 +390,8 @@ export function checkIncentive(input: Partial<Incentive>, signals: Signal[]): { 
       unmatchedCriteria,
       validFrom,
       validTo,
+      ...(input.startsOn === 'fixed' || input.startsOn === 'opt_in' || input.startsOn === 'given' ? { startsOn: input.startsOn } : {}),
+      ...(input.startsOn !== 'fixed' && typeof input.joinBy === 'string' && DATE.test(input.joinBy) ? { joinBy: input.joinBy } : {}),
       terms: str(input.terms),
       offerLine,
       status,
@@ -377,12 +404,13 @@ export function checkIncentive(input: Partial<Incentive>, signals: Signal[]): { 
 /** Adds or changes an offer. Its reference, once created, never changes. Saving turns the example menu into the bank's own. */
 export function saveIncentive(tenant: MenuTenant & Pick<TenantConfig, 'warehouse'>, input: Partial<Incentive>, by = 'ops', dir = incentivesDir()): { ok: boolean; error?: string; problems?: string[]; incentive?: Incentive } {
   if (!tenant.incentives) return { ok: false, error: 'This bank has no offer menu.' };
+  if (!moduleOn(tenant, moduleOf(input))) return { ok: false, error: NO_MODULE[moduleOf(input)] };
   const { incentive, problems } = checkIncentive(input, signalsFor(tenant));
   if (!incentive) return { ok: false, error: problems[0], problems };
   const menu = incentivesFor(tenant, dir);
   const prev = menu.find((i) => i.id === incentive.id);
   if (prev?.status === 'draft' && incentive.status === 'live') return { ok: false, error: 'A draft goes live only through Approve and go live on its page.', problems: ['A draft goes live only through Approve and go live on its page.'] };
-  const keep = prev ? { spec: prev.spec, madeBy: prev.madeBy, chatId: prev.chatId, replaces: prev.replaces, approvedAt: prev.approvedAt, approvedBy: prev.approvedBy } : {};
+  const keep = prev ? { startsOn: prev.startsOn, joinBy: prev.joinBy, spec: prev.spec, madeBy: prev.madeBy, chatId: prev.chatId, replaces: prev.replaces, approvedAt: prev.approvedAt, approvedBy: prev.approvedBy } : {};
   const saved: Incentive = JSON.parse(JSON.stringify({ ...keep, ...incentive, updatedAt: new Date().toISOString(), updatedBy: by }));
   writeMenu(tenant.tenantId, prev ? menu.map((i) => (i.id === saved.id ? saved : i)) : [...menu, saved], dir);
   return { ok: true, incentive: saved };
@@ -406,6 +434,7 @@ export function setIncentiveStatus(tenant: MenuTenant, id: string, status: Incen
  */
 export function saveAgentDraft(tenant: MenuTenant & Pick<TenantConfig, 'warehouse'>, input: Partial<Incentive>, by: string, dir = incentivesDir()): { ok: boolean; error?: string; problems?: string[]; incentive?: Incentive } {
   if (!tenant.incentives) return { ok: false, error: 'This bank has no offer menu.' };
+  if (!moduleOn(tenant, moduleOf(input))) return { ok: false, error: NO_MODULE[moduleOf(input)] };
   const menu = incentivesFor(tenant, dir);
   const prev = menu.find((i) => i.id === input.id);
   if (prev && prev.status !== 'draft') return { ok: false, error: `"${prev.label}" is ${prev.status}; the agent can only change drafts.` };
@@ -425,6 +454,7 @@ export function approveIncentive(tenant: MenuTenant, id: string, by: string, dir
   const d = menu.find((i) => i.id === id);
   if (!d) return { ok: false, error: `No offer "${id}".` };
   if (d.status !== 'draft') return { ok: false, error: `"${d.label}" is not a draft.` };
+  if (!moduleOn(tenant, moduleOf(d))) return { ok: false, error: NO_MODULE[moduleOf(d)] };
   const now = new Date().toISOString();
   const target = d.replaces ? menu.find((i) => i.id === d.replaces) : undefined;
   if (target) {
@@ -434,6 +464,22 @@ export function approveIncentive(tenant: MenuTenant, id: string, by: string, dir
   }
   writeMenu(tenant.tenantId, menu.map((i) => (i.id === id ? { ...i, status: 'live' as const, approvedAt: now, approvedBy: by, updatedAt: now, updatedBy: by } : i)), dir);
   return { ok: true, id };
+}
+
+/**
+ * The live benefits these cardholders already have, for the designer's status block: to mention in messages,
+ * or to attach like an offer. A benefit counts when it is for any of the item's cards.
+ */
+export function benefitsBlock(c: { scope?: Scope | null }, tenant: MenuTenant | null | undefined, today: string): string {
+  if (!moduleOn(tenant, 'benefits') || !c.scope) return '';
+  const live = incentivesFor(tenant).filter((i) => kindOfIncentive(i) === 'cvp' && i.status === 'live' && i.validTo >= today);
+  const mine = 'all' in c.scope ? null : new Set(c.scope.logos);
+  const hits = live.filter((i) => !i.scope || 'all' in i.scope || !mine || i.scope.logos.some((l) => mine.has(l)));
+  if (!hits.length) return '';
+  return [
+    '## Benefits these cardholders already have (mention them when they help, or attach one like an offer)',
+    ...hits.map((i) => `- ${i.label}: "${i.offerLine}"${i.scope && !('all' in i.scope) ? ` (for ${i.scope.logos.join(', ')} only)` : ''}. Runs to ${i.validTo}.`),
+  ].join('\n');
 }
 
 /** Whether an offer covers every card logo of a flow's or campaign's scope (an offer with no scope is for all cards). */
@@ -450,7 +496,15 @@ export function validFor(i: Incentive, dates: { startDate?: string; endDate?: st
   if (i.status !== 'live') return false;
   const from = dates?.startDate ?? today;
   const to = dates?.endDate ?? from;
-  return i.validFrom <= from && i.validTo >= to;
+  // An opt-in or given offer can be handed out until joinBy (each customer then gets their full window); a fixed one until it ends.
+  return i.validFrom <= from && (i.joinBy ?? i.validTo) >= to;
+}
+
+/** How a customer's window starts, in the designer's and the page's words. */
+export function startsOnText(i: Pick<Incentive, 'startsOn' | 'trigger' | 'joinBy' | 'validTo'>): string {
+  if (i.startsOn === 'opt_in') return `Opt-in: each customer gets ${i.trigger.withinDays} days from when they opt in. Opt-ins close on ${i.joinBy ?? i.validTo}.`;
+  if (i.startsOn === 'fixed') return `Fixed dates: everyone earns until ${i.validTo}.`;
+  return `Each customer gets ${i.trigger.withinDays} days from when the message gives them the offer${i.joinBy ? `. It can be given until ${i.joinBy}` : ''}.`;
 }
 
 /** Problems with an incentive's own conditions against this bank's signals (e.g. a signal the bank doesn't have). */
@@ -479,6 +533,7 @@ export function qualifyingShare(bank: string, signals: Signal[], groupSql: strin
 export function incentiveForAgent(i: Incentive, signals: Signal[]) {
   return {
     id: i.id,
+    tab: kindOfIncentive(i) === 'cvp' ? 'Benefit' : 'Offer',
     label: i.label,
     size: i.size,
     mechanic: i.mechanic,
@@ -492,6 +547,8 @@ export function incentiveForAgent(i: Incentive, signals: Signal[]) {
     checkedByTheEngineOnly: i.unmatchedCriteria,
     validFrom: i.validFrom,
     validTo: i.validTo,
+    startsOn: startsOnText(i),
+    ...(i.startsOn === 'opt_in' ? { optIn: 'The customer must opt in: the message giving it needs an "Opt in" call to action, and only those who opt in can earn it.' } : {}),
     terms: i.terms,
     offerLine: i.offerLine,
     offerLineLength: i.offerLine.length,

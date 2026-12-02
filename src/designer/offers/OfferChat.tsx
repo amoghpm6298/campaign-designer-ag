@@ -10,10 +10,16 @@ import { Markdown } from '../v2/Markdown';
 
 /** What you can ask for, shown in turn in the ask bar. */
 export const OFFER_HINTS = [
-  'Go live with a new CVP…',
-  'Create a targeted offer for KLICK cardholders…',
-  'Add 5X points on dining this festive season…',
-  'Give ₹500 cashback on spending ₹20,000 in a month…',
+  'Create a targeted offer for quiet KLICK cardholders…',
+  'Double points on travel over the holidays…',
+  'Give ₹500 cashback on spending ₹20,000 this month…',
+  'A win-back reward for lapsed ACE users…',
+];
+export const BENEFIT_HINTS = [
+  'Go live with a new card benefit…',
+  'Add 5X points on dining for KLICK…',
+  'Waive the annual fee on ₹1 lakh spend…',
+  'A quarterly milestone bonus for MARQUEE…',
 ];
 
 export interface ChatOfferView {
@@ -79,8 +85,8 @@ export function OfferAskBar({ onOpen, hints = OFFER_HINTS, label = 'Create a CVP
   );
 }
 
-async function runTurn(tenantId: string, chatId: string | null, text: string, on: { tool: (name: string) => void; chat: (id: string) => void; saved: () => void }): Promise<ChatView> {
-  const res = await fetch(apiUrl('/api/offer-agent/turn'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId, chatId, text }) });
+async function runTurn(tenantId: string, kind: 'cvp' | 'offer', chatId: string | null, text: string, on: { tool: (name: string) => void; chat: (id: string) => void; saved: () => void }): Promise<ChatView> {
+  const res = await fetch(apiUrl('/api/offer-agent/turn'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId, chatId, text, kind }) });
   if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Request failed (${res.status}).`);
   const reader = res.body.getReader();
   const dec = new TextDecoder();
@@ -108,7 +114,7 @@ async function runTurn(tenantId: string, chatId: string | null, text: string, on
   throw new Error('The connection closed before the agent answered. Try again.');
 }
 
-export function OfferChatModal(props: { tenantId: string; first?: string; chatId?: string; onClose: () => void; onSaved: () => void; onOpenOffer: (id: string) => void }) {
+export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer'; first?: string; chatId?: string; onClose: () => void; onSaved: () => void; onOpenOffer: (id: string) => void }) {
   const [view, setView] = useState<ChatView | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [doing, setDoing] = useState<string | null>(null);
@@ -123,7 +129,7 @@ export function OfferChatModal(props: { tenantId: string; first?: string; chatId
     setError(null);
     setDoing('Reading your request');
     try {
-      const v = await runTurn(props.tenantId, chatId.current, t, {
+      const v = await runTurn(props.tenantId, props.kind, chatId.current, t, {
         tool: (n) => setDoing(DOING[n] ?? 'Working on it'),
         chat: (id) => (chatId.current = id),
         saved: props.onSaved,
@@ -171,9 +177,9 @@ export function OfferChatModal(props: { tenantId: string; first?: string; chatId
         <header className="oa-head">
           <div>
             <h2>
-              <Sparkles aria-hidden="true" /> Offer agent
+              <Sparkles aria-hidden="true" /> {props.kind === 'cvp' ? 'Benefits agent' : 'Offer agent'}
             </h2>
-            <p>Describe the CVP or offer. The agent saves it as a draft; you make it live from its page.</p>
+            <p>The agent saves it as a draft; you make it live from its page.</p>
           </div>
           <button className="fpm-x" aria-label="Close" disabled={busy} onClick={props.onClose}>
             <X />
@@ -233,7 +239,6 @@ export function OfferChatModal(props: { tenantId: string; first?: string; chatId
             {offers.map((o) => (
               <article key={o.key} className="oa-offer">
                 <div className="oa-badges">
-                  {o.label && <span className={`of-kind ${o.label}`}>{o.label === 'cvp' ? 'CVP' : 'Offer'}</span>}
                   {o.lane && <span className="of-type">{o.lane}</span>}
                   {o.incentiveId ? <span className="of-status draft">Draft saved</span> : o.ready ? <span className="of-status ready">Ready to save</span> : null}
                 </div>

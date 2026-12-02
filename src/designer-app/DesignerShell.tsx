@@ -1,7 +1,7 @@
 // The standalone application shell: its own header, navigation and global
 // tenant selector. Nothing here comes from the ib-face-mock chrome.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, TrendingUp, X } from 'lucide-react';
+import { Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, TrendingUp, Trophy, X } from 'lucide-react';
 import logo from '../assets/hyperfaceMark.jpeg';
 import {
   applyOverrides,
@@ -37,7 +37,7 @@ const OPS: [Page, string, typeof Megaphone][] = [
   ['knowledge', 'Knowledge Base', Library],
   ['approvals', 'Comm approvals', ShieldCheck],
 ];
-type Page = 'analytics' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'approvals';
+type Page = 'benefits' | 'analytics' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'approvals';
 const isList = (p: Page) => p === 'flows' || p === 'designer';
 
 export function DesignerShell() {
@@ -310,7 +310,9 @@ export function DesignerShell() {
           };
           return (
             <>
-              {item(['offers', 'CVP & Offers', Gift])}
+              {/* Two teams, two tabs: the card team's standing benefits, and marketing's offers. A bank may use either or both. */}
+              {tenant?.modules?.benefits !== false && item(['benefits', 'Benefits / CVP', Trophy])}
+              {tenant?.modules?.offers !== false && item(['offers', 'Offers', Gift])}
               <span className="hf-rule" aria-hidden="true" />
               {/* What runs around the offers: always-on flows and one-time campaigns. */}
               <div role="group" aria-label="Engage" className="flex flex-col gap-1">
@@ -431,9 +433,10 @@ export function DesignerShell() {
         {!bootError && page === 'products' && <ProductsView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && page === 'logos' && <LogosView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && page === 'analytics' && <AnalyticsHome tenant={tenant} />}
-        {!bootError && page === 'offers' && (
+        {!bootError && (page === 'offers' || page === 'benefits') && (
           <OffersView
-            key={tenant?.tenantId}
+            key={`${tenant?.tenantId}-${page}`}
+            kind={page === 'benefits' ? 'cvp' : 'offer'}
             tenant={tenant}
             onOpenItem={(id, kind) => {
               setPage(kind === 'flow' ? 'flows' : 'designer');

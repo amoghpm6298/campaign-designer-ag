@@ -253,3 +253,23 @@ button.oa-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .ot-go { border: 0; background: #2f6bff; color: #fff; font: inherit; font-weight: 600; font-size: 14px; padding: 9px 16px; border-radius: 10px; cursor: pointer; }
 .ot-go:disabled { opacity: .45; cursor: default; }
 @media (max-width: 600px) { .ot-label { grid-template-columns: 1fr; } }
+/* Card: name and a soft uppercase status on one line */
+.og-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.og-status { flex: none; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 2px 7px; border-radius: 6px; background: var(--surface-sunken, #f2f4f7); color: var(--text-muted, #667085); }
+.og-status.live { background: #ecfdf3; color: #3b8a5f; }
+.og-status.draft { background: #fffaeb; color: #b2752a; }
+.og-chips { align-items: center; }
+.of-filters { flex-wrap: wrap; }
+/* Drawn card thumbnails in the card filter */
+.of-cardf button { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 6px; }
+.of-cardf button:first-child { padding-left: 11px; }
+.ct { position: relative; display: inline-block; width: 26px; height: 17px; border-radius: 3.5px; flex: none; box-shadow: 0 1px 2px rgba(16, 24, 40, .25), inset 0 0 0 0.5px rgba(255, 255, 255, .18); overflow: hidden; }
+.ct::after { content: ''; position: absolute; inset: 0; background: linear-gradient(160deg, rgba(255, 255, 255, .22), transparent 45%); }
+.ct-chip { position: absolute; left: 4px; top: 5px; width: 6px; height: 5px; border-radius: 1.5px; background: linear-gradient(135deg, #f5d77a, #c99a2e); }
+.ct-net { position: absolute; right: 3px; bottom: 1px; font-size: 7px; font-weight: 800; line-height: 1; color: rgba(255, 255, 255, .85); font-style: italic; }
+.ct-all { position: relative; display: inline-block; width: 36px; height: 19px; flex: none; }
+.ct-all .ct { position: absolute; top: 1px; }
+.ct-all .ct:nth-child(1) { left: 0; transform: rotate(-8deg); }
+.ct-all .ct:nth-child(2) { left: 5px; }
+.ct-all .ct:nth-child(3) { left: 10px; transform: rotate(8deg); }
+.of-cardf .of-more { border-style: dashed; color: var(--accent); font-weight: 600; padding: 4px 11px; }

@@ -519,10 +519,10 @@ export function agentApiPlugin(): Plugin {
           // The offer creation agent (server/offerAgent): one turn, streamed (each tool it uses, then the conversation).
           if (url === '/api/offer-agent/turn' && req.method === 'POST') {
             const O = await load('offerAgent/index.ts');
-            const body = (await readBody(req)) as { tenantId?: string; chatId?: string; text?: string };
+            const body = (await readBody(req)) as { tenantId?: string; chatId?: string; text?: string; kind?: string };
             const text = String(body.text ?? '').trim();
             if (!text) return send(res, 400, { error: 'Say what you would like to create or change.' });
-            return streamSse(res, (O.offerTurn as (t: string, c: string | null, x: string, by: string) => AsyncGenerator<unknown, unknown>)(String(body.tenantId ?? ''), body.chatId ? String(body.chatId) : null, text, 'Campaign manager'));
+            return streamSse(res, (O.offerTurn as (t: string, c: string | null, x: string, by: string, k: string) => AsyncGenerator<unknown, unknown>)(String(body.tenantId ?? ''), body.chatId ? String(body.chatId) : null, text, 'Campaign manager', body.kind === 'cvp' ? 'cvp' : 'offer'));
           }
           if (url === '/api/offer-agent/chat' && req.method === 'GET') {
             const O = await load('offerAgent/index.ts');
