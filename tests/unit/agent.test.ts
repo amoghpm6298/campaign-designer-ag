@@ -282,8 +282,8 @@ describe('the prompt', () => {
       expect(p).toMatch(/## 3\. Changes, through chat/);
       expect(p).toMatch(/There are no approvals/);
       expect(p).not.toMatch(/request_signoff/);
-      expect(p.length).toBeLessThan(32800); // raised 2026-12-02 for the campaign's own section on experiments and control groups (moved out of the shared core: flows have none); raised 2026-11-28 for scope first (card logos), then ANALYTICS (the designer writes the KPI and charts); // raised 2026-11-23 for the FUNNEL estimates (every message: opens and converts, for those who arrive)
-      expect(systemPrompt(w, true).length).toBeLessThan(36500); // +the campaign's section on experiments and control groups 2026-12-02; // +bank-wide wording 2026-12-02 (savings and debit guidance lives in the status, not here); // +scope, +analytics 2026-11-28; // with the offers section // raised for endings + after-journey guidance, then 2026-11-23 for FUNNEL
+      expect(p.length).toBeLessThan(33600); // raised 2026-12-02 for starting on an event (journeys and campaigns), the manager's words (journey, path), and for the campaign's own section on experiments and control groups (moved out of the shared core: flows have none); raised 2026-11-28 for scope first (card logos), then ANALYTICS (the designer writes the KPI and charts); // raised 2026-11-23 for the FUNNEL estimates (every message: opens and converts, for those who arrive)
+      expect(systemPrompt(w, true).length).toBeLessThan(37200); // +starting on an event, +the manager's words (journey, path) 2026-12-02; // +the campaign's section on experiments and control groups 2026-12-02; // +bank-wide wording 2026-12-02 (savings and debit guidance lives in the status, not here); // +scope, +analytics 2026-11-28; // with the offers section // raised for endings + after-journey guidance, then 2026-11-23 for FUNNEL
     }
     expect(systemPrompt(true)).toMatch(/data warehouse/);
     expect(systemPrompt(false)).toMatch(/your own knowledge and judgement/);

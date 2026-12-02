@@ -310,8 +310,8 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
           <h1>{isBenefit ? 'Benefits / CVP' : 'Offers'}</h1>
           <p className="cd-lede">
             {isBenefit
-              ? `The standing benefits of ${tenant.displayName}'s cards and accounts: what every holder gets, for as long as its terms run. Flows and campaigns mention them in messages.`
-              : `${tenant.displayName}'s targeted and time-bound rewards. Flows and campaigns attach live ones to their messages.`}
+              ? `The standing benefits of ${tenant.displayName}'s cards and accounts: what every holder gets, for as long as its terms run. Journeys and campaigns mention them in messages.`
+              : `${tenant.displayName}'s targeted and time-bound rewards. Journeys and campaigns attach live ones to their messages.`}
           </p>
         </div>
         {tenant.incentiveMenu && (

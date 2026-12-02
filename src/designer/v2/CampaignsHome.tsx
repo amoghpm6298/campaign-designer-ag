@@ -3,7 +3,7 @@
 // component, filtered by kind. Opening a card loads its campaign and its chat from the
 // server, exactly as it was left.
 import { useEffect, useState } from 'react';
-import { Plus, Repeat, Route, X } from 'lucide-react';
+import { FlaskConical, Plus, Repeat, Route, X } from 'lucide-react';
 import { apiUrl } from '../api';
 import { fetchLogos, scopeNames, type LogoView } from './api';
 import type { KnowledgeBase, Tenant } from '../types';
@@ -41,6 +41,8 @@ export interface CampaignSummary {
   convertedTo?: { toId: string; toName: string }[];
   /** What it is for; campaigns from before intents read as "other". */
   intent?: CampaignIntent;
+  /** In experiment mode: a control group or an A/B test (2026-12-02). Cleared by rolling it out to everyone. */
+  testing?: boolean;
 }
 
 export type CampaignState = 'draft' | 'scheduled' | 'active' | 'ended' | 'stopped';
@@ -73,13 +75,17 @@ const ago = (iso: string) => {
   return new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
+/**
+ * The Journeys or Campaigns page. Items in experiment mode stay on their own page, marked with a flask and found with
+ * the Testing filter (Nimit, 2026-12-02: no separate Experiments page, "so the mental model doesn't change").
+ */
 export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tenant; kind: CampaignKind; onOpen: (id: string) => void; onCreate: (choice: IntentChoice) => void }) {
   const noun = KIND_LABEL[kind].toLowerCase();
   const states = STATES_BY_KIND[kind];
   // "New flow" / "New campaign" first asks what it is for.
   const [choosing, setChoosing] = useState<false | { brief?: string }>(false);
   const [list, setList] = useState<CampaignSummary[] | null>(null);
-  const [filter, setFilter] = useState<CampaignState | 'all'>('all');
+  const [filter, setFilter] = useState<CampaignState | 'all' | 'testing'>('all');
   // Tapping a card's intent tab shows only that intent; tapping it again shows all.
   const [intentFilter, setIntentFilter] = useState<CampaignIntent | null>(null);
   // Tapping a card's scope chip shows only that card logo; tapping it again shows all.
@@ -160,8 +166,8 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
           {/* What this page is for, in one line: flows are what's proven; campaigns are where ideas are tried. */}
           <p className="cv-home-why">
             {kind === 'flow'
-              ? 'Always-on engagement journeys: the ones you know work, running every day.'
-              : 'One-time pushes, to make the most of a season or event, or to test a new idea that can become a flow later.'}
+              ? 'Always-on engagement journeys, running every day. A new one can test itself first, then roll out to everyone.'
+              : 'One-time pushes, to make the most of a season or event, or to test a new idea that can become a journey later.'}
           </p>
           <p>
             {tenant.displayName}
@@ -180,7 +186,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
           <b>No {noun}s yet</b>
           <p>
             {kind === 'flow'
-              ? 'A flow runs all the time: say who should join and what they should do, and the designer builds it.'
+              ? 'A journey runs all the time: say who should join and what they should do, and the designer builds it.'
               : 'A campaign is a one-time push between two dates: say what you want customers to do, and the designer builds it.'}
           </p>
           <button className="cv-btn cv-home-new" onClick={() => setChoosing({})}>
@@ -191,7 +197,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
         // One view (Nimit, 2026-12-02): the status tabs always show, with any use-case or product filter as a chip
         // with × beside them. "All" with no filter shows the latest 6 and "See all" opens the rest in place.
         (() => {
-          const shown = inIntent.filter((c) => filter === 'all' || c.state === filter).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+          const shown = inIntent.filter((c) => filter === 'all' || (filter === 'testing' ? !!c.testing : c.state === filter)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
           const capped = !all && filter === 'all' && !filtering && shown.length > 6;
           return (
             <>
@@ -204,6 +210,9 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
                     {st.label} <span>{inIntent.filter((c) => c.state === st.key).length}</span>
                   </button>
                 ))}
+                <button role="tab" title="In experiment mode: a control group or an A/B test" aria-selected={filter === 'testing'} className={`st-testing${filter === 'testing' ? ' on' : ''}`} onClick={() => setFilter('testing')}>
+                  <FlaskConical size={13} aria-hidden="true" /> Testing <span>{inIntent.filter((c) => c.testing).length}</span>
+                </button>
                 {pills}
               </div>
               <div className="cv-grid cc-grid">
@@ -280,7 +289,15 @@ function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logo
         {intentLabel(key, kind)}
       </span>
       <span className="cc-head">
-        <b className="cc-name">{c.name}</b>
+        <b className="cc-name">
+          {c.name}
+          {/* In experiment mode: just the flask, named on hover (Nimit, 2026-12-02). */}
+          {c.testing && (
+            <span className="cc-flask" title="Testing: a control group or an A/B test. Roll it out to everyone from its menu once it has proved itself." aria-label="Testing" role="img">
+              <FlaskConical size={14} aria-hidden="true" />
+            </span>
+          )}
+        </b>
         <span className={`cv-camp-status st-${c.state}`}>{STATES_BY_KIND[kind].find((x) => x.key === c.state)?.label ?? c.state}</span>
       </span>
       {c.ask && <span className="cc-line">{c.ask}</span>}
@@ -289,11 +306,27 @@ function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logo
           ('all' in c.scope ? (
             <span className="cc-product">All products</span>
           ) : (
-            c.scope.logos.map((id) => (
-              <span key={id} className={`cc-product tap${logoOn === id ? ' on' : ''}`} title={logoOn === id ? 'Show every product' : 'Show only this product'} {...tap(() => onLogo(id))}>
-                {scopeNames({ logos: [id] }, logos)?.[0]}
-              </span>
-            ))
+            // The first product and "+N more" (Nimit, 2026-12-02: every name on the card was too noisy). The one being
+            // filtered on, if any, comes first; the rest are named on hover.
+            (() => {
+              const ids = logoOn && c.scope.logos.includes(logoOn) ? [logoOn, ...c.scope.logos.filter((x) => x !== logoOn)] : c.scope.logos;
+              const [first, ...rest] = ids;
+              const name = (id: string) => scopeNames({ logos: [id] }, logos)?.[0] ?? id;
+              return (
+                <>
+                  {first && (
+                    <span className={`cc-product tap${logoOn === first ? ' on' : ''}`} title={logoOn === first ? 'Show every product' : 'Show only this product'} {...tap(() => onLogo(first))}>
+                      {name(first)}
+                    </span>
+                  )}
+                  {rest.length > 0 && (
+                    <span className="cc-product cc-more" title={rest.map(name).join(', ')}>
+                      +{rest.length} more
+                    </span>
+                  )}
+                </>
+              );
+            })()
           ))}
       </span>
       {/* Where a flow came from (a campaign that graduated). Campaign cards don't say what they became. */}

@@ -29,10 +29,10 @@ const CHIPS: Record<string, string[]> = {
   condition: ['Change this check', 'Remove this check'],
   wait: ['Make it shorter', 'Remove this wait'],
   waitForEvent: ['Change what we wait for', 'Wait longer'],
-  bucket: ["Change who's in it", 'Remove this bucket', 'Redesign its journey'],
+  bucket: ["Change who's in it", 'Remove this bucket', 'Redesign its path'],
   holdout: ['Change the holdout', 'Remove the holdout'],
   entry: ['Change who can join', 'Change the goal'],
-  everyone: ['Give them a journey', 'Send them nothing'],
+  everyone: ['Give them a path', 'Send them nothing'],
   goalcheck: ['Change the goal'],
   exit: ['Add a last message before this'],
 };
@@ -183,8 +183,8 @@ export function EditPopover({
         )}
       </div>
     );
-  // A flow has no control group (experimenting belongs to campaigns), so it offers none to set.
-  } else if ((data.kind === 'bucket' || data.kind === 'holdout') && bucket && kindOf(campaign) !== 'flow') {
+  // Journeys and campaigns can both hold back a control group (2026-12-02).
+  } else if ((data.kind === 'bucket' || data.kind === 'holdout') && bucket) {
     control = (
       <div className="cv-pop-control">
         <span className="cv-pop-label">Held back to measure (no messages)</span>

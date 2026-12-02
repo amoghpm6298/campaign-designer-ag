@@ -85,8 +85,38 @@ export function loadStores(sessionId: string, dir = campaignDir()): Stores {
   return { campaign, context: readStamped<CampaignContext>(join(folder, 'context.json'))?.body ?? null };
 }
 
+/**
+ * In experiment mode: a control group in any bucket, or an A/B test anywhere in a path (Nimit, 2026-12-02: "if it is
+ * in experiment mode it should be saved as a flag against it", so all experiments can be filtered in one go). Worked
+ * out from the item itself on every save, so it can never disagree with it: rolling out to everyone removes the
+ * control groups and keeps each test's winner, and the flag clears with that save.
+ */
+export function isTesting(c: Pick<CampaignObject, 'buckets' | 'everyoneElse'> | null | undefined): boolean {
+  if (!c) return false;
+  let found = false;
+  const walk = (steps: unknown) =>
+    ((steps as Record<string, unknown>[] | null | undefined) ?? []).forEach((s) => {
+      if (!s || found) return;
+      if (s.kind === 'experiment' && (s.tests as string | undefined) !== 'holdout') found = true;
+      for (const a of (s.arms as { steps?: unknown }[] | undefined) ?? []) walk(a.steps);
+      for (const p of (s.paths as { steps?: unknown }[] | undefined) ?? []) walk(p.steps);
+      walk(s.otherwise);
+      walk(s.yes);
+      walk(s.no);
+    });
+  for (const b of c.buckets ?? []) {
+    if ((b.holdoutPct ?? 0) > 0) return true;
+    walk(b.journey);
+  }
+  walk(c.everyoneElse?.journey);
+  return found;
+}
+
 export function saveCampaignObject(sessionId: string, tenantId: string, campaign: CampaignObject, dir = campaignDir()): void {
-  writeStamped(join(sessionFolder(sessionId, dir), 'campaign.json'), sessionId, tenantId, campaign);
+  const testing = isTesting(campaign);
+  const { testing: _was, ...rest } = campaign;
+  void _was;
+  writeStamped(join(sessionFolder(sessionId, dir), 'campaign.json'), sessionId, tenantId, testing ? { ...rest, testing: true } : rest);
 }
 
 export function saveContext(sessionId: string, tenantId: string, context: CampaignContext, dir = campaignDir()): void {
@@ -344,6 +374,8 @@ export interface CampaignSummary {
   state: 'draft' | 'scheduled' | 'active' | 'ended' | 'stopped';
   /** The designer has finished building it (no unbuilt changes). Part of whether a draft can be submitted. */
   designed: boolean;
+  /** In experiment mode: a control group or an A/B test (2026-12-02). Cleared by rolling it out to everyone. */
+  testing?: boolean;
 }
 
 /** Every saved campaign for a bank, newest first: what the Campaigns page shows. */
@@ -397,6 +429,8 @@ export function listCampaigns(tenantId: string, dir = campaignDir()): CampaignSu
       ...(c?.schedule ? { schedule: c.schedule } : {}),
       kind: kindOf(c),
       scope: c?.scope ?? null,
+      // Items saved before the flag existed are worked out the same way.
+      ...((c?.testing ?? isTesting(c)) ? { testing: true } : {}),
       // Campaigns are the sandbox: a flow converted from one says where it came from, and the campaign which flows it became.
       ...(c?.origin ? { origin: { fromId: c.origin.fromId, fromName: c.origin.fromName } } : {}),
       ...(() => {

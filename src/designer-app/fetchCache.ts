@@ -13,6 +13,7 @@
 const CACHEABLE = [
   '/api/tenants',
   '/api/logos',
+  '/api/events',
   '/api/campaigns',
   '/api/incentives',
   '/api/incentives/usage',
@@ -109,6 +110,7 @@ export function prefetchLists(urlOf: (path: string) => string, tenantId: string)
   const t = encodeURIComponent(tenantId);
   const urls = [
     `/api/logos?tenantId=${t}`,
+    `/api/events?tenantId=${t}`,
     `/api/campaigns?tenantId=${t}`,
     `/api/incentives?tenantId=${t}`,
     `/api/incentives/usage?tenantId=${t}`,

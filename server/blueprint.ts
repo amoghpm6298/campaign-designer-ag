@@ -488,21 +488,25 @@ const GENERIC_EVENT_WORDS = new Set([
  * Events holding only `Outcome Issuance` is the same trap. A category with one
  * event is not a licence to map anything onto it.
  */
+/** The events this build may name: the bank's library and data outcomes (BuildOptions.events), else every known one. */
+let buildEvents: Record<string, { events: string[] }> | null = null;
+const knownEvents = () => buildEvents ?? EVENT_CATEGORIES;
+
 function resolveEventName(
   category: string | undefined,
   type: string | undefined,
 ): { eventCategory: string; eventType: string; note?: string } | null {
   const cat = String(category ?? '').trim();
   const type_ = String(type ?? '').trim();
-  const realCat = Object.keys(EVENT_CATEGORIES).find((c) => c.toLowerCase() === cat.toLowerCase());
+  const realCat = Object.keys(knownEvents()).find((c) => c.toLowerCase() === cat.toLowerCase());
   if (realCat) {
-    const realType = EVENT_CATEGORIES[realCat].events.find((e) => e.toLowerCase() === type_.toLowerCase());
+    const realType = knownEvents()[realCat].events.find((e) => e.toLowerCase() === type_.toLowerCase());
     if (realType) return { eventCategory: realCat, eventType: realType };
   }
   const distinctive = tokensOf(type_).filter((t) => !GENERIC_EVENT_WORDS.has(t));
   if (!distinctive.length) return null;
   const hits: { eventCategory: string; eventType: string }[] = [];
-  for (const [c, meta] of Object.entries(EVENT_CATEGORIES)) {
+  for (const [c, meta] of Object.entries(knownEvents())) {
     for (const e of meta.events) {
       const mine = new Set([...tokensOf(c), ...tokensOf(e)]);
       if (distinctive.some((t) => mine.has(t))) hits.push({ eventCategory: c, eventType: e });
@@ -729,6 +733,8 @@ export interface BuildOptions {
   resolvedSends?: Record<string, { account?: string; templateId?: string }>;
   /** The bank's signals menu (server/signals.ts): what a "Signal" rule group may reference. */
   signals?: Signal[];
+  /** The bank's events and data outcomes by category (server/eventLibrary.ts): what an entry, goal or wait may name. */
+  events?: Record<string, { events: string[] }>;
 }
 
 export function buildFromBlueprint(bp: CampaignBlueprint, options: BuildOptions | Channel[]): BuildResult {
@@ -738,6 +744,15 @@ export function buildFromBlueprint(bp: CampaignBlueprint, options: BuildOptions 
     ? { availableChannels: options, templateLibraryAccess: 'synthetic-demo' }
     : options;
   const availableChannels = opts.availableChannels;
+  buildEvents = opts.events ?? null;
+  try {
+    return buildInner(bp, opts, availableChannels);
+  } finally {
+    buildEvents = null;
+  }
+}
+
+function buildInner(bp: CampaignBlueprint, opts: BuildOptions, availableChannels: Channel[]): BuildResult {
   dcResetIdCounters();
   const issues: BuildIssue[] = [];
   const limitations: ConditionLimitation[] = [];
@@ -768,7 +783,7 @@ export function buildFromBlueprint(bp: CampaignBlueprint, options: BuildOptions 
       issues.push({
         path: 'goal',
         problem: `"${bp.goal.eventCategory} / ${bp.goal.eventType}" is not a real event. Known: ${Object.entries(
-          EVENT_CATEGORIES,
+          knownEvents(),
         )
           .map(([c, m]) => `${c}: ${m.events.join('/')}`)
           .join('; ')}`,
@@ -876,7 +891,7 @@ export function buildFromBlueprint(bp: CampaignBlueprint, options: BuildOptions 
     if (!resolvedEntry) {
       standInEntry(
         `"${bp.entry.eventCategory} / ${bp.entry.eventType}" is not a real event, so the journey starts from every eligible customer instead. Known: ${Object.entries(
-          EVENT_CATEGORIES,
+          knownEvents(),
         )
           .map(([c, m]) => `${c}: ${m.events.join('/')}`)
           .join('; ')}`,

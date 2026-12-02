@@ -24,53 +24,53 @@ type Suggestion = { title: string; brief: string };
 export const BRIEF_SUGGESTIONS: Record<CampaignKind, Record<CampaignIntent, Suggestion[]>> = {
   flow: {
     usage: [
-      { title: 'Light users become regulars', brief: 'An always-on flow for light users: cardholders who used the card only 1 to 3 times in the last 90 days join as they fall into that group. Success is a second transaction within 30 days of joining. WhatsApp first, SMS as backup, at most 4 messages each.' },
-      { title: 'Try a new category', brief: 'An always-on flow for cardholders who use the card in only one category (for example only fuel): they join once they have done so for 60 days. Success is a transaction in a new category within 21 days of joining. At most 3 messages each.' },
-      { title: 'Spend dips below usual', brief: 'An always-on flow for active cardholders whose spend this month is running well below their usual level. Success is their spend recovering within 30 days of joining. WhatsApp first, at most 3 messages each, offers from our menu if they help, within a monthly budget.' },
+      { title: 'Light users become regulars', brief: 'An always-on journey for light users: cardholders who used the card only 1 to 3 times in the last 90 days join as they fall into that group. Success is a second transaction within 30 days of joining. WhatsApp first, SMS as backup, at most 4 messages each.' },
+      { title: 'Try a new category', brief: 'An always-on journey for cardholders who use the card in only one category (for example only fuel): they join once they have done so for 60 days. Success is a transaction in a new category within 21 days of joining. At most 3 messages each.' },
+      { title: 'Spend dips below usual', brief: 'An always-on journey for active cardholders whose spend this month is running well below their usual level. Success is their spend recovering within 30 days of joining. WhatsApp first, at most 3 messages each, offers from our menu if they help, within a monthly budget.' },
     ],
     activation: [
-      { title: 'Welcome every new cardholder', brief: 'An always-on welcome flow: every new cardholder joins on the day the card is issued. Success is the first transaction within 30 days of joining. WhatsApp first, SMS as backup, at most 4 messages each. A small first-spend offer from our menu is fine.' },
-      { title: 'Issued but not used after 14 days', brief: 'An always-on flow for new cards still unused 14 days after issue: they join on day 14. Success is the first transaction within 21 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
-      { title: 'First online purchase', brief: 'An always-on flow for cardholders who have used the card in stores but never online: they join after their third in-store transaction. Success is a first online transaction within 30 days of joining. At most 3 messages each.' },
+      { title: 'Welcome every new cardholder', brief: 'An always-on welcome journey: every new cardholder joins on the day the card is issued. Success is the first transaction within 30 days of joining. WhatsApp first, SMS as backup, at most 4 messages each. A small first-spend offer from our menu is fine.' },
+      { title: 'Issued but not used after 14 days', brief: 'An always-on journey for new cards still unused 14 days after issue: they join on day 14. Success is the first transaction within 21 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
+      { title: 'First online purchase', brief: 'An always-on journey for cardholders who have used the card in stores but never online: they join after their third in-store transaction. Success is a first online transaction within 30 days of joining. At most 3 messages each.' },
     ],
     churn: [
-      { title: 'Regulars who go quiet', brief: 'An always-on flow for cardholders who used the card regularly but have not transacted for 45 days: they join on day 45. Success is a transaction within 30 days of joining. WhatsApp and SMS, at most 4 messages each. Offers from our menu are fine, within a monthly budget.' },
-      { title: 'Spend halves', brief: 'An always-on flow that catches cardholders whose monthly spend has dropped by half or more against their usual level. Success is their spend recovering within 45 days of joining. WhatsApp first, SMS as backup, at most 4 messages each.' },
-      { title: 'Annual fee coming due', brief: 'An always-on flow for cardholders whose annual fee is due in 30 days and who use the card little: they join 30 days before the fee date. Success is a transaction before the fee is charged. At most 3 messages each.' },
+      { title: 'Regulars who go quiet', brief: 'An always-on journey for cardholders who used the card regularly but have not transacted for 45 days: they join on day 45. Success is a transaction within 30 days of joining. WhatsApp and SMS, at most 4 messages each. Offers from our menu are fine, within a monthly budget.' },
+      { title: 'Spend halves', brief: 'An always-on journey that catches cardholders whose monthly spend has dropped by half or more against their usual level. Success is their spend recovering within 45 days of joining. WhatsApp first, SMS as backup, at most 4 messages each.' },
+      { title: 'Annual fee coming due', brief: 'An always-on journey for cardholders whose annual fee is due in 30 days and who use the card little: they join 30 days before the fee date. Success is a transaction before the fee is charged. At most 3 messages each.' },
     ],
     adoption: [
-      { title: 'Newly eligible customers', brief: 'An always-on flow selling {product}: customers join as soon as they become eligible for it. Success is a sign-up within 30 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
-      { title: 'After a trigger moment', brief: 'An always-on flow selling {product} to customers right after the moment they are most likely to need it (for example a large purchase). Success is a sign-up within 14 days of joining. At most 2 messages each, helpful in tone.' },
-      { title: 'Steady cross-sell', brief: 'An always-on flow selling {product} to active customers who use their card or account regularly, as they reach 6 months with the bank. Success is a sign-up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'Newly eligible customers', brief: 'An always-on journey selling {product}: customers join as soon as they become eligible for it. Success is a sign-up within 30 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
+      { title: 'After a trigger moment', brief: 'An always-on journey selling {product} to customers right after the moment they are most likely to need it (for example a large purchase). Success is a sign-up within 14 days of joining. At most 2 messages each, helpful in tone.' },
+      { title: 'Steady cross-sell', brief: 'An always-on journey selling {product} to active customers who use their card or account regularly, as they reach 6 months with the bank. Success is a sign-up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
     ],
     other: [
-      { title: 'Big purchase to EMI', brief: 'An always-on flow: cardholders join right after a purchase of ₹10,000 or more. Success is converting it into an EMI within 14 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
-      { title: 'Late payers to autopay', brief: 'An always-on flow for cardholders who paid a bill late: they join after the late payment. Success is autopay set up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
-      { title: 'Rewards about to expire', brief: 'An always-on flow for cardholders whose reward points expire in the next 45 days: they join 45 days before expiry. Success is redeeming points before they expire. At most 3 messages each.' },
+      { title: 'Big purchase to EMI', brief: 'An always-on journey: cardholders join right after a purchase of ₹10,000 or more. Success is converting it into an EMI within 14 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
+      { title: 'Late payers to autopay', brief: 'An always-on journey for cardholders who paid a bill late: they join after the late payment. Success is autopay set up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'Rewards about to expire', brief: 'An always-on journey for cardholders whose reward points expire in the next 45 days: they join 45 days before expiry. Success is redeeming points before they expire. At most 3 messages each.' },
     ],
     deposits: [
-      { title: 'Salary day, save a little', brief: 'An always-on flow for salaried savings customers whose balance runs down to near zero before the next salary: they join the day salary lands. Success is a higher average monthly balance within 60 days of joining. WhatsApp first, at most 3 messages each.' },
-      { title: 'Balance slipping', brief: 'An always-on flow for savings customers whose average balance fell by 30% or more over 3 months: they join as they fall into that group. Success is their average balance recovering within 60 days. WhatsApp first, at most 3 messages each, a balance-build offer if it helps.' },
+      { title: 'Salary day, save a little', brief: 'An always-on journey for salaried savings customers whose balance runs down to near zero before the next salary: they join the day salary lands. Success is a higher average monthly balance within 60 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'Balance slipping', brief: 'An always-on journey for savings customers whose average balance fell by 30% or more over 3 months: they join as they fall into that group. Success is their average balance recovering within 60 days. WhatsApp first, at most 3 messages each, a balance-build offer if it helps.' },
     ],
     salary: [
-      { title: 'Salary stopped', brief: 'An always-on flow for salaried customers whose salary has not been credited for 2 months: they join as the second month passes. Success is a salary credit within 60 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
+      { title: 'Salary stopped', brief: 'An always-on journey for salaried customers whose salary has not been credited for 2 months: they join as the second month passes. Success is a salary credit within 60 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
     ],
     reactivate: [
-      { title: 'Going quiet', brief: 'An always-on flow for savings customers who have not made a transaction themselves in 6 months: they join as they reach 6 months. Success is any transaction they make within 30 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
+      { title: 'Going quiet', brief: 'An always-on journey for savings customers who have not made a transaction themselves in 6 months: they join as they reach 6 months. Success is any transaction they make within 30 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
     ],
     autopay: [
-      { title: 'Bills by hand to autopay', brief: 'An always-on flow for savings customers who paid 2 or more bills by hand last month and have no autopay: they join as they qualify. Success is an autopay mandate set up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
-      { title: 'Autopay stopped for low balance', brief: 'An always-on flow for customers whose autopay was revoked because the balance was too low: they join the day after. Success is the mandate set up again within 30 days. Helpful, never pushy. At most 2 messages each.' },
+      { title: 'Bills by hand to autopay', brief: 'An always-on journey for savings customers who paid 2 or more bills by hand last month and have no autopay: they join as they qualify. Success is an autopay mandate set up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'Autopay stopped for low balance', brief: 'An always-on journey for customers whose autopay was revoked because the balance was too low: they join the day after. Success is the mandate set up again within 30 days. Helpful, never pushy. At most 2 messages each.' },
     ],
     term_deposit: [
-      { title: 'FD maturing', brief: 'An always-on flow for customers whose FD matures in the next 30 days: they join 30 days before maturity. Success is the FD renewed or a new FD opened within 45 days of joining. WhatsApp first, at most 3 messages each.' },
-      { title: 'Idle money to FD', brief: 'An always-on flow for savings customers with over ₹1 lakh that has stayed put for 3 months and no FD: they join as they qualify. Success is an FD opened within 30 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'FD maturing', brief: 'An always-on journey for customers whose FD matures in the next 30 days: they join 30 days before maturity. Success is the FD renewed or a new FD opened within 45 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'Idle money to FD', brief: 'An always-on journey for savings customers with over ₹1 lakh that has stayed put for 3 months and no FD: they join as they qualify. Success is an FD opened within 30 days of joining. WhatsApp first, at most 3 messages each.' },
     ],
     debit_activation: [
-      { title: 'New debit card', brief: 'An always-on flow for customers whose new debit card is not activated within 7 days of issue: they join on day 7. Success is the card activated within 21 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
+      { title: 'New debit card', brief: 'An always-on journey for customers whose new debit card is not activated within 7 days of issue: they join on day 7. Success is the card activated within 21 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
     ],
     debit_usage: [
-      { title: 'UPI only to debit too', brief: 'An always-on flow for active savings customers who pay only by UPI and have not used their debit card in 90 days: they join as they qualify. Success is a debit card purchase within 30 days of joining. At most 3 messages each.' },
+      { title: 'UPI only to debit too', brief: 'An always-on journey for active savings customers who pay only by UPI and have not used their debit card in 90 days: they join as they qualify. Success is a debit card purchase within 30 days of joining. At most 3 messages each.' },
     ],
   },
   campaign: {
@@ -140,7 +140,7 @@ export const INTENTS: { key: CampaignIntent; letter: string; label: string; hint
 /** The intent's name; on a flow, "Custom campaign" reads "Custom flow". */
 export const intentLabel = (k: string | null | undefined, kind?: CampaignKind) => {
   const label = INTENTS.find((i) => i.key === k)?.label ?? 'Custom campaign';
-  return kind === 'flow' && label === 'Custom campaign' ? 'Custom flow' : label;
+  return kind === 'flow' && label === 'Custom campaign' ? 'Custom journey' : label;
 };
 
 const mem = new Map<string, IntentChoice>();

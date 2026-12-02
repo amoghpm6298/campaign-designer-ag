@@ -51,6 +51,8 @@ function CvEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, target
 const cvEdgeTypes = { cv: CvEdge };
 
 interface Props {
+  /** The bank, for the trigger event's counts on the entry card. */
+  tenantId?: string;
   campaign: CampaignObject | null | undefined;
   context: CampaignContext | null | undefined;
   changed: Set<string> | ChangeMap;
@@ -247,8 +249,8 @@ export function CampaignCanvas(props: Props) {
   const entry = useMemo(() => {
     const views = bucketContext(props.context?.entries ?? []);
     const num = (id: string) => (typeof views[id]?.size === 'number' ? (views[id]!.size as number) : null);
-    return { target: num('__target'), targetSql: views.__target?.sql ?? null, rule: views.__target?.rule ?? null, everyoneElse: num('everyone_else'), buckets: props.campaign?.buckets.length ?? 0, logos: props.logos ?? [], trend: props.trend ?? null };
-  }, [props.context, props.campaign, props.logos, props.trend]);
+    return { target: num('__target'), targetSql: views.__target?.sql ?? null, rule: views.__target?.rule ?? null, everyoneElse: num('everyone_else'), buckets: props.campaign?.buckets.length ?? 0, logos: props.logos ?? [], trend: props.trend ?? null, tenantId: props.tenantId };
+  }, [props.context, props.campaign, props.logos, props.trend, props.tenantId]);
   return (
     <div className={`cv-canvas dc-graph-wrap${props.edit?.editingId ? ' cv-focus-mode' : ''}`}>
       <EntryContext.Provider value={entry}>

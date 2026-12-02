@@ -1,7 +1,7 @@
 // The standalone application shell: its own header, navigation and global
 // tenant selector. Nothing here comes from the ib-face-mock chrome.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, Trophy, X } from 'lucide-react';
+import { Activity, Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, Trophy, X } from 'lucide-react';
 import logo from '../assets/hyperfaceMark.jpeg';
 import {
   applyOverrides,
@@ -17,6 +17,7 @@ import { OffersView } from '../designer/OffersView';
 import { LinksView } from '../designer/LinksView';
 import { ProductsView } from '../designer/ProductsView';
 import { LogosView } from '../designer/LogosView';
+import { EventsView } from '../designer/EventsView';
 import { AgentSidebar } from '../designer/analyst/AgentSidebar';
 import { TAB_OF } from '../designer/analyst/api';
 import { fetchLogos } from '../designer/v2/api';
@@ -35,12 +36,13 @@ const tenantLabel = (t: Tenant) => `${t.displayName} (Data access: ${t.warehouse
 // 'flows' (always on) is the first page; 'designer' is Campaigns (one-time). Both list items and open one on the canvas.
 const OPS: [Page, string, typeof Megaphone][] = [
   ['logos', 'Accounts & cards', CreditCard],
+  ['events', 'Events', Activity],
   ['products', 'Offerings', Package],
   ['links', 'Links', Link2],
   ['knowledge', 'Knowledge Base', Library],
   ['approvals', 'Comm approvals', ShieldCheck],
 ];
-type Page = 'benefits' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'approvals';
+type Page = 'benefits' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'events' | 'approvals';
 const isList = (p: Page) => p === 'flows' || p === 'designer';
 
 export function DesignerShell() {
@@ -383,7 +385,7 @@ export function DesignerShell() {
                 {railOpen && <span className="hf-group-h">Engage</span>}
                 {(
                   [
-                    ['flows', 'Flows', Route],
+                    ['flows', 'Journeys', Route],
                     ['designer', 'Campaigns', Megaphone],
                   ] as [Page, string, typeof Megaphone][]
                 ).map(item)}
@@ -494,6 +496,7 @@ export function DesignerShell() {
         {!bootError && page === 'approvals' && <CommApprovalsView key={`${tenant?.tenantId}:${approvalsFocus}`} tenant={tenant} focusId={approvalsFocus} />}
         {!bootError && page === 'products' && <ProductsView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && page === 'logos' && <LogosView key={tenant?.tenantId} tenant={tenant} />}
+        {!bootError && page === 'events' && <EventsView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && (page === 'offers' || page === 'benefits') && (
           <OffersView
             key={`${tenant?.tenantId}-${page}`}

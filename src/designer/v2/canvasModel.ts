@@ -95,13 +95,13 @@ export function attemptOf(campaign: CampaignObject | null | undefined, laneId: s
 /** What happens to a customer who left with this outcome, in plain words. */
 export function afterText(campaign: CampaignObject | null | undefined, outcome: string | undefined, laneId?: string): string {
   if (!outcome || !campaign) return '';
-  if (outcome === 'held_back') return campaign.membership?.type === 'open' ? 'stays out while the flow runs' : 'stays out while the campaign runs';
+  if (outcome === 'held_back') return campaign.membership?.type === 'open' ? 'stays out while the journey runs' : 'stays out while the campaign runs';
   if (campaign.membership?.type !== 'open') return 'leaves the campaign';
   const attempt = attemptOf(campaign, laneId);
   if (campaign.maxAttempts && attempt && attempt >= campaign.maxAttempts) return 'leaves for good (last time through)';
   const v = campaign.afterJourney?.[outcome as keyof NonNullable<CampaignObject['afterJourney']>];
   if (v === undefined) return 'what happens next: not decided';
-  return v === 'leave' ? 'leaves the flow' : v === 0 ? 'can rejoin at the next refresh' : `can rejoin in ${v} day${v === 1 ? '' : 's'}`;
+  return v === 'leave' ? 'leaves the journey' : v === 0 ? 'can rejoin at the next refresh' : `can rejoin in ${v} day${v === 1 ? '' : 's'}`;
 }
 
 export interface CNodeData extends Record<string, unknown> {
@@ -320,7 +320,7 @@ export function buildCanvasModel(
       const h = `${b.id}:holdout`;
       lane.nodes.push({ id: h, data: { kind: 'holdout', lane: b.id, holdoutPct: b.holdoutPct, focus: { kind: 'bucket', bucketId: b.id } } });
       lane.edges.push({ id: `e:${head}->${h}`, source: head, target: h });
-      from = [{ id: h, label: `${100 - b.holdoutPct}% get the journey` }];
+      from = [{ id: h, label: `${100 - b.holdoutPct}% get the path` }];
     }
     if (b.journey?.length) {
       const tails = addSeq(b.id, b.journey as CStep[], from, '', lane, changedMap);

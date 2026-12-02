@@ -371,3 +371,29 @@ savings variant). Current accounts not yet.
   kind; runTool still refuses any other kind.
 - **Stage 4 (not built):** savings Offerings (FD, RD, sweep, tier upgrade, salary conversion), savings Links, page
   agent lenses, MCP, copy sweep.
+
+## Journeys, the event library, two ways in, experiments on both (2026-12-02)
+
+- **Flows are "Journeys" on screen** (and a bucket's sequence is its "path"). Ids stay: `kind: 'flow'`, the `flows`
+  tab, the MCP's `flow`. The designer and page agents use the new words.
+- **Event library** (`server/eventLibrary.ts`, Operations › Events, with an Ops agent: add, edit, retire, undo).
+  An event is what a customer does beyond account-level data (app, applications, cards, payments, security, support,
+  replies, offers) plus card and debit card transactions. Account facts (salary credited, account opened, autopay set
+  up) stay data: a goal or a wait, never a trigger. Every event is specific and contextual (never "Application
+  Started" with a product attribute): name, group, description, `fires`, `useFor`, attributes with values and units.
+  Per bank: the starting `LIBRARY` plus `data/events/<tenantId>.json`. Library events are registered into the shared
+  `EVENT_CATEGORIES` so the builder knows them; `usableEventCategories` (library + data outcomes) is passed to
+  `buildFromBlueprint` (`BuildOptions.events`). Demo feed: `node scripts/add-events.mjs <db>` builds an `events`
+  table per warehouse (seeded, re-runnable); on prod run it on `~/campaign-designer-warehouse-live/*.db`.
+- **Two ways in.** Entry is an audience (scheduled check: at launch for a campaign, on the refresh for a journey; the
+  default) OR an event: `entry {kind:'event', eventCategory, eventType, where[]}`. The designer writes `{event, where}`;
+  `eventEntry` in `agent/tools.ts` checks it against the library (account facts and generic names refused; yes/no
+  values stored as yes/no). Compile emits `ENTRY_EVENT` with no refresh; `where` stays on the object for the engine.
+  Results join people on their event dates (`eventJoins` in `results/simulate.ts`).
+- **Experiments on both kinds** (reversing that morning's campaigns-only rule): control groups and A/B tests in
+  journeys too. The journey designer adds ~10% control to a NEW, unproven journey (not one converted from a proven
+  campaign). `campaign.testing` is saved on every write from the item itself (`isTesting`), shown as a flask on its
+  card and header, with a Testing filter on each list page (no separate page, by request). **Roll out to everyone**
+  (⋯ menu, `server/rollout.ts`, `ROLLOUT_BRIEF` in `src/designer/v2/kind.ts`): the designer removes control groups,
+  keeps each test's winner, changes nothing else; a live item goes through a changed copy. The flag clears.
+- Tested with real models across 12 scenarios (both ways in, both kinds, roll-out, the Events and Journeys agents).

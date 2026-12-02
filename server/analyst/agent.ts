@@ -4,6 +4,7 @@
 //
 // A Claude tool-use loop, streamed. Each turn starts from the chat's text history (not the previous turns' tool
 // blocks), so a long chat stays cheap; every query, chart and draft is kept on the chat for the screen.
+import { eventsWithStats } from '../eventLibrary';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
@@ -268,6 +269,7 @@ export const TOOLSETS: Record<Tab, string[]> = {
   campaigns: ['list_items', 'get_item', ...DATA, ...DASH, 'draft_item', 'request_change', 'compare_to_plan', 'suggest_convert'],
   offerings: ['list_items', 'get_item', ...DATA, 'get_signals', 'list_links', 'size_eligibility', ...OPS],
   catalogue: ['list_items', 'get_item', ...DATA, ...OPS],
+  events: ['list_items', 'get_item', ...DATA, ...OPS],
   links: ['list_items', 'get_item', 'check_links', 'run_sql_query', 'get_table_schema', ...OPS],
   knowledge: ['list_items', 'get_item', 'read_document', 'find_conflicts', ...OPS],
 };
@@ -278,16 +280,18 @@ export const TOOLSETS: Record<Tab, string[]> = {
 const DRAFT_FOR: Record<'benefit' | 'offer' | 'flow' | 'campaign', string> = {
   benefit: 'Create a new benefit (a standing feature of a card, savings account or debit card, for every holder) as a DRAFT, through the offer agent. It comes back saved as a draft; a person reviews and approves it on the Benefits / CVP page.',
   offer: 'Create a new offer (a targeted or time-bound reward) as a DRAFT, through the offer agent. It comes back saved as a draft; a person reviews and approves it on the Offers page.',
-  flow: 'Create a new always-on flow as a DRAFT, through the designer. It starts designing in the background and comes back with a link; a person reviews it and submits it for approval on the Flows page.',
+  flow: 'Create a new always-on journey as a DRAFT, through the designer. It starts designing in the background and comes back with a link; a person reviews it and submits it for approval on the Journeys page.',
   campaign: 'Create a new one-time campaign as a DRAFT, through the designer. It starts designing in the background and comes back with a link; a person reviews it and submits it for approval on the Campaigns page.',
 };
 function draftToolFor(tab: Tab, t: (typeof ANALYST_TOOLS)[number]) {
   const kind = ITEM_KIND[tab]!;
-  const others = (Object.keys(TAB_FOR_KIND) as (keyof typeof TAB_FOR_KIND)[]).filter((k) => k !== kind).map((k) => `a ${k}, ask on the ${TAB_FOR_KIND[k]} page`);
+  // In the person's words: an always-on item (kind 'flow') is a journey.
+  const word = (k: string) => (k === 'flow' ? 'journey' : k);
+  const others = (Object.keys(TAB_FOR_KIND) as (keyof typeof TAB_FOR_KIND)[]).filter((k) => k !== kind).map((k) => `a ${word(k)}, ask on the ${TAB_FOR_KIND[k]} page`);
   const { kind: _drop, ...properties } = (t.input_schema as { properties: Record<string, unknown> }).properties;
   return {
     ...t,
-    description: `${DRAFT_FOR[kind]} Nothing goes live without that. This page makes ${kind}s only: if the person wants something else, don't call this; tell them where to ask (${others.join('; ')}).`,
+    description: `${DRAFT_FOR[kind]} Nothing goes live without that. This page makes ${word(kind)}s only: if the person wants something else, don't call this; tell them where to ask (${others.join('; ')}).`,
     input_schema: { type: 'object', properties, required: ['name', 'brief'] },
   };
 }
@@ -371,7 +375,7 @@ function getItem(env: TurnEnv, id: string): unknown {
  * undo of its own add, or restoring a version).
  */
 const CATALOGUE_ADMIN = 'Retiring or removing a product is done by an admin, by hand on the Accounts & cards page (each product\'s ⋯ menu), not by the agent. Tell the person to do it there.';
-const agentName = (tab: Tab) => `${{ offerings: 'Offerings', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards' }[tab as 'offerings'] ?? tab} agent`;
+const agentName = (tab: Tab) => `${{ offerings: 'Offerings', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards', events: 'Events' }[tab as 'offerings'] ?? tab} agent`;
 const card = (c: Change, used?: string[]): ChangeCard => ({ id: c.id, tab: c.tab, itemId: c.itemId, itemName: c.itemName, summary: c.summary, before: c.before, after: c.after, ...(used?.length ? { usedBy: used } : {}) });
 
 async function* runTool(env: TurnEnv, name: string, input: Record<string, unknown>): AsyncGenerator<AnalystEvent, string> {
@@ -527,10 +531,11 @@ async function* runTool(env: TurnEnv, name: string, input: Record<string, unknow
 }
 
 /** An Ops tab's item in full: what it is, what uses it, and (knowledge) how it shipped. */
-function getOpsDetail(env: TurnEnv, tab: 'offerings' | 'links' | 'knowledge' | 'catalogue', id: string): unknown {
+function getOpsDetail(env: TurnEnv, tab: 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events', id: string): unknown {
   const item = getOpsItem(env.tenant, tab, id);
   if (!item) return { error: `No item "${id}". Use list_items for this tab's ids.` };
   const versions = versionsOf(env.tenant.tenantId, tab, id).length;
+  if (tab === 'events') return { ...(item as object), received: eventsWithStats(env.tenant.tenantId).events.find((e) => e.key === id)?.stats ?? null, usedBy: opsUsedBy(env.tenant, tab, id), versions };
   if (tab === 'catalogue') {
     const held = logosFor(env.tenant).find((l) => l.logo_id === id);
     return { ...(item as object), held: held?.cards ?? 0, active: held?.activated ?? 0, usedBy: opsUsedBy(env.tenant, tab, id), versions };
@@ -621,7 +626,7 @@ const defaultRequest: RequestFn = async ({ tenant }, id, name, kind, change) => 
 /** Words that report a change as made. */
 export const CLAIMS_CHANGE = /\b(done|undone|undid|restored|renamed|changed|updated|added|created|removed|retired|deleted|reverted|reverts|is now|are now|back to)\b/i;
 /** A reply that says plainly nothing was done (a refusal, "I can't retire it"): it claims no change, whatever words it uses. */
-export const SAYS_NOTHING_DONE = /\b(can't|cannot|can not|couldn't|could not|isn't something|not something I|won't|didn't|did not|unable to|nothing (was|has been|is) (changed|done)|not (changed|removed|retired|deleted|done))\b/i;
+export const SAYS_NOTHING_DONE = /\b(can't|cannot|can not|couldn't|could not|isn't something|not something I|won't|didn't|did not|haven't|hasn't|have not|has not|wasn't|was not|not (been )?added|isn't an event|not an event|unable to|nothing (was|has been|is) (changed|done)|not (changed|removed|retired|deleted|done))\b/i;
 
 // ---------- the turn ----------
 let streamImpl: typeof streamClaude = streamClaude;
@@ -701,7 +706,7 @@ export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | 
           // (a rename and an undo were reported done with no tool call). Send the agent back once to make it, or say it didn't.
           if (isOpsTab(tab) && !claimChecked && !triedChange && !answer.changes!.length && CLAIMS_CHANGE.test(answer.text) && !SAYS_NOTHING_DONE.test(answer.text)) {
             claimChecked = true;
-            messages.push({ role: 'user', content: 'You said something was changed, undone or restored, but no change was made in this turn: nothing is saved yet. Call the tool now (make_change, undo_change or restore_version), then answer. If you did not mean to change anything, say plainly that nothing was changed.' });
+            messages.push({ role: 'user', content: 'You said something was changed, undone or restored, but no change was made in this turn: nothing is saved yet. Call the tool now (make_change, undo_change or restore_version), then answer. If you did not mean to change anything, give your answer again in plain words for the person, saying nothing was changed and why. Never mention tools, tool names or this check: the person never sees them.' });
             answer.text = '';
             // A step clears the words already streamed, so the screen doesn't keep the unbacked "done".
             yield { type: 'step', label: 'Making sure the change is saved' };

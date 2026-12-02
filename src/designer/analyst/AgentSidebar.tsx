@@ -14,7 +14,9 @@ import { capFirst } from '../capFirst';
 
 const OPEN_KEY = 'se.agentSidebar.open';
 /** The Ops tabs: their agents change things live, and have no dashboards. */
-const OPS_TABS = new Set<Tab>(['offerings', 'links', 'knowledge', 'catalogue']);
+/** A drafted item's kind in the manager's words: an always-on flow is a journey (2026-12-02). */
+const kindWord = (k: string) => (k === 'flow' ? 'journey' : k);
+const OPS_TABS = new Set<Tab>(['offerings', 'links', 'knowledge', 'catalogue', 'events']);
 const lastChatKey = (tenantId: string, tab: Tab) => `se.agentSidebar.chat.${tenantId}.${tab}`;
 const read = (k: string) => {
   try {
@@ -378,7 +380,7 @@ function Message({ m, onOpenItem, tenantId, tab, streaming = false }: { m: ChatM
         <div key={i} className={`ag-made ${d.state}`}>
           <FileText size={15} aria-hidden="true" />
           <span>
-            <b>{d.state === 'failed' ? 'Not drafted' : d.copyOf ? `Designing a changed copy (draft ${d.kind})` : d.state === 'building' ? `Designing a draft ${d.kind}` : d.replaces ? `Draft change saved` : `Draft ${d.kind} saved`}</b>
+            <b>{d.state === 'failed' ? 'Not drafted' : d.copyOf ? `Designing a changed copy (draft ${kindWord(d.kind)})` : d.state === 'building' ? `Designing a draft ${kindWord(d.kind)}` : d.replaces ? `Draft change saved` : `Draft ${kindWord(d.kind)} saved`}</b>
             <span>{d.state === 'failed' ? d.note : d.replaces ? `${d.name}: replaces the live one when approved` : d.copyOf ? `${d.name}: submit it, then stop the old one` : d.name}</span>
           </span>
           {d.state !== 'failed' && d.id && (

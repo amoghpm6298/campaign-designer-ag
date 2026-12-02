@@ -125,3 +125,11 @@ describe('Accounts & cards: changes, live and kept', () => {
     expect(logosFor(YES()).some((x) => x.logo_id === 'yes_dc_kids')).toBe(true);
   });
 });
+
+describe('declining is not a claimed change (2026-12-02)', () => {
+  it('"haven\'t added" and "isn\'t an event" read as nothing done', async () => {
+    const { SAYS_NOTHING_DONE } = await import('../../server/analyst/agent');
+    expect(SAYS_NOTHING_DONE.test("Account Opened is an account-level fact, so I haven't added it.")).toBe(true);
+    expect(SAYS_NOTHING_DONE.test('Salary Credited isn\'t an event here.')).toBe(true);
+  });
+});

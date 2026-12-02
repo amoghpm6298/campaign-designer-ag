@@ -1,6 +1,7 @@
 // The MCP's tools: a thin door onto the same agent the app uses. Every
 // campaign made here is an ordinary campaign: same files, same chat, same
 // canvas link. The caller's agent never designs anything itself.
+import { eventsWithStats } from '../eventLibrary';
 import type { AgentQuestion, AgentState } from '../agent/types';
 import { copyCampaign, deleteCampaign, findDeleted, listCampaigns, loadChat, loadEngineCampaign, loadStores, loadSubmission, loadWithdrawals, withdrawCampaign, LOCKED } from '../campaignFiles';
 import { campaignCost } from '../costModel';
@@ -80,7 +81,7 @@ export const MCP_TOOLS = [
         kind: {
           type: 'string',
           enum: ['flow', 'campaign'],
-          description: '"flow": always on (customers join as they become eligible; a start date, no end date; runs until stopped). "campaign": one-time (fixed list at launch; a start and an end date). Fixed once created.',
+          description: '"flow": an always-on JOURNEY, as the app calls it (customers join as they become eligible; a start date, no end date; runs until stopped). "campaign": one-time (fixed list at launch; a start and an end date). Fixed once created. Say "journey" to your human for a flow.',
         },
         scope: {
           type: 'array',
@@ -171,6 +172,11 @@ export const MCP_TOOLS = [
   {
     name: 'list_logos',
     description: "The bank's products: credit card logos, savings account variants and debit card variants (each with its type, name, tier and benefits; fees, minimum balances and rates are indicative). Every flow or campaign is for one or more of them, or all: pass names as scope to create_campaign. Retired products can't be chosen for anything new.",
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'list_events',
+    description: "The bank's event library: what customers do that the bank tells us about (app activity, applications, card and payment events, security, support, replies, transactions), each with what it means, its attributes and how many arrived in the last 30 days. A journey or campaign can start the moment one happens, use one as its goal, or wait for one: say which event in the brief (\"start when a customer abandons a personal loan application\") and the designer builds it.",
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -504,6 +510,13 @@ export async function callTool(caller: Caller, name: string, args: Record<string
 
     case 'list_logos':
       return { logos: logosFor(resolveTenant(caller.tenantId)).filter((l) => l.status !== 'retired').map((l) => ({ ...logoForAgent(l), note: undefined, feesNote: 'indicative, from public sources' })) };
+    case 'list_events': {
+      const lib = eventsWithStats(caller.tenantId);
+      return {
+        asOf: lib.asOf,
+        events: lib.events.filter((e) => e.status !== 'retired').map((e) => ({ name: e.name, group: e.category, meaning: e.description, fires: e.fires, useFor: e.useFor, attributes: e.attributes, last30Days: e.stats?.last30 ?? 0, customersLast30Days: e.stats?.customers30 ?? 0 })),
+      };
+    }
     case 'list_products':
       return {
         products: productsFor(resolveTenant(caller.tenantId))

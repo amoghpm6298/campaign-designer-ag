@@ -60,19 +60,19 @@ describe('each tab has its own tools', () => {
     const draft = (tab: 'benefits' | 'offers' | 'flows' | 'campaigns') => toolsFor(tab).find((t) => t.name === 'draft_item')!;
     const offers = draft('offers');
     expect(offers.description).toMatch(/^Create a new offer/);
-    expect(offers.description).toMatch(/This page makes offers only[\s\S]*a flow, ask on the Flows page/);
+    expect(offers.description).toMatch(/This page makes offers only[\s\S]*a journey, ask on the Journeys page/); // "journeys" since 2026-12-02
     expect(offers.description).not.toMatch(/benefit, offer, flow or campaign/);
     // no kind to choose: the page decides it
     expect((offers.input_schema as { properties: object }).properties).not.toHaveProperty('kind');
     expect((offers.input_schema as { required: string[] }).required).toEqual(['name', 'brief']);
-    expect(draft('flows').description).toMatch(/^Create a new always-on flow[\s\S]*makes flows only/);
+    expect(draft('flows').description).toMatch(/^Create a new always-on journey[\s\S]*makes journeys only/);
     expect(draft('campaigns').description).toMatch(/^Create a new one-time campaign/);
     expect(draft('benefits').description).toMatch(/^Create a new benefit[\s\S]*Benefits \/ CVP page/);
   });
 
   it('each prompt fits its tab: drafts and dashboards on the four, live changes with undo on the Ops tabs', () => {
     expect(analystPrompt('offers', null, 'B')).toMatch(/Everything you create or change is a DRAFT/);
-    expect(analystPrompt('offers', null, 'B')).toMatch(/Ask the Flows agent to build the flow/);
+    expect(analystPrompt('offers', null, 'B')).toMatch(/Ask the Journeys agent to build the journey/);
     expect(analystPrompt('offerings', null, 'B')).toMatch(/LIVE at once/);
     expect(analystPrompt('offerings', null, 'B')).not.toMatch(/create_dashboard/);
     expect(analystPrompt('knowledge', null, 'B')).toMatch(/what the designer will now do differently/);
@@ -82,7 +82,7 @@ describe('each tab has its own tools', () => {
     for (const tab of ['offers', 'links'] as const) {
       const p = analystPrompt(tab, null, 'B');
       expect(p).toMatch(/Smart Engage: every tab and its agent/);
-      for (const t of ['Benefits / CVP:', 'Offers:', 'Flows:', 'Campaigns:', 'Offerings (Operations):', 'Links (Operations):', 'Knowledge Base (Operations):', 'Comm approvals (Operations):']) expect(p).toContain(t);
+      for (const t of ['Benefits / CVP:', 'Offers:', 'Journeys:', 'Campaigns:', 'Offerings (Operations):', 'Links (Operations):', 'Knowledge Base (Operations):', 'Comm approvals (Operations):']) expect(p).toContain(t);
     }
   });
 

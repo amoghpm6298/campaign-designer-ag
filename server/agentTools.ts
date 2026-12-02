@@ -4,6 +4,7 @@
 // resolved tenant. None of them is a stub, and the agent never
 // fabricates a call or a result: a tool event is emitted only when the model
 // genuinely requested it and the function below genuinely ran.
+import { liveEvents, usableEventCategories } from './eventLibrary';
 import {
   EVENT_CATEGORIES,
   ELIGIBILITY_META,
@@ -48,7 +49,7 @@ export const AGENT_TOOLS: ToolDef[] = [
     name: 'list_event_types',
     title: 'Checking available trigger events',
     description:
-      'Lists the event categories and event types this platform supports, for entry triggers, waits and goals. Each category also reports which entity its conditions filter on, and whether the category is marked new (proposed, not yet built). Call this before choosing an entry trigger or goal so you only use real events.',
+      "The bank's event library and the outcomes its data supplies, by category, for what starts a journey or campaign, goals and waits. events: what the bank sends us (app activity, applications, support, replies, offers viewed, transactions), each with its meaning and attributes; any of these can START it the moment it happens, be its goal, or be waited for. outcomesFromData: account-level facts (accounts, salary, autopay, deposits, cards activated): a goal or a wait only, never what starts it. Call this before choosing a trigger or a goal so you only use real ones.",
     input_schema: { type: 'object', properties: {} },
   },
   {
@@ -196,35 +197,38 @@ export const toolsForPhase = (designStated: boolean) =>
 export function runTool(name: string, input: Record<string, unknown>, ctx: ToolContext): ToolRun {
   switch (name) {
     case 'list_event_types': {
-      // Event names alone are not enough to write a valid entry: a condition
-      // on a category filters the attributes of that category's ENTITY, and
-      // that mapping (DC_EVENT_ENTITY) used to live only in the builder. An
-      // agent that cannot see it has to guess which attribute set applies —
-      // which is how an EMI objective ended up filtering EMI Request
-      // attributes on an entry that should have been a Transaction.
+      // The bank's event library (server/eventLibrary.ts, 2026-12-02) plus the account-level outcomes its data
+      // supplies. Event names alone are not enough to write a valid entry: a condition on a category filters the
+      // attributes of that category's ENTITY (DC_EVENT_ENTITY), which used to live only in the builder, so an agent
+      // that cannot see it guesses which attribute set applies.
+      const tenantId = ctx.tenant.tenantId;
+      const library = liveEvents(tenantId);
+      const cats = usableEventCategories(tenantId);
       const result = Object.fromEntries(
-        Object.entries(EVENT_CATEGORIES).map(([category, meta]) => {
+        Object.entries(cats).map(([category, meta]) => {
           const conditionEntity = DC_EVENT_ENTITY[category] ?? null;
           const lockedAttributeByEventType = Object.fromEntries(
             meta.events.filter((e) => EVENT_ATTR_BY_TYPE[e]).map((e) => [e, EVENT_ATTR_BY_TYPE[e]]),
           );
           const hasLocked = Object.keys(lockedAttributeByEventType).length > 0;
+          const lib = library.filter((e) => e.category === category);
+          const fromData = meta.events.filter((e) => !lib.some((l) => l.name === e));
           return [
             category,
             {
-              events: meta.events,
-              /** Whose attributes a condition on this category filters. */
+              /** Events the bank sends: can start a journey or campaign, be a goal, or be waited for. */
+              ...(lib.length ? { events: lib.map((e) => ({ name: e.name, meaning: e.description, fires: e.fires, useFor: e.useFor, attributes: e.attributes })) } : {}),
+              /** Account-level outcomes from the bank's data: a goal or a wait only, never what starts it. */
+              ...(fromData.length ? { outcomesFromData: fromData } : {}),
+              /** Whose attributes a goal or wait condition on this category filters (in the builder). */
               conditionEntity,
-              ...(hasLocked
-                ? { lockedAttributeByEventType, lockedAttributeOperators: LOCKED_ATTR_OPERATORS }
-                : {}),
-              ...(conditionEntity && DC_PROMOTED_ATTR[conditionEntity]
-                ? { promotedAttribute: DC_PROMOTED_ATTR[conditionEntity] }
-                : {}),
-              // isNew is the application's own flag. The builder shows it as
-              // "(New)"; the agent was not being told at all.
-              status: meta.isNew ? 'new-proposed' : 'supported',
-              ...(meta.isNew
+              ...(hasLocked ? { lockedAttributeByEventType, lockedAttributeOperators: LOCKED_ATTR_OPERATORS } : {}),
+              ...(conditionEntity && DC_PROMOTED_ATTR[conditionEntity] ? { promotedAttribute: DC_PROMOTED_ATTR[conditionEntity] } : {}),
+              // isNew is the application's own flag. The builder shows it as "(New)"; the agent was not being told at all.
+              // Library events are what the bank sends (where they come from is set later, Nimit 2026-12-02): no warning on
+              // them. The proposed note is for account-level outcomes the platform reads from data it doesn't have yet.
+              status: EVENT_CATEGORIES[category]?.isNew && fromData.length ? 'new-proposed' : 'supported',
+              ...(EVENT_CATEGORIES[category]?.isNew && fromData.length
                 ? {
                     statusNote:
                       'Marked new in the platform metadata: proposed, not confirmed as built in production today. You may design with it, but say so as a limitation rather than presenting it as a verified capability.',
@@ -233,21 +237,18 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
               ...(!conditionEntity && !hasLocked
                 ? {
                     conditionsNote:
-                      'This category resolves no entity and no locked attribute, so its conditions cannot be narrowed by attribute today.',
+                      'In a goal or wait, this category\'s conditions cannot be narrowed by attribute today (no entity, no locked attribute). An event that starts a journey can still be filtered on its own attributes (where).',
                   }
                 : {}),
             },
           ];
         }),
       );
-      const total = Object.values(EVENT_CATEGORIES).reduce((n, m) => n + m.events.length, 0);
-      const newOnes = Object.entries(EVENT_CATEGORIES).filter(([, m]) => m.isNew).map(([c]) => c);
+      const outcomes = Object.values(cats).reduce((n, m) => n + m.events.length, 0) - library.length;
       return {
         ok: true,
         result,
-        summary:
-          `${total} event types across ${Object.keys(result).length} categories` +
-          (newOnes.length ? `; marked new: ${newOnes.join(', ')}` : ''),
+        summary: `${library.length} events in the bank's library, ${outcomes} outcomes from its data`,
       };
     }
     case 'list_audience_attributes': {

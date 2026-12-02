@@ -150,10 +150,10 @@ export function OfferDetail(props: {
           <div className="od-draft-note">
             {props.replaces ? (
               <>
-                A change to the live offer <b>{props.replaces.label}</b>. That offer keeps running as it is until you approve this; then this replaces it, and flows and campaigns that use it get the new version.
+                A change to the live offer <b>{props.replaces.label}</b>. That offer keeps running as it is until you approve this; then this replaces it, and journeys and campaigns that use it get the new version.
               </>
             ) : (
-              <>This is a draft{o.madeBy === 'agent' ? ' from the offer agent' : ''}. Flows and campaigns can't use it until you approve it.</>
+              <>This is a draft{o.madeBy === 'agent' ? ' from the offer agent' : ''}. Journeys and campaigns can't use it until you approve it.</>
             )}
           </div>
         )}
@@ -184,7 +184,7 @@ export function OfferDetail(props: {
           {(o.startsOn === 'opt_in' || o.startsOn === 'given') && (
             <>
               <Field label="Each customer gets">
-                {o.trigger.withinDays} days from when {o.startsOn === 'opt_in' ? 'they opt in' : 'a flow or campaign gives it to them'}
+                {o.trigger.withinDays} days from when {o.startsOn === 'opt_in' ? 'they opt in' : 'a journey or campaign gives it to them'}
               </Field>
               <Field label={o.startsOn === 'opt_in' ? 'Opt-ins close on' : 'Can be given until'}>{dt(o.joinBy)}</Field>
             </>
@@ -266,7 +266,7 @@ export function OfferDetail(props: {
       <section className="od-sec">
         <h2>Cost to the bank</h2>
         <p>{props.costText}</p>
-        <p className="od-muted">At most {inr(o.maxCostPerCustomer)} for one customer. Each flow and campaign that uses it works out its own spend.</p>
+        <p className="od-muted">At most {inr(o.maxCostPerCustomer)} for one customer. Each journey and campaign that uses it works out its own spend.</p>
       </section>
 
       <section className="od-sec">
@@ -277,13 +277,13 @@ export function OfferDetail(props: {
               <li key={u.id}>
                 <button onClick={() => props.onOpenItem(u.id, u.kind)}>{u.name}</button>
                 <span>
-                  {u.kind === 'flow' ? 'Flow' : 'Campaign'} · {u.state}
+                  {u.kind === 'flow' ? 'Journey' : 'Campaign'} · {u.state}
                 </span>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="od-muted">{o.status === 'live' ? 'No flow or campaign uses it yet.' : 'Flows and campaigns can use it once it is live.'}</p>
+          <p className="od-muted">{o.status === 'live' ? 'No journey or campaign uses it yet.' : 'Journeys and campaigns can use it once it is live.'}</p>
         )}
       </section>
 

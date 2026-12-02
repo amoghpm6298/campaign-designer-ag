@@ -19,5 +19,12 @@ export function kindOf(c: { kind?: string | null; membership?: { type?: string }
   return c?.membership?.type === 'open' ? 'flow' : 'campaign';
 }
 
-export const KIND_LABEL: Record<CampaignKind, string> = { flow: 'Flow', campaign: 'Campaign' };
-export const KIND_PLURAL: Record<CampaignKind, string> = { flow: 'Flows', campaign: 'Campaigns' };
+export const KIND_LABEL: Record<CampaignKind, string> = { flow: 'Journey', campaign: 'Campaign' };
+export const KIND_PLURAL: Record<CampaignKind, string> = { flow: 'Journeys', campaign: 'Campaigns' };
+
+/** Roll out to everyone (2026-12-02): what the designer is asked, in the manager's name. Read by the app and server/rollout.ts. */
+export const ROLLOUT_BRIEF = `I'm convinced this works: roll it out to everyone who qualifies.
+- Remove every control group: holdoutPct 0 in every bucket.
+- For each A/B test, keep the version that won and remove the test. Judge the winner on its success metric from the results, if you can see them; if you can't tell, keep the version you'd bet on and say which and why in one line.
+- Change nothing else: the same groups, the same messages and the same words, so their approvals carry over.
+Then rebuild it and tell me in two lines what changed.`;

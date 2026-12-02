@@ -51,7 +51,13 @@ export interface CampaignObject {
   name?: string;
   description?: string;
   goal: { eventCategory: string; eventType: string } | null;
-  entry: { kind: 'audience'; entity: string; conditions?: unknown[]; groups?: AudienceGroup[] } | null;
+  /** In experiment mode: a control group or an A/B test. Saved with the item; cleared by rolling it out to everyone. */
+  testing?: boolean;
+  /** An audience pulled at launch or on the refresh, or (2026-12-02) an event from the bank's library: each customer joins as it happens. */
+  entry:
+    | { kind: 'audience'; entity: string; conditions?: unknown[]; groups?: AudienceGroup[] }
+    | { kind: 'event'; eventCategory: string; eventType: string; where?: { attribute: string; operator: string; value: string | number | string[] }[] }
+    | null;
   membership: { type: 'locked' | 'open'; refresh?: 'daily' | 'weekly' | 'monthly' } | null;
   buckets: CampaignBucket[];
   everyoneElse: { approach: 'journey' | 'none'; journey?: unknown[] } | null;

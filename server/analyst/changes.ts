@@ -17,6 +17,7 @@ import { entryOf, newEntryId, seedEntry, setEntry } from '../knowledgeOverrides'
 import type { KnowledgeEntry } from '../../src/designer/types';
 import { catalogueKey, lineOf, logosFor, shippedFor, type Logo } from '../logos';
 import { applyOverrides, overridesFor, setCatalogueItem } from '../catalogue';
+import { checkEvent, eventKeyOf, eventsFor, setEvent, type BankEvent } from '../eventLibrary';
 import { incentivesFor } from '../incentives';
 import { PRODUCT_LINES, LINE_ITEM, type ProductLine } from '../productLines';
 
@@ -27,8 +28,8 @@ const logFile = (tenantId: string) => {
   return join(changesDir(), `${tenantId}.jsonl`);
 };
 
-export type OpsTab = 'offerings' | 'links' | 'knowledge' | 'catalogue';
-type Item = Product | BankLink | KnowledgeEntry | Logo;
+export type OpsTab = 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events';
+type Item = Product | BankLink | KnowledgeEntry | Logo | BankEvent;
 export interface Change {
   id: string;
   tab: OpsTab;
@@ -71,14 +72,15 @@ export function logChange(tenantId: string, c: Omit<Change, 'id' | 'at'>): Chang
 }
 
 // ---------- each tab's items ----------
-const nameOf = (tab: OpsTab, i: Item | null): string => (!i ? '' : tab === 'catalogue' ? (i as Logo).name : tab === 'offerings' ? (i as Product).product_name : tab === 'links' ? (i as BankLink).label : `${(i as KnowledgeEntry).category}: ${(i as KnowledgeEntry).label}`);
-const idOf = (tab: OpsTab, i: Item): string => (tab === 'catalogue' ? (i as Logo).logo_id : tab === 'offerings' ? (i as Product).product_id : tab === 'links' ? (i as BankLink).ref : (i as KnowledgeEntry).id);
+const nameOf = (tab: OpsTab, i: Item | null): string => (!i ? '' : tab === 'events' ? (i as BankEvent).name : tab === 'catalogue' ? (i as Logo).name : tab === 'offerings' ? (i as Product).product_name : tab === 'links' ? (i as BankLink).label : `${(i as KnowledgeEntry).category}: ${(i as KnowledgeEntry).label}`);
+const idOf = (tab: OpsTab, i: Item): string => (tab === 'events' ? (i as BankEvent).key : tab === 'catalogue' ? (i as Logo).logo_id : tab === 'offerings' ? (i as Product).product_id : tab === 'links' ? (i as BankLink).ref : (i as KnowledgeEntry).id);
 
 /** The bank's catalogue as stored (shipped lineup plus its changes), without the holder counts from its data. */
 const catalogueOf = (tenant: TenantConfig): Logo[] => applyOverrides(shippedFor(tenant), overridesFor(catalogueKey(tenant)));
 
 export function getItem(tenant: TenantConfig, tab: OpsTab, id: string): Item | null {
   if (tab === 'catalogue') return catalogueOf(tenant).find((l) => l.logo_id === id) ?? null;
+  if (tab === 'events') return eventsFor(tenant.tenantId).find((e) => e.key === id) ?? null;
   if (tab === 'offerings') return productsFor(tenant).find((p) => p.product_id === id) ?? null;
   if (tab === 'links') return listLinks(tenant.tenantId).find((l) => l.ref === id) ?? null;
   return entryOf(tenant.tenantId, id);
@@ -92,6 +94,10 @@ export const essence = (i: Item | null) => JSON.stringify(stable(i));
 
 /** Puts an item exactly into the given state (null: gone). No checks: it is restoring a state that was valid. */
 function putState(tenant: TenantConfig, tab: OpsTab, id: string, state: Item | null, by: string): void {
+  if (tab === 'events') {
+    setEvent(tenant.tenantId, id, state as BankEvent | null);
+    return;
+  }
   if (tab === 'catalogue') {
     setCatalogueItem(catalogueKey(tenant), id, state as Logo | null, shippedFor(tenant).find((l) => l.logo_id === id));
     return;
@@ -109,6 +115,14 @@ function putState(tenant: TenantConfig, tab: OpsTab, id: string, state: Item | n
 export function usedBy(tenant: TenantConfig, tab: OpsTab, id: string): string[] {
   if (tab === 'knowledge') return [];
   const out: string[] = [];
+  if (tab === 'events') {
+    // An event is used by what starts on it, has it as the goal, or waits for it.
+    const name = eventsFor(tenant.tenantId).find((e) => e.key === id)?.name;
+    if (!name) return out;
+    const re = new RegExp(`"(eventType|event)":"${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`);
+    for (const c of listCampaigns(tenant.tenantId)) if (re.test(JSON.stringify(loadStores(c.sessionId).campaign ?? {}))) out.push(`${c.kind === 'flow' ? 'Journey' : 'Campaign'} "${c.name}" (${c.state})`);
+    return out;
+  }
   if (tab === 'catalogue') {
     // A product is used by what is scoped to it, and by the account or debit card linked to it.
     for (const c of listCampaigns(tenant.tenantId)) {
@@ -177,6 +191,7 @@ export function makeChange(tenantId: string, tab: OpsTab, action: string, id: st
   }
 
   if (tab === 'catalogue') return catalogueChange(tenant, action, id, fields, by);
+  if (tab === 'events') return eventChange(tenant, action, id, fields, by);
 
   const before = id ? getItem(tenant, tab, id) : null;
   if (action === 'create' && before) return { ok: false, error: `"${id}" already exists. Edit it instead.` };
@@ -306,6 +321,45 @@ function catalogueChange(tenant: TenantConfig, action: string, id: string, field
   putState(tenant, tab, itemId, after, by);
   const now = getItem(tenant, tab, itemId);
   return { ok: true, change: logChange(tenant.tenantId, { tab, itemId, itemName: nameOf(tab, now ?? before), by, action, summary, before, after: now }), usedBy: action === 'retire' ? usedBy(tenant, tab, itemId) : undefined };
+}
+
+// ---------- Events: the bank's event library ----------
+const EVENT_ALIAS: Record<string, string> = { id: 'key', event: 'name', event_name: 'name', group: 'category', type: 'category', meaning: 'description', what_it_means: 'description', fields: 'attributes', properties: 'attributes', when: 'fires', when_it_fires: 'fires', fires_when: 'fires', use_for: 'useFor', use: 'useFor', good_for: 'useFor', purpose: 'useFor' };
+const EVENT_FIELDS = ['name', 'category', 'description', 'fires', 'useFor', 'attributes'];
+
+/** Adds, edits, retires or brings back an event. Removing one is never done: retire it (journeys refer to it by name). */
+function eventChange(tenant: TenantConfig, action: string, id: string, fields: Record<string, unknown>, by: string): ChangeResult {
+  const tab: OpsTab = 'events';
+  const all = eventsFor(tenant.tenantId);
+  fields = Object.fromEntries(Object.entries(fields).map(([k, v]) => [EVENT_ALIAS[k] ?? k, v]));
+  // A new event is looked up by its name too (its key comes from the name), so adding one twice never replaces it.
+  const lookFor = (id || (action === 'create' ? String(fields.name ?? '') : '')).trim().toLowerCase();
+  const before = lookFor ? all.find((e) => e.key === lookFor || e.name.toLowerCase() === lookFor || e.key === eventKeyOf(lookFor)) ?? null : null;
+  const itemId = before?.key ?? id;
+  if (action === 'create' && before) return { ok: false, error: `"${before.name}" is already in the library. Edit it instead.` };
+  if (action !== 'create' && !before) return { ok: false, error: `No event "${id}". Use list_items for the references.` };
+  let after: BankEvent;
+  let summary: string;
+  if (action === 'retire' || action === 'unretire') {
+    after = { ...before! };
+    if (action === 'retire') after.status = 'retired';
+    else delete after.status;
+    summary = action === 'retire' ? 'Retired' : 'Back in use';
+  } else if (action === 'create' || action === 'edit') {
+    const unknown = Object.keys(fields).filter((k) => k !== 'key' && !EVENT_FIELDS.includes(k));
+    if (unknown.length) return { ok: false, error: `Unknown field${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}. An event has: ${EVENT_FIELDS.join(', ')}.` };
+    if (action === 'edit' && fields.name && String(fields.name).trim() !== before!.name && usedBy(tenant, tab, itemId).length)
+      return { ok: false, error: `Not renamed: ${usedBy(tenant, tab, itemId).join(', ')} use it by its name. Add a new event instead.` };
+    const r = checkEvent({ ...(before ?? {}), ...fields }, all, before?.key);
+    if (!r.event) return { ok: false, error: r.problems.join(' ') };
+    after = r.event;
+    const changed = Object.keys(fields).filter((k) => k !== 'key' && JSON.stringify((before as unknown as Record<string, unknown> | null)?.[k]) !== JSON.stringify((after as unknown as Record<string, unknown>)[k]));
+    summary = action === 'create' ? 'Added' : `Changed ${changed.join(', ') || 'nothing'}`;
+  } else if (action === 'delete') return { ok: false, error: 'Events are never removed: journeys and campaigns refer to them by name. Retire it instead, so nothing new uses it.' };
+  else return { ok: false, error: `Unknown change "${action}" for an event: create, edit, retire or unretire.` };
+  putState(tenant, tab, after.key, after, by);
+  const now = getItem(tenant, tab, after.key);
+  return { ok: true, change: logChange(tenant.tenantId, { tab, itemId: after.key, itemName: nameOf(tab, now ?? before), by, action, summary, before, after: now }), usedBy: action === 'retire' ? usedBy(tenant, tab, after.key) : undefined };
 }
 
 /** Undoes one change (or this tab's last): the item goes back to its before. Refused if it has changed since. */

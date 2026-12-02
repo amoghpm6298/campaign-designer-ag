@@ -370,7 +370,11 @@ export function updateCampaign(state: AgentState, input: Record<string, unknown>
   }
   if (input.entry && typeof input.entry === 'object') {
     const e = input.entry as Record<string, unknown>;
-    if (str(e.entity)) {
+    // An event entry arrives already checked against the bank's library (tools.ts resolves it there).
+    if (e.kind === 'event' && str(e.eventType) && str(e.eventCategory)) {
+      next.entry = { kind: 'event', eventCategory: str(e.eventCategory)!, eventType: str(e.eventType)!, ...(Array.isArray(e.where) && e.where.length ? { where: e.where as never } : {}) };
+      changed.push('entry');
+    } else if (str(e.entity)) {
       next.entry = {
         kind: 'audience',
         entity: str(e.entity)!,
@@ -397,7 +401,6 @@ export function updateCampaign(state: AgentState, input: Record<string, unknown>
   }
   if (input.everyoneElse && typeof input.everyoneElse === 'object') {
     const ee = input.everyoneElse as Record<string, unknown>;
-    if (kindOf(next) === 'flow' && ee.approach === 'journey' && Array.isArray(ee.journey) && hasExperiment(ee.journey as BpStep[])) return { state, said: '', error: FLOW_NO_EXPERIMENT };
     if (ee.approach === 'journey' || ee.approach === 'none') {
       next.everyoneElse = {
         approach: ee.approach,
@@ -602,8 +605,6 @@ const slug = (s: string) =>
  * Flows don't experiment (Nimit, 2026-12-02): experiments and control groups belong to campaigns; a flow runs what a
  * campaign proved. The tools refuse both on a flow, with a reason the designer can act on.
  */
-const FLOW_NO_EXPERIMENT = 'Not saved: a flow has no experiments. Experimenting happens in campaigns; a flow runs what a campaign proved. Keep one version of the step (the one you would pick) and remove the experiment.';
-const FLOW_NO_HOLDOUT = 'Not saved: a flow has no control group. Everyone who joins a flow gets its journey; leave holdoutPct out (or 0).';
 export function hasExperiment(steps: BpStep[] | null | undefined): boolean {
   return (steps ?? []).some((st) => {
     const s = st as unknown as Record<string, unknown>;
@@ -656,16 +657,13 @@ export function upsertBucket(state: AgentState, input: BucketInput): { state: Ag
   const holdout = typeof input.holdoutPct === 'number' && input.holdoutPct >= 0 && input.holdoutPct < 50 ? Math.round(input.holdoutPct) : undefined;
   const bad = journey ? journeyErrors(journey) : [];
   if (bad.length) return { state, said: '', error: `Not saved: ${bad.join(' ')}`, definitionChanged: false };
-  const isFlow = kindOf(state.campaign) === 'flow';
-  if (isFlow && holdout) return { state, said: '', error: FLOW_NO_HOLDOUT, definitionChanged: false };
-  if (isFlow && journey && hasExperiment(journey)) return { state, said: '', error: FLOW_NO_EXPERIMENT, definitionChanged: false };
 
   const merged: CampaignBucket = {
     id,
     name: str(input.name) ?? prev?.name ?? id,
     priority: typeof input.priority === 'number' ? input.priority : prev?.priority ?? (buckets.length ? Math.max(...buckets.map((b) => b.priority)) + 1 : 1),
     rule: rule ?? prev?.rule ?? [],
-    ...(isFlow ? {} : holdout !== undefined ? { holdoutPct: holdout } : prev?.holdoutPct !== undefined ? { holdoutPct: prev.holdoutPct } : {}),
+    ...(holdout !== undefined ? { holdoutPct: holdout } : prev?.holdoutPct !== undefined ? { holdoutPct: prev.holdoutPct } : {}),
     journey: journey !== undefined ? journey : prev?.journey ?? null,
   };
   const sameAs = (k: (typeof DEFINITION_KEYS)[number]) => JSON.stringify(prev?.[k]) === JSON.stringify(merged[k]);
@@ -782,7 +780,6 @@ export function editJourney(state: AgentState, target: string, ops: JourneyOp[])
   if (!res.applied.length) return { state, said: '', error: res.errors.join('; ') || 'No operations applied.' };
   const bad = journeyErrors(res.journey);
   if (bad.length) return { state, said: '', error: bad.join(' ') };
-  if (kindOf(state.campaign) === 'flow' && hasExperiment(res.journey)) return { state, said: '', error: FLOW_NO_EXPERIMENT };
   res.journey = carryIds(journey, res.journey, idsOutside(state.campaign, isEveryone ? 'everyone_else' : target))!;
   let next: AgentState;
   if (isEveryone) {

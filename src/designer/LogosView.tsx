@@ -63,7 +63,7 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
         <div className="im-back" onMouseDown={(e) => e.target === e.currentTarget && setConfirm(null)}>
           <div className="lg-confirm" role="dialog" aria-modal="true" aria-labelledby="lg-confirm-t">
             <h2 id="lg-confirm-t">Remove {confirm.name}?</h2>
-            <p>It goes from the bank's products for everything: flows, campaigns, offers and benefits. It is refused if anything uses it or customers hold it; retire it instead then. A removal can be undone from its history.</p>
+            <p>It goes from the bank's products for everything: journeys, campaigns, offers and benefits. It is refused if anything uses it or customers hold it; retire it instead then. A removal can be undone from its history.</p>
             <div className="lg-confirm-actions">
               <button className="cv-btn" onClick={() => setConfirm(null)}>Cancel</button>
               <button className="cv-btn danger" onClick={() => void act('delete', confirm)}>Remove</button>

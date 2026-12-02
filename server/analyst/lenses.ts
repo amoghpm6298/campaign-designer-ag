@@ -1,5 +1,6 @@
 // What each tab's agent looks at: its items, and a short prompt module saying what they are and how to read their
 // results. One engine (loop.ts), four lenses.
+import { eventsWithStats } from '../eventLibrary';
 import { listCampaigns } from '../campaignFiles';
 import { incentivesFor, kindOfIncentive } from '../incentives';
 import { lineOf, logosFor, scopeText, type Scope } from '../logos';
@@ -9,17 +10,17 @@ import { productsFor } from '../products';
 import { listLinks } from '../links';
 import { knowledgeFor } from '../knowledgeOverrides';
 
-export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue';
-export const TABS: Tab[] = ['benefits', 'offers', 'flows', 'campaigns', 'offerings', 'links', 'knowledge', 'catalogue'];
+export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events';
+export const TABS: Tab[] = ['benefits', 'offers', 'flows', 'campaigns', 'offerings', 'links', 'knowledge', 'catalogue', 'events'];
 /** The Ops tabs: changes go live at once, kept with their history (server/analyst/changes.ts). */
-export const OPS_TABS = ['offerings', 'links', 'knowledge', 'catalogue'] as const;
+export const OPS_TABS = ['offerings', 'links', 'knowledge', 'catalogue', 'events'] as const;
 export const isOpsTab = (t: Tab): t is (typeof OPS_TABS)[number] => (OPS_TABS as readonly string[]).includes(t);
 export const isTab = (v: unknown): v is Tab => typeof v === 'string' && (TABS as string[]).includes(v);
 
 /** The kind of item a tab holds, in the results tables' words. */
 export const ITEM_KIND: Partial<Record<Tab, 'benefit' | 'offer' | 'flow' | 'campaign'>> = { benefits: 'benefit', offers: 'offer', flows: 'flow', campaigns: 'campaign' };
 /** The tab that creates each kind, for "ask the Flows agent". */
-export const TAB_FOR_KIND: Record<'benefit' | 'offer' | 'flow' | 'campaign', string> = { benefit: 'Benefits / CVP', offer: 'Offers', flow: 'Flows', campaign: 'Campaigns' };
+export const TAB_FOR_KIND: Record<'benefit' | 'offer' | 'flow' | 'campaign', string> = { benefit: 'Benefits / CVP', offer: 'Offers', flow: 'Journeys', campaign: 'Campaigns' };
 
 export interface ItemSummary {
   id: string;
@@ -59,6 +60,10 @@ export function itemsFor(tab: Tab, tenant: TenantConfig): ItemSummary[] {
       detail: `${l.tier}${l.network ? `, ${l.network}` : ''}; ${(l.cards ?? 0).toLocaleString('en-IN')} held`,
       updatedAt: '',
     }));
+  if (tab === 'events') {
+    const { events } = eventsWithStats(tenant.tenantId);
+    return events.map((e) => ({ id: e.key, name: e.name, status: e.status === 'retired' ? 'retired' : 'live', cards: e.category, dates: e.stats?.lastAt ? `last received ${e.stats.lastAt}` : 'none received yet', detail: `${e.description} Attributes: ${e.attributes.map((a) => a.name).join(', ') || 'none'}.${e.stats ? ` ${e.stats.last30.toLocaleString('en-IN')} in the last 30 days.` : ''}`, updatedAt: '' }));
+  }
   if (tab === 'offerings')
     return productsFor(tenant).map((p) => ({ id: p.product_id, name: p.product_name, status: p.status, cards: '', dates: '', detail: `${p.product_type}: ${p.description}`, updatedAt: p.updatedAt ?? '' }));
   if (tab === 'links')
@@ -71,7 +76,7 @@ export function itemsFor(tab: Tab, tenant: TenantConfig): ItemSummary[] {
     .map((c) => ({
       id: c.sessionId,
       name: c.name,
-      status: c.state === 'active' && kind === 'flow' ? 'live' : c.state,
+      status: `${c.state === 'active' && kind === 'flow' ? 'live' : c.state}${c.testing ? ', testing (control group or A/B test)' : ''}`,
       cards: c.scope ? scopeText(c.scope as Scope, logos) : 'cards not set',
       dates: c.schedule ? `${c.schedule.startDate}${c.schedule.endDate ? ` to ${c.schedule.endDate}` : ' onwards'}` : 'no dates yet',
       detail: `${c.buckets} buckets, ${c.messages} messages`,
@@ -87,26 +92,29 @@ The card's standing benefits: earn rates and milestones that every holder of the
 - A benefit's spend category is in its setup (get_item); transactions.category holds grocery, online_shopping, fuel, dining, electronics, travel, utilities, others.
 - To cost a change (a new rate, cap, category or cards) use estimate_change, then quote its figures. To make the change, draft_change (a draft that replaces the live benefit once approved); a new benefit is draft_item.`,
   offers: `# This tab: Offers
-Targeted, time-bound rewards that flows and campaigns attach to their messages.
-- Their funnel: offer_events (given → opted_in for opt-in offers → earned), via the flow or campaign that gave them (via_item_id).
+Targeted, time-bound rewards that journeys and campaigns attach to their messages.
+- Their funnel: offer_events (given → opted_in for opt-in offers → earned), via the journey or campaign that gave them (via_item_id).
 - Take-up = customers who earned ÷ customers given. Cost per earner and cost per ₹ of converted spend come from offer_events with conversions.
-- Only LIVE flows and campaigns give offers. get_item's usedBy also lists drafts that attach an offer: those haven't run yet. The offer cards on the page count drafts too ("Used in 17"), so say both: how many live ones give it, and how many drafts are waiting.
-- An offer no live flow or campaign gives has no events: say it is not used yet, and who it would suit.
+- Only LIVE journeys and campaigns give offers. get_item's usedBy also lists drafts that attach an offer: those haven't run yet. The offer cards on the page count drafts too ("Used in 17"), so say both: how many live ones give it, and how many drafts are waiting.
+- An offer no live journey or campaign gives has no events: say it is not used yet, and who it would suit.
 - Which offer suits a group of customers: suggest_for with a SELECT of the group's customer_id. Change a live offer with draft_change (a draft that replaces it once approved); a new offer is draft_item.`,
-  flows: `# This tab: Flows
+  flows: `# This tab: Journeys
 Always-on journeys: customers join as they become eligible, and each gets messages timed from their own join day.
 - Who joined, when, and in which bucket: journey_entries. Messages: message_sends. Goal reached: conversions.
-- Uplift = conversion rate of arm 'treatment' minus arm 'control' (the bucket's holdout), each over its own journey_entries. Always give both rates and the gap in points.
+- A journey can test, like a campaign: a control group (customers held back, who get nothing) and A/B tests between versions. A NEW journey idea gets a control group by default, so it proves it beats doing nothing; one converted from a proven campaign doesn't. Items in experiment mode show as testing in list_items.
+- Uplift, for a journey with a control group: conversion rate of arm 'treatment' minus arm 'control', each over its own journey_entries, per weekly group of joiners. Always give both rates and the gap in points. Without a control group, measure its conversion rate against its plan.
+- Once a test has proved itself, the person rolls it out to everyone (Roll out to everyone, in the journey's ⋯ menu): the control groups go and each A/B test keeps its winner. Suggest it when the uplift is clear and has held for several weekly groups; you never do it yourself.
 - Weekly views: group joiners by week of entered_date; a week's conversion counts only that week's joiners.
-- Plan against actual: compare_to_plan. To change a flow, request_change (a live flow gets a changed copy as a new draft); a new flow is draft_item.`,
+- A journey can start the moment the customer does something the bank tells us about (the events table, and the Events tab), not only on a refresh. When drafting one for such a moment, say which event in the brief.
+- Plan against actual: compare_to_plan. To change a journey, request_change (a live journey gets a changed copy as a new draft); a new journey is draft_item.`,
   campaigns: `# This tab: Campaigns
 One-time pushes: a fixed list at launch, between two dates.
 - Who was in it: journey_entries. Messages: message_sends. Goal reached: conversions.
 - Uplift = conversion rate of arm 'treatment' minus arm 'control' (the bucket's holdout), each over its own journey_entries. Always give both rates and the gap in points.
 - Compare buckets and messages (delivery, open and click rates, then conversion) to say what worked.
-- Plan against actual: compare_to_plan. Which campaigns are worth turning into flows: suggest_convert (the person converts it with the ⋯ menu; you never do). To change one, request_change; a new campaign is draft_item.`,
+- Plan against actual: compare_to_plan. Which campaigns are worth turning into journeys: suggest_convert (the person converts it with the ⋯ menu; you never do). To change one, request_change; a new campaign is draft_item.`,
   offerings: `# This tab: Offerings
-What the bank sells to its customers: card upgrades, add-on cards, loans, fixed and recurring deposits, auto-sweep, savings account upgrades and salary accounts, insurance. "Drive product sign-ups" flows and campaigns pitch them.
+What the bank sells to its customers: card upgrades, add-on cards, loans, fixed and recurring deposits, auto-sweep, savings account upgrades and salary accounts, insurance. "Drive product sign-ups" journeys and campaigns pitch them.
 - An offering has: an id (lower-case, set once, never changes), a name, a type (card, loan, fd, rd, sweep, account, insurance, other), a one-line description, who it is for (target_audience_description), who it includes and leaves out in words (eligibility_rules), the same eligibility as conditions on the bank's signals (eligibility: get_signals gives them), a page from Links (link: list_links), and a status (live, paused, retired).
 - Write eligibility in signals wherever a signal can say it; a rule no signal can say goes in the words only, and is checked by the bank. Size a rule with size_eligibility before saving it.
 - Every offering needs a live page link. If none fits, say which page is needed and that it must be added on the Links tab first.`,
@@ -116,14 +124,20 @@ Where messages send customers: the bank's pages. Messages carry a link's ref; th
 - A link needs a short link to be used in SMS. check_links finds links that would block a send.
 - Clicks by link: message_sends has a link column (the ref) and clicked.`,
   catalogue: `# This tab: Accounts & cards
-The bank's products: its credit card logos, savings account variants and debit card variants. Every flow, campaign, offer and benefit is for one or more of them (its scope), so this list is what the whole platform targets.
+The bank's products: its credit card logos, savings account variants and debit card variants. Every journey, campaign, offer and benefit is for one or more of them (its scope), so this list is what the whole platform targets.
 - A product has: a reference (lower-case, set once, never changes, e.g. yes_sa_family), a name, a type (credit card, savings account, debit card: set once), a tier (premium, salary, everyday…), a network (Visa, Mastercard, RuPay…), key benefits (a list), and a launch date. A credit card also has a joining fee, an annual fee (₹), a fee waiver rule and a rewards rule in words. A savings account has a minimum average monthly balance (₹), an interest rate (% a year) and its linked debit card (a debit card's reference). A debit card has its linked savings account.
 - Fees, rates and rewards are indicative (public sources), never exact terms.
 - How many customers hold each: the cards, accounts and debit_cards tables (logo_id / product_id). A product added here has no holders in the data yet: it shows 0, and that's expected.
 - You add and edit products only. Retiring one (kept for what uses it, but nothing new can choose it) and removing one are done by an admin, by hand on this page (each product's ⋯ menu). When asked, say so plainly; never try.
 - When linking, check the other side exists: add the debit card first, then the savings account that links to it.`,
+  events: `# This tab: Events
+The bank's event library: what customers do that the bank tells us about, beyond account-level data. In the app (logins, pages viewed), on applications (started, abandoned at a step, submitted), with customer support, in reply to our messages, offers viewed, and every card and debit card transaction. Journeys and campaigns can START the moment one happens, use one as their goal, or wait for one.
+- Account-level facts (accounts opened, salary credits, autopay set up, FDs, cards activated) are not events: they flow in as the bank's data and are read from their own tables. They can still be a goal, measured from that data. If asked to add one as an event, say so plainly.
+- Every event is SPECIFIC and CONTEXTUAL, never generic: which product, which page, which payment ("Personal Loan Application Abandoned", "FD Calculator Used", "UPI Payment Failed"), never "Application Abandoned" or "Page Viewed". An event has: a name, a group ending in "Events" (App Events, Application Events, Card Events, Payment Events…), description (what happened, a sentence), fires (exactly when the bank sends it), useFor (what a journey does with it), and the attributes a journey needs to say something specific to the customer: each a name, a type (text, number, yes/no), its values when it is a fixed list, and its unit for a number (₹, %, months, days, minutes). A journey filters on these ("abandoned at Document upload", "amount requested at least 2,00,000").
+- How many arrive: the events table (customer_id, event, category, occurred_at, attributes as JSON; read one with json_extract(attributes, '$.product')). In this demo it stands in for the bank's feed.
+- Events are never removed (journeys refer to them by name): retire one so nothing new uses it. A used event can't be renamed.`,
   knowledge: `# This tab: Knowledge Base
-What the campaign designer knows: entries it reads with every flow and campaign it designs (the bank's rules, channels, timing, market facts), plus the team's documents.
+What the campaign designer knows: entries it reads with every journey and campaign it designs (the bank's rules, channels, timing, market facts), plus the team's documents.
 - Entries are either as shipped or changed by the team. revert-entry puts one back to how it shipped.
 - The designer reads every entry every time, so an entry states one thing plainly. Never leave two entries that disagree: when a change contradicts another entry, say which, and change or remove that one too.
 - With each change, say in one sentence what the designer will now do differently.`,
@@ -134,10 +148,11 @@ export const lensPrompt = (tab: Tab) => LENS[tab];
 export const STARTERS: Record<Tab, string[]> = {
   benefits: ['What does each benefit cost us per month, by card?', 'What does the debit card 1% back cost us a month?', 'Draft a fuel benefit for ACE holders'],
   offers: ['Which offer has the best take-up per rupee?', 'Which savings customers suit the balance build reward?', 'Draft a ₹200 cashback for quiet KLICK users'],
-  flows: ['How are my live flows doing?', 'How many savings customers have over ₹1 lakh idle and no FD?', 'Draft a flow to welcome new ACE cardholders'],
-  campaigns: ['Which campaign converted best?', 'Which campaigns should become flows?', 'Draft a campaign to wake up inoperative savings accounts'],
+  flows: ['How are my live journeys doing?', 'How many savings customers have over ₹1 lakh idle and no FD?', 'Draft a journey to welcome new ACE cardholders'],
+  campaigns: ['Which campaign converted best?', 'Which campaigns should become journeys?', 'Draft a campaign to wake up inoperative savings accounts'],
   offerings: ['Add a travel insurance offering for frequent travellers', 'How many customers qualify for the fixed deposit?', 'What changed on this tab this week?'],
   links: ['Which links would block a send?', 'Which links get the most clicks?', 'Add a link to the EMI conversion page'],
   catalogue: ['Which products have the most customers?', 'Add a Family savings account with a ₹25,000 minimum balance', 'What changed on this tab recently?'],
+  events: ['How many customers abandoned a personal loan application, and at which step?', 'Which card declines could a message have prevented?', 'Add a Home Loan Application Abandoned event'],
   knowledge: ['Are any entries contradicting each other?', 'What does the designer know about quiet hours?', 'What did the team change recently?'],
 };

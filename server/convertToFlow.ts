@@ -56,10 +56,10 @@ export function hasRun(sessionId: string, dir = campaignDir()): boolean {
 /** The message sent to the flow designer, in the manager's name, as the new flow's first turn. */
 export function conversionBrief(fromName: string, note: string, hasExperiments = false): string {
   return [
-    `Convert the one-time campaign "${fromName}" into this always-on flow. Everything from it is already here: its buckets, journeys, messages and reasoning.`,
-    'Keep who each bucket is for and the lever that worked; adapt the rest to how a flow runs. Keep the name I gave it, and keep message wording that is still true for anyone joining at any time.',
+    `Convert the one-time campaign "${fromName}" into this always-on journey. Everything from it is already here: its buckets, journeys, messages and reasoning.`,
+    'Keep who each bucket is for and the lever that worked; adapt the rest to how a journey runs. Keep the name I gave it, and keep message wording that is still true for anyone joining at any time.',
     // A flow has no experiments and no control groups (2026-12-02): the control groups were dropped on conversion.
-    ...(hasExperiments ? ["The campaign's experiments come along, but a flow has none: in each, keep the version that won (or the one you would pick if there are no results) and remove the experiment."] : []),
+    ...(hasExperiments ? ["The campaign's experiments come along, but a journey has none: in each, keep the version that won (or the one you would pick if there are no results) and remove the experiment."] : []),
     ...(note ? [`My note: ${note}`] : []),
   ].join('\n\n');
 }

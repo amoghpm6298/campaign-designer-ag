@@ -1,7 +1,7 @@
 // The page agents' API: chats (streamed turns) and dashboards.
 import { apiUrl } from '../api';
 
-export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue';
+export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events';
 export type ChartType = 'line' | 'bar' | 'funnel' | 'number';
 export interface TabChart {
   id: string;
@@ -71,9 +71,9 @@ export interface Dashboard {
 }
 
 /** The page tab for a sidebar page. */
-export const TAB_OF: Record<string, Tab | undefined> = { benefits: 'benefits', offers: 'offers', flows: 'flows', designer: 'campaigns', products: 'offerings', links: 'links', knowledge: 'knowledge', logos: 'catalogue' };
-export const TAB_NOUN: Record<Tab, string> = { benefits: 'benefits', offers: 'offers', flows: 'flows', campaigns: 'campaigns', offerings: 'offerings', links: 'links', knowledge: 'knowledge base', catalogue: 'products' };
-export const TAB_TITLE: Record<Tab, string> = { benefits: 'Benefits', offers: 'Offers', flows: 'Flows', campaigns: 'Campaigns', offerings: 'Offerings', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards' };
+export const TAB_OF: Record<string, Tab | undefined> = { benefits: 'benefits', offers: 'offers', flows: 'flows', designer: 'campaigns', products: 'offerings', links: 'links', knowledge: 'knowledge', logos: 'catalogue' , events: 'events' };
+export const TAB_NOUN: Record<Tab, string> = { benefits: 'benefits', offers: 'offers', flows: 'journeys', campaigns: 'campaigns', offerings: 'offerings', links: 'links', knowledge: 'knowledge base', catalogue: 'products' , events: 'events' };
+export const TAB_TITLE: Record<Tab, string> = { benefits: 'Benefits', offers: 'Offers', flows: 'Journeys', campaigns: 'Campaigns', offerings: 'Offerings', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards' , events: 'Events' };
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(apiUrl(path));

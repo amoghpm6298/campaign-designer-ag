@@ -224,7 +224,7 @@ function rowFrom(step: ViewStep): PreviewRow {
         }`,
       };
     case 'exit':
-      return { kind: 'exit', text: step.reason?.trim() || 'Journey ends' };
+      return { kind: 'exit', text: step.reason?.trim() || 'Path ends' };
     case 'condition':
       return {
         kind: 'fork',
@@ -288,7 +288,7 @@ export function previewFromBlueprint(bp: unknown): JourneyPreview | null {
   if (!rows.length) return null;
   const control = Number(v.controlPct);
   return {
-    name: v.campaignName?.trim() || 'Proposed journey',
+    name: v.campaignName?.trim() || 'Proposed path',
     entry: entryWords(v.entry),
     // A holdout is a real part of the design and must be stated. Silently
     // dropping the people who get nothing is how a comparison disappears.

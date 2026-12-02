@@ -108,11 +108,11 @@ export function CommApprovalsView({ tenant, focusId }: { tenant: Tenant | null; 
       )}
       {!!shown.length && open && (
         <div className="ca-inbox">
-          <nav className="ca-list" aria-label="Flows and campaigns">
+          <nav className="ca-list" aria-label="Journeys and campaigns">
             {shown.map((q) => (
               <button key={q.sessionId} className={`ca-camp${q.sessionId === open.sessionId ? ' on' : ''}`} onClick={() => setOpenId(q.sessionId)}>
                 <span className="ca-kind">
-                  {q.kind === 'flow' ? 'Flow' : 'Campaign'}
+                  {q.kind === 'flow' ? 'Journey' : 'Campaign'}
                   {scopeNames(q.scope, logos)?.length ? ` · ${scopeNames(q.scope, logos)!.join(' · ')}` : ''}
                 </span>
                 <b>{q.name || 'Untitled campaign'}</b>

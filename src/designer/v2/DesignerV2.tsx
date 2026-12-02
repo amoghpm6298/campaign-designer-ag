@@ -12,7 +12,7 @@ import { apiUrl } from '../api';
 import { CostPanel } from './CostPanel';
 import { StrategyPanel, type StrategyNote } from './StrategyPanel';
 import { currentEntries as currentNotes } from './contextView';
-import { FileText, Route, ShieldCheck } from 'lucide-react';
+import { FileText, FlaskConical, Route, ShieldCheck, Users } from 'lucide-react';
 import type { ApprovalRecordView } from '../CommApprovalsView';
 import { directEdit, fetchProblems, fetchStores, getVersion, listVersions, restoreVersion, runAgentStream, withdrawCampaign, copyCampaign, convertToFlowApi, type ConversionView, submitCampaignApi, runBucketSizing, fetchOffers, fetchCost, fetchFields, fetchLogos, fetchTrend, scopeNames, type LogoView, type TrendView, type CostReportView, type FieldSampleView, type Offer, type Stores, type Submission, type Withdrawal } from './api';
 import { fetchLinks, type BankLink } from '../LinksSection';
@@ -27,7 +27,7 @@ import { ChatPanel, type Cue } from './ChatPanel';
 import { mergeEvent, plainText } from './logic';
 import { SourcesContext, sourcesFromEntries } from './Citations';
 import { submittedStage } from './lifecycle';
-import { KIND_LABEL, isKind, kindOf, type CampaignKind } from './kind';
+import { KIND_LABEL, ROLLOUT_BRIEF, isKind, kindOf, type CampaignKind } from './kind';
 import { AnalyticsPanel } from './AnalyticsView';
 import { NodeDrawer } from './NodeDrawer';
 import { QuestionOverlay } from './QuestionOverlay';
@@ -101,13 +101,16 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
   // The flows this campaign became (Convert to flow), and the Convert box: its name and the note for the designer.
   const [conversions, setConversions] = useState<ConversionView[]>([]);
   const [converting, setConverting] = useState<'ask' | 'busy' | string | null>(null);
+  // Why a roll-out didn't start, shown under the header until dismissed.
+  const [rolloutError, setRolloutError] = useState<string | null>(null);
   const [convName, setConvName] = useState('');
   const [convNote, setConvNote] = useState('');
   const [withdrawing, setWithdrawing] = useState<'ask' | 'busy' | string | null>(null);
   const [submitting, setSubmitting] = useState<'ask' | 'busy' | string | null>(null);
   // Flow (always on) or campaign (one-time): stored on the item, or chosen just now for a new one.
   const kind: CampaignKind = isKind(stores.campaign?.kind) ? stores.campaign!.kind! : isKind(pendingIntent(sessionId)?.kind) ? pendingIntent(sessionId)!.kind! : kindOf(stores.campaign);
-  const noun = kind === 'flow' ? 'flow' : 'campaign';
+  // What the manager reads: an always-on item is a "journey" on screen (kind 'flow' inside; 2026-12-02).
+  const noun = kind === 'flow' ? 'journey' : 'campaign';
   // Canvas or Analytics (kept in the address as ?panel=analytics; ?view= means a view-only link).
   const [tab, setTabState] = useState<'canvas' | 'analytics'>(() => (new URLSearchParams(location.search).get('panel') === 'analytics' ? 'analytics' : 'canvas'));
   const setTab = (v: 'canvas' | 'analytics') => {
@@ -117,7 +120,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
     else u.searchParams.delete('panel');
     history.replaceState(null, '', u);
   };
-  const pauseLabel = kind === 'flow' ? 'Stop flow' : 'Stop campaign';
+  const pauseLabel = kind === 'flow' ? 'Stop journey' : 'Stop campaign';
   const [subStart, setSubStart] = useState('');
   const [subEnd, setSubEnd] = useState('');
   useEffect(() => {
@@ -537,7 +540,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
       )}
       <header className="cv-top">
         {!viewOnly && (
-          <button className="cv-back" onClick={onBack} title={kind === 'flow' ? 'All flows' : 'All campaigns'}>
+          <button className="cv-back" onClick={onBack} title={kind === 'flow' ? 'All journeys' : 'All campaigns'}>
             <ArrowLeft size={16} />
           </button>
         )}
@@ -558,14 +561,27 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
             {(scopeNames(stores.campaign?.scope, logos) ?? []).map((n) => (
               <span key={n} className="cv-scope-chip" title="The cards this is for">{n}</span>
             ))}
+            {stores.campaign?.testing && (
+              <span className="cc-flask" role="img" aria-label="Testing" title="Testing: a control group or an A/B test. Roll it out to everyone from the ⋯ menu once it has proved itself.">
+                <FlaskConical size={15} aria-hidden="true" />
+              </span>
+            )}
+            {rolloutError && (
+              <span className="cv-rollout-err" role="status">
+                {rolloutError}
+                <button aria-label="Dismiss" onClick={() => setRolloutError(null)}>
+                  <X size={12} />
+                </button>
+              </span>
+            )}
             {stores.campaign?.origin && (
-              <a className="cv-lineage" href={itemHref(stores.campaign.origin.fromId)} title={stores.campaign.origin.note ? `Note: ${stores.campaign.origin.note}` : 'The campaign this flow was converted from'}>
+              <a className="cv-lineage" href={itemHref(stores.campaign.origin.fromId)} title={stores.campaign.origin.note ? `Note: ${stores.campaign.origin.note}` : 'The campaign this journey was converted from'}>
                 <Route size={12} aria-hidden="true" /> Converted from {stores.campaign.origin.fromName}
               </a>
             )}
             {conversions.map((cv) => (
-              <a key={cv.toId} className="cv-lineage" href={itemHref(cv.toId)} title={cv.note ? `Note: ${cv.note}` : 'A flow made from this campaign'}>
-                <Route size={12} aria-hidden="true" /> Now a flow: {cv.toName}
+              <a key={cv.toId} className="cv-lineage" href={itemHref(cv.toId)} title={cv.note ? `Note: ${cv.note}` : 'A journey made from this campaign'}>
+                <Route size={12} aria-hidden="true" /> Now a journey: {cv.toName}
               </a>
             ))}
           </span>
@@ -594,16 +610,37 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
                   },
                 ]
               : []),
+            // In experiment mode (a control group or an A/B test): once convinced, roll it out to everyone (2026-12-02). A draft
+            // changes in this chat; a live one is locked, so a changed copy is designed as a new draft and opens.
+            ...(!viewOnly && stores.campaign?.testing
+              ? [
+                  {
+                    key: 'rollout',
+                    label: 'Roll out to everyone',
+                    icon: <Users size={15} />,
+                    disabled: busy,
+                    title: 'Remove the control groups and keep the winning version of each A/B test, so everyone who qualifies gets it. The Testing flag clears.',
+                    onSelect: async () => {
+                      if (!submission) return void send(ROLLOUT_BRIEF);
+                      const r = await fetch(apiUrl('/api/campaign/rollout'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId, tenantId: tenant.tenantId }) })
+                        .then((x) => x.json())
+                        .catch(() => ({ ok: false, error: 'Could not reach the server.' }));
+                      if (r.ok && r.sessionId) window.location.href = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/designer.html?c=${encodeURIComponent(r.sessionId)}&bank=${encodeURIComponent(tenant.tenantId)}`;
+                      else setRolloutError(String(r.error ?? 'Not rolled out.'));
+                    },
+                  },
+                ]
+              : []),
             // Campaigns are the sandbox: one that has run can become an always-on flow. The campaign itself stays as it is.
             ...(!viewOnly && kind === 'campaign' && stores.campaign
               ? [
                   {
                     key: 'convert',
-                    label: 'Convert to flow',
+                    label: 'Convert to journey',
                     icon: <Route size={15} />,
                     // Any campaign, at any stage, that has been designed.
                     disabled: busy || !stores.campaign.buckets.some((b) => (b.journey ?? []).length),
-                    title: 'Make this always on: a new flow, built from this campaign by the designer. This campaign stays as it is.',
+                    title: 'Make this always on: a new journey, built from this campaign by the designer. This campaign stays as it is.',
                     onSelect: () => {
                       setConvName(`${plan?.name || stores.campaign?.name || 'Campaign'}, always on`);
                       setConvNote('');
@@ -624,8 +661,8 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
             <div className="im cv-convert-modal" role="dialog" aria-modal="true" aria-labelledby="cv-convert-title">
               <header className="im-head">
                 <div>
-                  <h2 id="cv-convert-title">Convert to an always-on flow</h2>
-                  <p className="cv-convert-lede">The designer turns this campaign into a flow: people join as they become eligible, and it runs until you stop it. This campaign stays as it is.</p>
+                  <h2 id="cv-convert-title">Convert to an always-on journey</h2>
+                  <p className="cv-convert-lede">The designer turns this campaign into a journey: people join as they become eligible, and it runs until you stop it. This campaign stays as it is.</p>
                 </div>
                 <button className="fpm-x" onClick={() => setConverting(null)} aria-label="Close" disabled={converting === 'busy'}>
                   <X size={18} />
@@ -633,7 +670,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
               </header>
               <div className="im-body">
               <label className="cv-convert-field">
-                <span>Name of the flow</span>
+                <span>Name of the journey</span>
                 <input value={convName} onChange={(e) => setConvName(e.target.value)} disabled={converting === 'busy'} autoFocus />
               </label>
               <label className="cv-convert-field">
@@ -666,7 +703,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
                     window.location.href = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/designer.html?c=${encodeURIComponent(r.sessionId)}&bank=${encodeURIComponent(tenant.tenantId)}`;
                   }}
                 >
-                  {converting === 'busy' ? 'Converting…' : 'Convert to flow'}
+                  {converting === 'busy' ? 'Converting…' : 'Convert to journey'}
                 </button>
               </div>
             </div>
@@ -692,7 +729,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
         {/* The main action sits last, on the right: Submit for a ready campaign, Stop for a live one. */}
         {submission && !viewOnly && submittedStage(submission) !== 'ended' && (
           <span className="cv-del-wrap">
-            <button className="cv-btn" onClick={() => setWithdrawing((v) => (v ? null : 'ask'))} title={kind === 'flow' ? 'Stop the flow: nobody new joins; it can go live again' : 'Stop it: back to Draft, editable; you can submit it again'}>
+            <button className="cv-btn" onClick={() => setWithdrawing((v) => (v ? null : 'ask'))} title={kind === 'flow' ? 'Stop the journey: nobody new joins; it can go live again' : 'Stop it: back to Draft, editable; you can submit it again'}>
               {pauseLabel}
             </button>
             {withdrawing && (
@@ -733,7 +770,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
               <button
                 className="cv-btn cv-appr-wait"
                 onClick={() => window.dispatchEvent(new CustomEvent('cv:open-approvals', { detail: { sessionId } }))}
-                title={kind === 'flow' ? 'Every message must be approved by the bank before the flow can go live. Open Comm approvals.' : 'Every message must be approved by the bank before the campaign can be submitted. Open Comm approvals.'}
+                title={kind === 'flow' ? 'Every message must be approved by the bank before the journey can go live. Open Comm approvals.' : 'Every message must be approved by the bank before the campaign can be submitted. Open Comm approvals.'}
               >
                 <ShieldCheck size={14} /> Waiting for approvals ({notApproved})
               </button>
@@ -807,6 +844,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
           {/* Nothing floats over the canvas: the offer spend is on the entry card (and opens the full working); Strategy is in the header. */}
           {hasCanvas ? (
             <CampaignCanvas
+              tenantId={tenant.tenantId}
               campaign={plan}
               context={shown.context}
               changed={changedSet}
@@ -838,7 +876,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
             <div className="cv-canvas-empty dc-graph-wrap">
               <div>
                 <b>{busy ? 'Getting started…' : `Your ${noun} will appear here`}</b>
-                <p>The entry, one column per customer bucket, and each bucket's messages, laid out as a flow.</p>
+                <p>The entry, one column per customer bucket, and each bucket's messages, laid out as a diagram.</p>
               </div>
             </div>
           )}
@@ -890,7 +928,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
           live={live}
           busy={busy}
           cue={locked ? null : cue}
-          placeholder={viewOnly ? 'View-only link. Open the app with the password to make changes.' : submission ? (kind === 'flow' ? 'This flow is live and locked. Stop it to change it.' : 'Submitted for execution. This campaign is locked.') : viewing ? 'Viewing an old version. Go back to current to make changes.' : formQuestions.length ? 'Or reply in your own words…' : built ? 'Ask for a change, or point at any box on the canvas…' : 'Message the agent…'}
+          placeholder={viewOnly ? 'View-only link. Open the app with the password to make changes.' : submission ? (kind === 'flow' ? 'This journey is live and locked. Stop it to change it.' : 'Submitted for execution. This campaign is locked.') : viewing ? 'Viewing an old version. Go back to current to make changes.' : formQuestions.length ? 'Or reply in your own words…' : built ? 'Ask for a change, or point at any box on the canvas…' : 'Message the agent…'}
           onSend={(t) => send(t)}
           locked={!!viewing || locked}
           onShowFocus={showFocus}

@@ -54,7 +54,8 @@ describe('the two files', () => {
     saveContext('cd-a1', 'TEN-YES', s.context, dir);
     expect(readdirSync(sessionFolder('cd-a1', dir)).sort()).toEqual(['campaign.json', 'context.json']);
     const back = loadStores('cd-a1', dir);
-    expect(back.campaign).toEqual(s.campaign);
+    // saved with its Testing flag, worked out from the item (2026-12-02: this one has a control group)
+    expect(back.campaign).toEqual({ ...s.campaign, testing: true });
     expect(back.context).toEqual(s.context);
     const raw = readFileSync(join(sessionFolder('cd-a1', dir), 'campaign.json'), 'utf8');
     for (const w of ['behaviour', 'thesis', 'evidence', 'incentive', 'sql', 'segmentationLogic']) expect(raw).not.toContain(w);

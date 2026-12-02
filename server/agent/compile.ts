@@ -81,7 +81,13 @@ export function planToBlueprint(campaign: CampaignObject): CompileResult {
       campaignName: shell.name || 'Campaign',
       description: shell.description || '',
       goal: shell.goal ?? null,
-      entry: { ...entry, ...(open ? { repeat: { every: shell.membership!.refresh ?? 'weekly' } } : {}) },
+      // An event entry starts each customer the moment the event arrives: no audience pull, no refresh. Its `where`
+      // filters the event's own attributes, which the builder's entry node can't express; they stay on the campaign
+      // object and go to the engine with it (engineExport).
+      entry:
+        entry.kind === 'event'
+          ? { kind: 'event', eventCategory: entry.eventCategory, eventType: entry.eventType }
+          : { ...entry, ...(open ? { repeat: { every: shell.membership!.refresh ?? 'weekly' } } : {}) },
       steps: tail,
     },
     problems,

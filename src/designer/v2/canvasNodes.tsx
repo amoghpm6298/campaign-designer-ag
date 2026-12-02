@@ -7,6 +7,7 @@ import { Handle, NodeToolbar, Position } from '@xyflow/react';
 import { ChevronDown, ChevronRight, Pencil, Play, Sparkles } from 'lucide-react';
 import type { CostReportView, FieldSampleView, LogoView, Offer, SizingRun, TrendView } from './api';
 import { scopeNames } from './api';
+import { apiUrl } from '../api';
 import { withCites } from './Citations';
 import { kindOf } from './kind';
 import { atSentenceStart, capitaliseAt, fillFields, parseFields } from './personalFields';
@@ -414,7 +415,7 @@ function BucketCard({ data }: { data: CdNodeData }) {
           <b>Needs a closer look:</b> {info.insightCheck.reason}
         </p>
       )}
-      {!b.journey?.length && <div className="cv-bucket-pending">Journey not designed yet</div>}
+      {!b.journey?.length && <div className="cv-bucket-pending">Path not designed yet</div>}
     </div>
   );
 }
@@ -557,7 +558,7 @@ function CdNodeBody({ data }: { data: CdNodeData }) {
       body = (
         <Card cat="flow" icon="users" data={data} type="Everyone else · if no bucket matches">
           <div className="dc-node-label">Customers who match no bucket</div>
-          <p className="cv-bucket-p">{ee ? (ee.approach === 'journey' ? 'Get their own journey' : 'Get no messages. Checked against the buckets again at every refresh') : 'Not decided yet'}{data.why ? `: ${data.why}` : ''}</p>
+          <p className="cv-bucket-p">{ee ? (ee.approach === 'journey' ? 'Get their own path' : 'Get no messages. Checked against the buckets again at every refresh') : 'Not decided yet'}{data.why ? `: ${data.why}` : ''}</p>
         </Card>
       );
       return (
@@ -888,8 +889,28 @@ export interface EntryInfo {
   buckets: number;
   logos: LogoView[];
   trend: TrendView | null;
+  /** The bank, for the trigger event's counts. */
+  tenantId?: string;
 }
 export const EntryContext = createContext<EntryInfo | null>(null);
+
+/** How many customers had an event in the last 30 days (the Events page's counts), or null while unknown. */
+function useEventCount(name: string | undefined): number | null {
+  const info = useContext(EntryContext);
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    if (!name || !info?.tenantId) return setN(null);
+    let live = true;
+    fetch(apiUrl(`/api/events?tenantId=${encodeURIComponent(info.tenantId)}`))
+      .then((r) => r.json())
+      .then((d: { events?: { name: string; stats?: { customers30: number } | null }[] }) => live && setN(d.events?.find((e) => e.name === name)?.stats?.customers30 ?? null))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [name, info?.tenantId]);
+  return n;
+}
 
 function EntryBody({ c, refresh }: { c: CNodeData['campaign']; refresh: string | null }) {
   const info = useContext(EntryContext);
@@ -897,10 +918,13 @@ function EntryBody({ c, refresh }: { c: CNodeData['campaign']; refresh: string |
   const goal = c?.goalLine || (c?.goal ? `Success: ${c.goal.eventType}` : c?.name || 'Eligible customers');
   const reachesElse = c?.everyoneElse?.approach === 'journey';
   const [sqlPanel, setSqlPanel] = useState<'sql' | 'test' | null>(null);
+  // Started by an event the bank sends (2026-12-02): each customer joins as it happens, not on a refresh.
+  const ev = c?.entry?.kind === 'event' ? c.entry : null;
+  const evCount = useEventCount(ev?.eventType);
   return (
     <>
       <div className="cv-entry-head">
-        <span className={`cv-mode-tag ${flow ? 'rec' : 'once'}`}>{flow ? `Always on · joins ${refresh ?? 'weekly'}` : 'One-time'}</span>
+        <span className={`cv-mode-tag ${flow ? 'rec' : 'once'}`}>{flow ? (ev ? 'Always on · joins as it happens' : `Always on · joins ${refresh ?? 'weekly'}`) : ev ? 'One-time · joins as it happens' : 'One-time'}</span>
       </div>
       <div className="dc-node-label cv-entry-goal" title={c?.description || undefined}>
         {goal}
@@ -924,6 +948,23 @@ function EntryBody({ c, refresh }: { c: CNodeData['campaign']; refresh: string |
           </div>
         )}
       </div>
+      {ev && (
+        <div className="cv-entry-box cv-entry-event">
+          <span className="cv-entry-box-h">Starts when</span>
+          <b className="cv-entry-event-name">{ev.eventType}</b>
+          {!!ev.where?.length && (
+            <ul className="cv-entry-rule">
+              {ev.where.map((w) => (
+                <li key={w.attribute + w.operator}>
+                  {w.attribute} {w.operator} {Array.isArray(w.value) ? w.value.join(', ') : typeof w.value === 'number' ? w.value.toLocaleString('en-IN') : w.value}
+                </li>
+              ))}
+            </ul>
+          )}
+          {evCount != null && <span className="cv-entry-sub">{evCount.toLocaleString('en-IN')} customers had it in the last 30 days{ev.where?.length ? ', before the filter' : ''}</span>}
+          {!flow && <span className="cv-entry-sub">Customers join when it happens between the start and end dates.</span>}
+        </div>
+      )}
       {/* Who is eligible within those cards: the entry rule in plain words, and the query that counted the target. */}
       {c?.scope && (
         <div className="cv-entry-box">

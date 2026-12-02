@@ -106,7 +106,7 @@ export function ChatPanel({
         {!turns.length && (
           <div className="cv-empty">
             <h2>What should this campaign achieve?</h2>
-            <p>Say it in a sentence. The agent asks a few questions, splits your customers into behavioural buckets, and builds one campaign with a journey for each. Change anything afterwards by asking here.</p>
+            <p>Say it in a sentence. The agent asks a few questions, splits your customers into behavioural buckets, and builds one campaign with a path for each. Change anything afterwards by asking here.</p>
             {STARTERS.map((s) => (
               <button key={s} className="v2-chip" onClick={() => onSend(s)}>
                 {s}

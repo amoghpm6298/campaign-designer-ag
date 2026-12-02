@@ -36,6 +36,13 @@ export const FLAG_LABELS: Record<FlagName, string> = {
 
 export type AnswerType = 'yesno' | 'single' | 'multi';
 
+/** A filter on a trigger event's own attributes: "product is Personal loan", "amount at least 10000". */
+export interface EventWhere {
+  attribute: string;
+  operator: 'is' | 'is not' | 'is any of' | 'at least' | 'at most';
+  value: string | number | string[];
+}
+
 export interface AgentQuestion {
   id: string;
   aspect: string;
@@ -74,11 +81,20 @@ export interface CampaignObject {
   description?: string;
   /** The event that proves success. Exits anyone who reaches it. */
   goal: { eventCategory: string; eventType: string; conditions?: BpCondition[] } | null;
-  /** Who is eligible at all: everyone who has not reached the goal yet. */
-  entry: { kind: 'audience'; entity: string; conditions?: BpCondition[]; groups?: BpAudienceGroup[] } | null;
+  /**
+   * How customers come in. Audience: who is eligible at all (everyone who has not reached the goal yet), pulled at
+   * launch (a campaign) or on the refresh (a journey). Event (2026-12-02): a customer joins the moment the bank sends
+   * one of its library events (server/eventLibrary.ts), optionally only when its attributes match (`where`).
+   */
+  entry:
+    | { kind: 'audience'; entity: string; conditions?: BpCondition[]; groups?: BpAudienceGroup[] }
+    | { kind: 'event'; eventCategory: string; eventType: string; where?: EventWhere[] }
+    | null;
   /** Locked: membership fixed at launch. Open: newly matching customers join on the refresh cadence. */
   membership: { type: 'locked' | 'open'; refresh?: 'daily' | 'weekly' | 'monthly' } | null;
   buckets: CampaignBucket[];
+  /** In experiment mode (a control group or an A/B test). Set on every save from the item itself (campaignFiles.isTesting). */
+  testing?: boolean;
   /** What customers in no bucket get: a journey, or deliberately nothing. */
   everyoneElse: { approach: 'journey' | 'none'; journey?: BpStep[] } | null;
   /**

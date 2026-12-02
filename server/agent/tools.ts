@@ -5,9 +5,9 @@
 // stage gate.
 
 import { AGENT_TOOLS, runTool, type ToolDef } from '../agentTools';
-import { kindOf } from '../../src/designer/v2/kind';
 import { CONDITION, STEP_DEF } from './journeySchema';
 import { buildFromBlueprint } from '../blueprint';
+import { findEvent, liveEvents, usableEventCategories } from '../eventLibrary';
 import { buildCampaignProposal } from '../../agent-proto/campaignFields';
 import { validateCampaignGraph } from '../../agent-proto/validate';
 import { bankContext } from '../knowledge';
@@ -58,6 +58,10 @@ const GROUP = {
   required: ['entity'],
 } as const;
 
+/** Operators for a trigger event's attribute filters. */
+const WHERE_OPS = ['is', 'is not', 'is any of', 'at least', 'at most'] as const;
+
+
 const BASE_TOOLS: ToolDef[] = [
   {
     name: 'ask_questions',
@@ -106,7 +110,21 @@ const BASE_TOOLS: ToolDef[] = [
         goalLine: { type: 'string', description: 'The goal in one short line for the canvas, in the manager\'s words, at most 70 characters: e.g. "Get lapsed ACE cardholders spending again".' },
         scope: { type: 'object', description: 'Which card logos it is for (or use set_scope): {logos: [ids or names]} or {all: true}.', properties: { all: { type: 'boolean' }, logos: { type: 'array', items: { type: 'string' } } } },
         goal: { type: 'object', properties: { eventCategory: { type: 'string' }, eventType: { type: 'string' }, conditions: { type: 'array', items: CONDITION } }, required: ['eventCategory', 'eventType'] },
-        entry: { type: 'object', properties: { entity: { type: 'string' }, conditions: { type: 'array', items: CONDITION }, groups: { type: 'array', items: GROUP } }, required: ['entity'] },
+        entry: {
+          type: 'object',
+          description: 'How customers come in. EITHER an audience {entity, conditions[], groups[]} (who is eligible, pulled at launch or on the refresh), OR an event {event, where[]}: a customer joins the moment the bank sends that event (a name from list_event_types events, never an outcome from data), optionally only when its attributes match.',
+          properties: {
+            entity: { type: 'string' },
+            conditions: { type: 'array', items: CONDITION },
+            groups: { type: 'array', items: GROUP },
+            event: { type: 'string', description: 'The trigger event, by its name in the bank\'s library, e.g. "Application Abandoned".' },
+            where: {
+              type: 'array',
+              description: 'Filters on the event\'s own attributes, e.g. {attribute: "product", operator: "is", value: "Personal loan"}.',
+              items: { type: 'object', properties: { attribute: { type: 'string' }, operator: { type: 'string', enum: [...WHERE_OPS] }, value: { anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'array', items: { type: 'string' } }] } }, required: ['attribute', 'operator', 'value'] },
+            },
+          },
+        },
         membership: { type: 'object', description: 'Set by the app from the kind (a flow is open, a campaign locked). In a flow you may change only its refresh: {type: "open", refresh}.', properties: { type: { type: 'string', enum: ['locked', 'open'] }, refresh: { type: 'string', enum: ['daily', 'weekly', 'monthly'] } }, required: ['type'] },
         everyoneElse: { type: 'object', properties: { approach: { type: 'string', enum: ['journey', 'none'] }, journey: STEPS }, required: ['approach'] },
         schedule: {
@@ -130,7 +148,7 @@ const BASE_TOOLS: ToolDef[] = [
     name: 'edit_campaign',
     title: 'Editing the campaign',
     description:
-      'Change campaign settings in the CAMPAIGN OBJECT, saved straight to file. Execution fields only; send only what you are changing. name, description; goal {eventCategory, eventType} = the event that proves success (your goal checks take out anyone who reaches it); entry = who is eligible at all (everyone who has not reached the goal yet), as {entity, conditions[], groups[]} using real attributes; membership: set by the app from the kind; in a flow you may change its refresh {type: "open", refresh: daily|weekly|monthly}; everyoneElse {approach: "journey" | "none", journey: steps[]} for customers who match no bucket. afterJourney {no_response, not_reachable, declined, converted: days | "leave"} and maxAttempts (the stopping rule): flows only. budgetCap = the most the campaign may spend on offers, in rupees (null for none). Reasons and notes go in the context (add_context), not here.',
+      'Change campaign settings in the CAMPAIGN OBJECT, saved straight to file. Execution fields only; send only what you are changing. name, description; goal {eventCategory, eventType} = the event that proves success (your goal checks take out anyone who reaches it); entry = how customers come in: an audience {entity, conditions[], groups[]} using real attributes (who is eligible at all: everyone who has not reached the goal yet), or an event {event, where[]} from the bank\'s library (each customer joins the moment it happens); membership: set by the app from the kind; in a flow you may change its refresh {type: "open", refresh: daily|weekly|monthly}; everyoneElse {approach: "journey" | "none", journey: steps[]} for customers who match no bucket. afterJourney {no_response, not_reachable, declined, converted: days | "leave"} and maxAttempts (the stopping rule): flows only. budgetCap = the most the campaign may spend on offers, in rupees (null for none). Reasons and notes go in the context (add_context), not here.',
     input_schema: {
       type: 'object',
       properties: {
@@ -139,7 +157,21 @@ const BASE_TOOLS: ToolDef[] = [
         goalLine: { type: 'string', description: 'The goal in one short line for the canvas, in the manager\'s words, at most 70 characters: e.g. "Get lapsed ACE cardholders spending again".' },
         scope: { type: 'object', description: 'Which card logos it is for (or use set_scope): {logos: [ids or names]} or {all: true}.', properties: { all: { type: 'boolean' }, logos: { type: 'array', items: { type: 'string' } } } },
         goal: { type: 'object', properties: { eventCategory: { type: 'string' }, eventType: { type: 'string' }, conditions: { type: 'array', items: CONDITION } }, required: ['eventCategory', 'eventType'] },
-        entry: { type: 'object', properties: { entity: { type: 'string' }, conditions: { type: 'array', items: CONDITION }, groups: { type: 'array', items: GROUP } }, required: ['entity'] },
+        entry: {
+          type: 'object',
+          description: 'How customers come in. EITHER an audience {entity, conditions[], groups[]} (who is eligible, pulled at launch or on the refresh), OR an event {event, where[]}: a customer joins the moment the bank sends that event (a name from list_event_types events, never an outcome from data), optionally only when its attributes match.',
+          properties: {
+            entity: { type: 'string' },
+            conditions: { type: 'array', items: CONDITION },
+            groups: { type: 'array', items: GROUP },
+            event: { type: 'string', description: 'The trigger event, by its name in the bank\'s library, e.g. "Application Abandoned".' },
+            where: {
+              type: 'array',
+              description: 'Filters on the event\'s own attributes, e.g. {attribute: "product", operator: "is", value: "Personal loan"}.',
+              items: { type: 'object', properties: { attribute: { type: 'string' }, operator: { type: 'string', enum: [...WHERE_OPS] }, value: { anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'array', items: { type: 'string' } }] } }, required: ['attribute', 'operator', 'value'] },
+            },
+          },
+        },
         membership: { type: 'object', description: 'Set by the app from the kind (a flow is open, a campaign locked). In a flow you may change only its refresh: {type: "open", refresh}.', properties: { type: { type: 'string', enum: ['locked', 'open'] }, refresh: { type: 'string', enum: ['daily', 'weekly', 'monthly'] } }, required: ['type'] },
         everyoneElse: { type: 'object', properties: { approach: { type: 'string', enum: ['journey', 'none'] }, journey: STEPS }, required: ['approach'] },
         schedule: {
@@ -402,33 +434,11 @@ export function toolsFor(warehouse: boolean, incentives = false, kind: 'flow' | 
   const extra = [...(warehouse ? WAREHOUSE_TOOLS : []), ...(incentives ? INCENTIVE_TOOLS : [])];
   const i = BASE_TOOLS.findIndex((t) => t.name === 'build_campaign');
   const all = extra.length ? [...BASE_TOOLS.slice(0, i), ...extra, ...BASE_TOOLS.slice(i)] : BASE_TOOLS;
-  return kind === 'flow' ? all.map(forFlow) : all;
+  // Both kinds can experiment (Nimit, 2026-12-02): journeys and campaigns get the same tools.
+  void kind;
+  return all;
 }
 
-/**
- * A flow's copy of a tool (Nimit, 2026-12-02: experimenting belongs to campaigns). The flow designer never reads
- * about experiments or control groups: no experiment step, no arms, hypothesis, successMetric or tests, no
- * holdoutPct, and the descriptions without them. (The tools refuse both on a flow anyway: server/agent/state.ts.)
- */
-const FLOW_DROP = new Set(['holdoutPct', 'hypothesis', 'successMetric', 'tests', 'arms']);
-const flowText = (t: string) =>
-  t
-    .replace(/, holdoutPct \([^)]*\)/g, '')
-    .replace(/; each experiment with its hypothesis and successMetric/g, '')
-    .replace(/, or an experiment's hypothesis and successMetric,/g, '')
-    .replace(/its holdout split and journey/g, 'its journey');
-function flowSchema(v: unknown): unknown {
-  if (Array.isArray(v)) return v.filter((x) => x !== 'experiment').map(flowSchema);
-  if (!v || typeof v !== 'object') return typeof v === 'string' ? flowText(v) : v;
-  const out: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
-    if (k === 'properties' && x && typeof x === 'object') out[k] = Object.fromEntries(Object.entries(x as Record<string, unknown>).filter(([p]) => !FLOW_DROP.has(p)).map(([p, y]) => [p, flowSchema(y)]));
-    else if (k === 'required' && Array.isArray(x)) out[k] = x.filter((p) => !FLOW_DROP.has(String(p)));
-    else out[k] = flowSchema(x);
-  }
-  return out;
-}
-const forFlow = (t: ToolDef): ToolDef => ({ ...t, description: flowText(t.description), input_schema: flowSchema(t.input_schema) as ToolDef['input_schema'] });
 
 const LOOKUP_DONE: Record<string, string> = {
   list_event_types: 'Looked up trigger events',
@@ -614,6 +624,12 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
         const parsed = parseScope(input.scope, logosFor(env.tenant));
         if ('error' in parsed) return { state, ok: false, forModel: `Not saved: ${parsed.error}`, summary: parsed.error };
         input = { ...input, scope: parsed.value };
+      }
+      // An entry on an event: checked against the bank's library, its filters against the event's attributes.
+      if (input.entry && typeof input.entry === 'object' && (input.entry as { event?: unknown }).event !== undefined) {
+        const r = eventEntry(env.tenant.tenantId, input.entry as Record<string, unknown>);
+        if ('error' in r) return { state, ok: false, forModel: `Not saved: ${r.error}`, summary: 'Unknown trigger event' };
+        input = { ...input, entry: r.entry };
       }
       const res = updateCampaign(state, input);
       if (res.error) return { state, ok: false, forModel: `Not saved: ${res.error}`, summary: res.error };
@@ -881,15 +897,40 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
         return { state, ok: true, summary: 'Already fetched this turn', result: env.lookupCache.get(key), forModel: 'You already have this result above in this turn. Use it.' };
       }
       const run = runTool(name, input ?? {}, { tenant: env.tenant });
-      // A flow has no experiments: its step-type list leaves the Experiment step out.
-      if (name === 'list_step_types' && kindOf(state.campaign) === 'flow') {
-        const r = run.result as { nodeTypes?: { type?: string }[] } | undefined;
-        if (Array.isArray(r?.nodeTypes)) run.result = { ...r, nodeTypes: r.nodeTypes.filter((x) => x.type !== 'RANDOM_SPLIT') };
-      }
       env.lookupCache.set(key, run.result);
       return { state, ok: run.ok, summary: run.summary, result: run.result, forModel: JSON.stringify(run.result) };
     }
   }
+}
+
+/** {event, where[]} from the designer, as a stored event entry; refused with the reason when it isn't real. */
+export function eventEntry(tenantId: string, e: Record<string, unknown>): { entry: Record<string, unknown> } | { error: string } {
+  const ev = findEvent(tenantId, String(e.event ?? ''));
+  const names = () => liveEvents(tenantId).map((x) => x.name).join(', ');
+  if (!ev) return { error: `"${String(e.event)}" is not in the bank's event library. A journey or campaign can start on: ${names()}. Account-level facts (salary credited, account opened, autopay set up) can't start one: use an audience entry for those.` };
+  if (ev.status === 'retired') return { error: `"${ev.name}" is retired in the bank's library: nothing new may start on it. Choose another: ${names()}.` };
+  const where: { attribute: string; operator: string; value: unknown }[] = [];
+  for (const w of (Array.isArray(e.where) ? e.where : []) as Record<string, unknown>[]) {
+    const attr = ev.attributes.find((a) => a.name.toLowerCase() === String(w?.attribute ?? '').toLowerCase());
+    if (!attr) return { error: `"${ev.name}" has no attribute "${String(w?.attribute)}". Its attributes: ${ev.attributes.map((a) => a.name).join(', ') || 'none'}.` };
+    const op = String(w.operator ?? 'is');
+    if (!(WHERE_OPS as readonly string[]).includes(op)) return { error: `Unknown operator "${op}": use ${WHERE_OPS.join(', ')}.` };
+    if ((op === 'at least' || op === 'at most') && attr.type !== 'number') return { error: `"${attr.name}" is not a number, so "${op}" doesn't apply.` };
+    const vals = Array.isArray(w.value) ? (w.value as unknown[]).map(String) : [String(w.value ?? '')];
+    if (attr.values?.length) {
+      const bad = vals.filter((v) => !attr.values!.some((x) => x.toLowerCase() === v.toLowerCase()));
+      if (bad.length) return { error: `"${attr.name}" takes ${attr.values.join(', ')}; not ${bad.join(', ')}.` };
+    }
+    // A yes/no attribute is stored as true or false, whatever words were used ("no", "No", "false").
+    if (attr.type === 'yes/no') {
+      const yes = /^(yes|true|y|1)$/i.test(vals[0]);
+      if (!yes && !/^(no|false|n|0)$/i.test(vals[0])) return { error: `"${attr.name}" is yes or no; not "${vals[0]}".` };
+      where.push({ attribute: attr.name, operator: op === 'is not' ? 'is not' : 'is', value: yes ? 'yes' : 'no' });
+      continue;
+    }
+    where.push({ attribute: attr.name, operator: op, value: attr.type === 'number' ? Number(vals[0]) : op === 'is any of' ? vals : vals[0] });
+  }
+  return { entry: { kind: 'event', eventCategory: ev.category, eventType: ev.name, ...(where.length ? { where } : {}) } };
 }
 
 export function buildCampaign(state: AgentState, env: ToolEnv): ToolOutcome {
@@ -907,6 +948,7 @@ export function buildCampaign(state: AgentState, env: ToolEnv): ToolOutcome {
       availableChannels: env.availableChannels,
       templateLibraryAccess: env.tenant.templateLibraryAccess === 'synthetic-demo' ? 'synthetic-demo' : 'unavailable',
       signals: signalsFor(env.tenant),
+      events: usableEventCategories(env.tenant.tenantId),
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

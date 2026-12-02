@@ -346,6 +346,14 @@ export function agentApiPlugin(): Plugin {
             }
           }
           // A new editable draft from an existing campaign.
+          // Roll a journey or campaign in experiment mode out to everyone: the designer removes its control groups and
+          // keeps each test's winner (a live one: on a changed copy, as a new draft).
+          if (url === '/api/campaign/rollout' && req.method === 'POST') {
+            const ro = await load('rollout.ts');
+            const body = (await readBody(req)) as { sessionId?: string; tenantId?: string };
+            const r = await (ro.rollOut as (s: string, t: string) => Promise<{ ok: boolean }>)(String(body.sessionId ?? ''), String(body.tenantId ?? ''));
+            return send(res, r.ok ? 200 : 400, r);
+          }
           if (url === '/api/campaign/copy' && req.method === 'POST') {
             const files = await load('campaignFiles.ts');
             const body = (await readBody(req)) as { sessionId?: string; tenantId?: string };
@@ -372,6 +380,12 @@ export function agentApiPlugin(): Plugin {
             } catch (e) {
               return send(res, 200, { spec: null, results: {}, error: (e as Error).message });
             }
+          }
+          // The bank's event library, with how many arrived in the last 30 days (the Events page).
+          if (url === '/api/events' && req.method === 'GET') {
+            const ev = await load('eventLibrary.ts');
+            const tenantId = new URL(req.url ?? '', 'http://x').searchParams.get('tenantId') ?? '';
+            return send(res, 200, (ev.eventsWithStats as (t: string) => unknown)(tenantId));
           }
           // The bank's card logos, with card counts (the Card logos page).
           if (url === '/api/logos' && req.method === 'GET') {
@@ -625,7 +639,7 @@ export function agentApiPlugin(): Plugin {
             const C = await load('analyst/changes.ts');
             const q = new URL(req.url ?? '', 'http://x').searchParams;
             const [t, tab, item] = [q.get('tenantId') ?? '', q.get('tab') ?? '', q.get('itemId') ?? ''];
-            if (!['offerings', 'links', 'knowledge', 'catalogue'].includes(tab)) return send(res, 400, { error: 'Unknown tab.' });
+            if (!['offerings', 'links', 'knowledge', 'catalogue', 'events'].includes(tab)) return send(res, 400, { error: 'Unknown tab.' });
             return send(res, 200, item ? { versions: (C.versionsOf as (a: string, b: string, c: string) => unknown)(t, tab, item) } : { changes: (C.recentChanges as (a: string, b: string) => unknown)(t, tab) });
           }
           if (url === '/api/changes/restore' && req.method === 'POST') {

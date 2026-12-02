@@ -53,7 +53,7 @@ const PRODUCT_LOOK: Record<string, { Icon: LucideIcon; tone: string }> = {
 };
 
 export function IntentModal({ tenantId, kind = 'campaign', initialBrief, onPick, onClose }: { tenantId: string; kind?: CampaignKind; initialBrief?: string; onPick: (c: IntentChoice) => void; onClose: () => void }) {
-  const noun = kind === 'flow' ? 'flow' : 'campaign';
+  const noun = kind === 'flow' ? 'journey' : 'campaign';
   const [intent, setIntent] = useState<CampaignIntent | null>(null);
   const [products, setProducts] = useState<ProductLite[] | null>(null);
   const [productId, setProductId] = useState('');
@@ -131,7 +131,7 @@ export function IntentModal({ tenantId, kind = 'campaign', initialBrief, onPick,
                         <Icon size={20} />
                       </span>
                       <b>{intentLabel(k, kind)}</b>
-                      <span>{kind === 'flow' && k === 'other' ? 'Any other always-on credit card flow. Describe it in your own words.' : i.hint}</span>
+                      <span>{kind === 'flow' && k === 'other' ? 'Any other always-on credit card journey. Describe it in your own words.' : i.hint}</span>
                     </button>
                   );
                 })}

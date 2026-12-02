@@ -11,7 +11,7 @@ import { AgentStar } from './AgentStar';
 const EXAMPLE: Partial<Record<Tab, string>> = {
   benefits: 'Build a dashboard of what each benefit costs us, by card and by month',
   offers: 'Build a dashboard of offer take-up and cost, by offer and by card',
-  flows: 'Build a dashboard of how my live flows convert against control, week by week',
+  flows: 'Build a dashboard of how my live journeys convert, week by week',
   campaigns: 'Build a dashboard comparing my campaigns: reach, opens and conversion against control',
 };
 

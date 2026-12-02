@@ -943,6 +943,16 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .lg-card dt { color: var(--text-faint, #667085); }
 .lg-card dd { margin: 0; color: var(--text, #101828); line-height: 1.4; }
 .lg-card ul { margin: 0; padding-left: 16px; }
+/* Events (2026-12-02): the bank's event library, in the Accounts & cards card style. */
+.ev-asof { margin: 4px 0 0; font-size: 13px; color: var(--text-muted, #475467); }
+.ev-desc { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-muted, #475467); }
+.ev-card dl { grid-template-columns: 90px 1fr; }
+.ev-use { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text, #101828); padding: 8px 10px; border-left: 3px solid var(--accent, #0a66f0); background: var(--accent-wash, #eef4ff); border-radius: 0 8px 8px 0; }
+.ev-use b { font-weight: 600; margin-right: 4px; }
+.ev-none { color: var(--text-faint, #667085); }
+.ev-attrs { display: flex; flex-wrap: wrap; gap: 6px; }
+.ev-attr { display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border, #e4e7ec); background: var(--surface-subtle, #f9fafb); font-size: 12px; }
+.ev-attr i { font-style: normal; font-size: 11px; color: var(--text-faint, #667085); }
 .lg-sub { display: block; font-size: 12px; color: var(--text-faint, #667085); }
 /* Which cards / Who's eligible: callouts of their own on the entry card. */
 .cv-entry-box { margin: 8px 0 0; padding: 9px 11px; border: 1px solid var(--border, #e4e7ec); border-radius: 10px; background: var(--surface-subtle, #f9fafb); }
@@ -1151,3 +1161,22 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 
 /* The chosen filters, side by side, together at the right of the status row. */
 .cv-filter-group { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 6px; }
+
+/* Entry card: started by an event the bank sends (2026-12-02). */
+.cv-entry-event .cv-entry-event-name { font-size: 14px; color: var(--text, #101828); }
+.cv-entry-event .cv-entry-sub { display: block; margin-top: 2px; }
+/* Events: 14 groups don't fit one tab row, so they are chips that wrap (2026-12-02). */
+.lg-tabs.ev-tabs { flex-wrap: wrap; gap: 6px; border-bottom: 0; }
+.lg-tabs.ev-tabs button { padding: 5px 11px; font-size: 13px; border: 1px solid var(--border, #e4e7ec); border-radius: 999px; margin: 0; }
+.lg-tabs.ev-tabs button:hover { border-color: var(--accent, #0a66f0); color: var(--accent, #0a66f0); }
+.lg-tabs.ev-tabs button.on { border-color: var(--accent, #0a66f0); background: var(--accent-wash, #eef4ff); }
+
+/* Experiment mode (2026-12-02): a Testing badge on cards and a Testing tab on the list pages. */
+.cc-badges { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.cc-testing { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: #6d28d9; background: #f5f3ff; border: 1px solid #ddd6fe; }
+.cv-states button.st-testing { display: inline-flex; align-items: center; gap: 5px; }
+.cv-rollout-err { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--danger, #b42318); }
+.cv-rollout-err button { border: 0; background: none; cursor: pointer; color: inherit; padding: 0; }
+.cc-flask { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: #6d28d9; }
+.cc-product.cc-more { color: var(--text-muted, #667085); background: transparent; border-style: dashed; }
+.lg-tabs.ev-tabs button.ev-more { border-style: dashed; color: var(--accent, #0a66f0); }

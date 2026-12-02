@@ -135,16 +135,18 @@ describe('direct edits and restore (code only, no model)', () => {
     expect(r1.campaign!.membership).toEqual({ type: 'open', refresh: 'weekly' });
     expect(r1.version!.summary).toBe('Refresh: one-time → recurring, weekly');
     expect(r1.timeline!.note).toMatch(/Changed directly/);
-    // now recurring (a flow): a control group is refused
-    expect(directEdit('cd-d1', 'TEN-YES', { op: 'holdout', bucketId: 'fresh', pct: 10 }).error).toMatch(/a flow has no control group/);
+    // now recurring (a journey): a control group is allowed too (2026-12-02: journeys and campaigns both experiment)
+    const r5 = directEdit('cd-d1', 'TEN-YES', { op: 'holdout', bucketId: 'fresh', pct: 10 });
+    expect(r5.ok).toBe(true);
+    expect(r5.campaign!.buckets[0].holdoutPct).toBe(10);
 
     // Only those fields changed; the other bucket is untouched.
     expect(r1.campaign!.buckets[1]).toEqual(s.campaign.buckets[1]);
     // The ids stay put through direct edits.
     expect(stepId({ ...s, campaign: r1.campaign! }, 0, (j) => j[1])).toBe(testId);
     // A starting version, then one per edit (the refused split made none).
-    expect(listVersions('cd-d1').map((v) => v.source)).toEqual(['migration', 'direct', 'direct', 'direct', 'direct']);
-    expect(loadStores('cd-d1').context!.entries.filter((e) => e.kind === 'note').length).toBe(4);
+    expect(listVersions('cd-d1').map((v) => v.source)).toEqual(['migration', 'direct', 'direct', 'direct', 'direct', 'direct']);
+    expect(loadStores('cd-d1').context!.entries.filter((e) => e.kind === 'note').length).toBe(5);
   });
 
   it('restore brings back an old version as a new one', () => {
@@ -157,7 +159,10 @@ describe('direct edits and restore (code only, no model)', () => {
     expect(r.campaign).toEqual(s.campaign);
     expect(r.version!.n).toBe(3);
     expect(r.version!.summary).toMatch(/^Restored v1/);
-    expect(loadStores('cd-d1').campaign).toEqual(s.campaign);
+    // saved with its Testing flag (2026-12-02), worked out from the item: the restored v1 has a control group or a test
+    const { testing, ...saved } = loadStores('cd-d1').campaign!;
+    expect(saved).toEqual(s.campaign);
+    expect(testing).toBe(true);
     expect(getVersion('cd-d1', 2)!.campaign.buckets[0].holdoutPct).toBe(25);
     expect(restoreVersion('cd-d1', 'TEN-YES', 99).ok).toBe(false);
   });

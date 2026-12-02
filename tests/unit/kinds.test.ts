@@ -124,7 +124,7 @@ describe('the designer gets only its own kind\'s rules', () => {
 
 describe('starting points in the new-item popup', () => {
   it('are written for the kind: flows by days from joining, campaigns by a window', () => {
-    for (const list of Object.values(BRIEF_SUGGESTIONS.flow)) for (const s of list) expect(s.brief).toMatch(/always-on .*flow/i);
+    for (const list of Object.values(BRIEF_SUGGESTIONS.flow)) for (const s of list) expect(s.brief).toMatch(/always-on .*journey/i); // flows are "journeys" on screen since 2026-12-02
     for (const list of Object.values(BRIEF_SUGGESTIONS.flow)) for (const s of list) expect(s.brief).toMatch(/of joining|before|join/);
     for (const list of Object.values(BRIEF_SUGGESTIONS.campaign)) for (const s of list) expect(s.brief).toMatch(/one-time|campaign/i);
   });

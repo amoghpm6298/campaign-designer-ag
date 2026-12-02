@@ -132,7 +132,7 @@ function liveItems(tenantId: string) {
 function fingerprint(tenantId: string, bank: string): string {
   const { flows, incentives } = liveItems(tenantId);
   return createHash('sha1')
-    .update(JSON.stringify([6, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
+    .update(JSON.stringify([7, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
     .digest('hex');
 }
 
@@ -161,6 +161,33 @@ export function ensureResults(tenantId: string): string | null {
   renameSync(tmp, path);
   writeFileSync(metaPath, JSON.stringify({ key, builtAt: new Date().toISOString() }));
   return path;
+}
+
+/**
+ * For an item started by an event: each customer who had it in the window (matching its filters), with the day of
+ * their first one. Null for an audience entry, or a warehouse with no events table.
+ */
+function eventJoins(db: DatabaseSync, entry: unknown, win: { from: string; to: string }): Map<string, string> | null {
+  const e = entry as { kind?: string; eventType?: string; where?: { attribute: string; operator: string; value: unknown }[] } | null;
+  if (e?.kind !== 'event' || !e.eventType) return null;
+  const q = (v: unknown) => `'${String(v).replace(/'/g, "''")}'`;
+  const conds = (e.where ?? []).map((w) => {
+    const col = `json_extract(attributes, ${q(`$."${w.attribute.replace(/"/g, '')}"`)})`;
+    if (w.operator === 'at least') return `${col} >= ${Number(w.value) || 0}`;
+    if (w.operator === 'at most') return `${col} <= ${Number(w.value) || 0}`;
+    // yes/no attributes are JSON true/false in the events table (json_extract gives 1/0).
+    if (w.value === 'yes' || w.value === 'no') return `${col} ${w.operator === 'is not' ? '<>' : '='} ${w.value === 'yes' ? 1 : 0}`;
+    const vals = (Array.isArray(w.value) ? w.value : [w.value]).map(q).join(', ');
+    return w.operator === 'is not' ? `COALESCE(${col}, '') NOT IN (${vals})` : `${col} IN (${vals})`;
+  });
+  try {
+    const rows = db
+      .prepare(`SELECT customer_id AS id, MIN(occurred_at) AS d FROM wh.events WHERE event = ? AND occurred_at BETWEEN ? AND ?${conds.map((c) => ` AND ${c}`).join('')} GROUP BY customer_id`)
+      .all(e.eventType, win.from, win.to) as { id: string; d: string }[];
+    return new Map(rows.map((r) => [String(r.id), String(r.d).slice(0, 10)]));
+  } catch {
+    return null;
+  }
 }
 
 function build(tenantId: string, bank: string, file: string): void {
@@ -198,6 +225,8 @@ function build(tenantId: string, bank: string, file: string): void {
     const views = bucketContext((context?.entries ?? []) as Parameters<typeof bucketContext>[0]);
     const scope = (campaign.scope ?? null) as Scope | null;
     const taken = new Set<string>();
+    // Started by an event (2026-12-02): only customers who had it in the window join, on the day it happened.
+    const joinedOn = eventJoins(db, campaign.entry, win);
     for (const b of [...campaign.buckets].sort((x, y) => x.priority - y.priority)) {
       // Who: the bucket's own sizing query, else the scoped cards' holders (a sample).
       let ids: string[] = [];
@@ -209,16 +238,19 @@ function build(tenantId: string, bank: string, file: string): void {
         ids = (db.prepare(`SELECT DISTINCT customer_id AS id FROM wh.cards${scope && 'logos' in scope ? ` WHERE logo_id IN (${scope.logos.map((l) => `'${l.replace(/'/g, "''")}'`).join(',')})` : ''}`).all() as { id: unknown }[]).map((r) => String(r.id));
       }
       ids = ids.filter((id) => !taken.has(id));
+      if (joinedOn) ids = ids.filter((id) => joinedOn.has(id));
       if (!sizing) ids = ids.filter((id) => draw(f.sessionId, b.id, id, 'pick') < 0.15);
       ids = ids.sort((a, z) => draw(f.sessionId, a) - draw(f.sessionId, z)).slice(0, AUDIENCE_CAP);
       ids.forEach((id) => taken.add(id));
-      const holdout = Math.min(0.5, Math.max(0.05, (Number((b as { holdoutPct?: number }).holdoutPct) || 10) / 100));
+      // A journey has no control group (2026-12-02), unless it was made with one before that.
+      const pct = Number((b as { holdoutPct?: number }).holdoutPct) || 0;
+      const holdout = f.kind === 'flow' && !pct ? 0 : Math.min(0.5, Math.max(0.05, (pct || 10) / 100));
       const main = sendsAlong(b.journey as Step[]);
       for (const id of ids) {
         const sends = sendsAlong(b.journey as Step[], (n, at) => Math.floor(draw(f.sessionId, id, at, 'path') * n));
         const arm = draw(f.sessionId, b.id, id, 'arm') < holdout ? 'control' : 'treatment';
         // A flow takes people in all through the window; a campaign starts everyone on day one.
-        const entered = f.kind === 'flow' ? addDays(win.from, Math.floor(draw(f.sessionId, id, 'enter') * (WINDOW_DAYS - 14))) : win.from;
+        const entered = joinedOn?.get(id) ?? (f.kind === 'flow' ? addDays(win.from, Math.floor(draw(f.sessionId, id, 'enter') * (WINDOW_DAYS - 14))) : win.from);
         entry.run(f.sessionId, b.id, id, entered, arm);
         let p = 0;
         let lastDay = 0;

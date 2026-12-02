@@ -173,11 +173,18 @@ describe('event discovery exposes the entity mapping and the isNew flag', () => 
 
   it('reports isNew exactly as the application records it', () => {
     const reported = events();
+    // Since 2026-12-02 the warning is for account-level outcomes read from data (Account Events, Card Events…).
+    // Events in the bank's library are what the bank sends, so a group holding only those carries none.
     for (const [category, meta] of Object.entries(EVENT_CATEGORIES)) {
-      expect(reported[category].status, category).toBe(meta.isNew ? 'new-proposed' : 'supported');
-      if (meta.isNew) expect(reported[category].statusNote, category).toMatch(/not confirmed as built/i);
-      else expect(reported[category].statusNote, category).toBeUndefined();
+      const r = reported[category] as typeof reported[string] & { outcomesFromData?: string[] };
+      if (!r) continue;
+      const warned = !!meta.isNew && !!r.outcomesFromData?.length;
+      expect(r.status, category).toBe(warned ? 'new-proposed' : 'supported');
+      if (warned) expect(r.statusNote, category).toMatch(/not confirmed as built/i);
+      else expect(r.statusNote, category).toBeUndefined();
     }
+    expect(reported['Account Events'].status).toBe('new-proposed');
+    expect(reported['App Events'].status).toBe('supported');
     // Guards against a change that quietly marks everything supported.
     expect(Object.values(reported).filter((r) => r.status === 'new-proposed').length).toBeGreaterThan(0);
   });
