@@ -179,7 +179,9 @@
   padding: 9px 11px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  max-height: 160px;
+  max-height: 60vh; /* grows with what is typed (no scrollbar) up to 60% of the window */
+  overflow-y: auto;
+  box-sizing: border-box;
   color: var(--text);
 }
 .ag-compose textarea:focus { outline: none; border-color: var(--accent-edge); box-shadow: var(--ring); }

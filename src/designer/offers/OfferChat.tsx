@@ -8,6 +8,7 @@ import { ArrowUp, Sparkles, X } from 'lucide-react';
 import { apiUrl } from '../api';
 import { Markdown } from '../v2/Markdown';
 import { MicButton } from '../voice/MicButton';
+import { capFirst } from '../capFirst';
 
 export interface ChatOfferView {
   key: string;
@@ -187,7 +188,7 @@ export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer';
                 rows={2}
                 value={text}
                 placeholder={busy ? 'The agent is working…' : 'Reply, or say “yes” to accept its suggestions'}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => setText(capFirst(e.target.value))}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
@@ -195,7 +196,7 @@ export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer';
                   }
                 }}
               />
-              <MicButton value={text} onChange={setText} tenantId={props.tenantId} target={replyBox} disabled={busy} />
+              <MicButton value={text} onChange={(v) => setText(capFirst(v))} tenantId={props.tenantId} target={replyBox} disabled={busy} />
               <button type="submit" className="oa-send" aria-label="Send" disabled={busy || !text.trim()}>
                 <ArrowUp aria-hidden="true" />
               </button>

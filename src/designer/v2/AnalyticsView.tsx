@@ -6,7 +6,9 @@
 // (server/analytics.ts). Charts follow the dataviz rules: one hue, thin marks,
 // a labelled latest value, hover for every point, and a table view.
 import { useEffect, useState } from 'react';
-import { RefreshCw, Sparkles } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { RefreshCw, Sparkles, X } from 'lucide-react';
+import { BarChart, LineChart } from './Charts';
 import { apiUrl } from '../api';
 
 export type ChartType = 'line' | 'bar' | 'funnel' | 'number';
@@ -123,15 +125,15 @@ function KpiTile({ spec, res }: { spec: ChartSpec & { definition?: string; targe
           </div>
         )}
       </div>
-      {!res?.error && rows.length > 1 && <LineChart rows={rows} unit={spec.unit} target={spec.target ?? null} big />}
-      <Behind spec={spec} />
+      {!res?.error && rows.length > 1 && <LineChart rows={rows} unit={spec.unit} target={spec.target ?? null} height={210} />}
+      <Behind spec={spec} rows={res?.error ? [] : rows} />
     </section>
   );
 }
 
 /** One chart. `compact`: a preview inside a clickable card, so no buttons of its own. */
+/** One chart. `compact`: a preview inside a clickable card, so no buttons of its own. */
 export function ChartCard({ spec, res, compact = false }: { spec: ChartSpec; res?: ChartResult; compact?: boolean }) {
-  const [table, setTable] = useState(false);
   const rows = res?.rows ?? [];
   return (
     <article className="an-card">
@@ -143,8 +145,6 @@ export function ChartCard({ spec, res, compact = false }: { spec: ChartSpec; res
         <p className="an-err">{res.error}</p>
       ) : !rows.length ? (
         <p className="an-muted">No data for this yet.</p>
-      ) : table ? (
-        <DataTable rows={rows} unit={spec.unit} />
       ) : spec.type === 'line' ? (
         <LineChart rows={rows} unit={spec.unit} />
       ) : spec.type === 'number' ? (
@@ -152,36 +152,81 @@ export function ChartCard({ spec, res, compact = false }: { spec: ChartSpec; res
       ) : (
         <BarChart rows={rows} unit={spec.unit} labelKey={spec.type === 'funnel' ? 'step' : 'label'} valueKey={spec.type === 'funnel' ? 'count' : 'value'} />
       )}
-      {!compact && <footer>
-        {!!rows.length && !res?.error && spec.type !== 'number' && (
-          <button type="button" className="cv-tool-btn" onClick={() => setTable((v) => !v)}>
-            {table ? 'Chart' : 'Table'}
-          </button>
-        )}
-        <Behind spec={spec} />
-      </footer>}
+      {!compact && (
+        <footer>
+          <Behind spec={spec} rows={res?.error ? [] : rows} />
+        </footer>
+      )}
     </article>
   );
 }
 
-/** "Why this chart" and the SQL behind it, both behind small buttons. */
-function Behind({ spec }: { spec: ChartSpec }) {
-  const [open, setOpen] = useState<'why' | 'sql' | null>(null);
+type DetailTab = 'table' | 'sql' | 'why';
+
+/** Table, SQL and "Why this chart": buttons that open the full-page view, so the chart in the card stays as it is. */
+function Behind({ spec, rows }: { spec: ChartSpec; rows: Record<string, unknown>[] }) {
+  const [open, setOpen] = useState<DetailTab | null>(null);
   return (
     <div className="an-behind">
       <span className="an-behind-btns">
+        {!!rows.length && spec.type !== 'number' && (
+          <button type="button" className="cv-tool-btn" onClick={() => setOpen('table')}>
+            Table
+          </button>
+        )}
+        <button type="button" className="cv-tool-btn" onClick={() => setOpen('sql')}>
+          SQL
+        </button>
         {spec.why && (
-          <button type="button" className={`cv-tool-btn${open === 'why' ? ' on' : ''}`} onClick={() => setOpen(open === 'why' ? null : 'why')}>
+          <button type="button" className="cv-tool-btn" onClick={() => setOpen('why')}>
             Why this chart
           </button>
         )}
-        <button type="button" className={`cv-tool-btn${open === 'sql' ? ' on' : ''}`} onClick={() => setOpen(open === 'sql' ? null : 'sql')}>
-          SQL
-        </button>
       </span>
-      {open === 'why' && <p className="an-why">{spec.why}</p>}
-      {open === 'sql' && <pre className="cv-sql-code">{spec.sql.trim()}</pre>}
+      {open && <ChartDetails spec={spec} rows={rows} tab={open} onTab={setOpen} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+
+/** A chart's data, SQL and reasoning over the whole page, to read in full. */
+function ChartDetails({ spec, rows, tab, onTab, onClose }: { spec: ChartSpec; rows: Record<string, unknown>[]; tab: DetailTab; onTab: (t: DetailTab) => void; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  const tabs: [DetailTab, string][] = [
+    ...(rows.length && spec.type !== 'number' ? [['table', `Table (${rows.length} rows)`] as [DetailTab, string]] : []),
+    ['sql', 'SQL'],
+    ...(spec.why ? [['why', 'Why this chart'] as [DetailTab, string]] : []),
+  ];
+  return createPortal(
+    <div className="ch-modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="ch-modal" role="dialog" aria-modal="true" aria-label={spec.title}>
+        <header className="ch-modal-head">
+          <div>
+            <h2>{spec.title}</h2>
+            {spec.question && <p>{spec.question}</p>}
+          </div>
+          <button type="button" className="fpm-x" onClick={onClose} aria-label="Close">
+            <X size={18} />
+          </button>
+        </header>
+        <div className="ch-modal-tabs" role="tablist">
+          {tabs.map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => onTab(k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="ch-modal-body">
+          {tab === 'table' && <DataTable rows={rows} unit={spec.unit} />}
+          {tab === 'sql' && <pre className="cv-sql-code">{spec.sql.trim()}</pre>}
+          {tab === 'why' && <p className="an-why">{spec.why}</p>}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -203,53 +248,3 @@ function DataTable({ rows, unit }: { rows: Record<string, unknown>[]; unit?: str
   );
 }
 
-/** One line over weeks: the latest value labelled, every week on hover, an optional target as a dashed line. */
-function LineChart({ rows, unit, target = null, big = false }: { rows: Record<string, unknown>[]; unit?: string; target?: number | null; big?: boolean }) {
-  const W = big ? 420 : 320;
-  const H = big ? 120 : 110;
-  const pad = { l: 8, r: 48, t: 12, b: 20 };
-  const vals = rows.map((r) => Number(r.value) || 0);
-  const max = Math.max(...vals, target ?? 0, 1);
-  const min = Math.min(...vals, target ?? Infinity, 0);
-  const x = (i: number) => pad.l + (i * (W - pad.l - pad.r)) / Math.max(1, rows.length - 1);
-  const y = (v: number) => pad.t + (1 - (v - min) / Math.max(1e-9, max - min)) * (H - pad.t - pad.b);
-  const d = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-  const step = (W - pad.l - pad.r) / Math.max(1, rows.length - 1);
-  return (
-    <svg className="an-line" width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Weekly values, latest ${fmt(vals[vals.length - 1], unit)}`}>
-      <line x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} className="an-axis" />
-      {target != null && <line x1={pad.l} x2={W - pad.r} y1={y(target)} y2={y(target)} className="an-target-line" />}
-      <path d={d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-      <circle cx={x(vals.length - 1)} cy={y(vals[vals.length - 1])} r="3.5" fill="currentColor" stroke="var(--surface, #fff)" strokeWidth="2" />
-      <text x={x(vals.length - 1) + 7} y={y(vals[vals.length - 1]) + 4} className="an-label">
-        {fmt(vals[vals.length - 1], unit)}
-      </text>
-      <text x={pad.l} y={H - 4} className="an-tick">{wk(rows[0].week)}</text>
-      <text x={W - pad.r} y={H - 4} className="an-tick" textAnchor="end">{wk(rows[rows.length - 1].week)}</text>
-      {rows.map((r, i) => (
-        <rect key={i} x={x(i) - step / 2} y={0} width={step} height={H} fill="transparent">
-          <title>{`Week to ${wk(r.week)}: ${fmt(r.value, unit)}`}</title>
-        </rect>
-      ))}
-    </svg>
-  );
-}
-
-/** Horizontal bars (a funnel is bars in step order): labels in text colour, values beside each bar. */
-function BarChart({ rows, unit, labelKey, valueKey }: { rows: Record<string, unknown>[]; unit?: string; labelKey: string; valueKey: string }) {
-  const vals = rows.map((r) => Number(r[valueKey]) || 0);
-  const max = Math.max(...vals, 1);
-  return (
-    <div className="an-bars" role="list">
-      {rows.map((r, i) => (
-        <div key={i} className="an-bar-row" role="listitem" title={`${String(r[labelKey] ?? '')}: ${fmt(vals[i], unit)}`}>
-          <span className="an-bar-label">{String(r[labelKey] ?? '')}</span>
-          <span className="an-bar-track">
-            <span className="an-bar" style={{ width: `${Math.max(2, (100 * vals[i]) / max)}%` }} />
-          </span>
-          <span className="an-bar-val">{fmt(vals[i], unit)}</span>
-        </div>
-      ))}
-    </div>
-  );
-}

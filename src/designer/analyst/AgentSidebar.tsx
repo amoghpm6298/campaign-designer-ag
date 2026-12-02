@@ -1,7 +1,7 @@
 // The page's agent, in a chat down the right-hand side of Benefits / CVP, Offers, Flows and Campaigns. It analyses
 // the page's items, shows charts, builds dashboards and drafts new items (drafts only: a person approves). Collapsed
 // to a slim rail when you're done; whether it's open is remembered per browser.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, ChevronDown, FileText, History, LayoutDashboard, Loader2, Maximize2, Minimize2, PanelRightClose, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { Markdown } from '../v2/Markdown';
 import { ChartCard } from '../v2/AnalyticsView';
@@ -10,6 +10,7 @@ import '../v2/v2.css';
 import './analyst.css';
 import { AgentStar } from './AgentStar';
 import { MicButton } from '../voice/MicButton';
+import { capFirst } from '../capFirst';
 
 const OPEN_KEY = 'se.agentSidebar.open';
 /** The Ops tabs: their agents change things live, and have no dashboards. */
@@ -46,6 +47,13 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
   const [error, setError] = useState('');
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  // One line to start; it grows with what is typed, up to the CSS max-height, then scrolls.
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [text]);
   const noun = TAB_NOUN[tab];
 
   const setOpenSaved = (v: boolean) => {
@@ -333,11 +341,11 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
       >
         <textarea
           ref={input}
-          rows={2}
+          rows={1}
           value={text}
-          placeholder={OPS_TABS.has(tab) ? `Ask about your ${noun}, or ask for a change…` : `Ask about your ${noun}, or ask for a dashboard…`}
+          placeholder={`Ask about your ${noun}…`}
           aria-label={`Ask the ${TAB_TITLE[tab]} agent`}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => setText(capFirst(e.target.value))}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
@@ -345,7 +353,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
             }
           }}
         />
-        <MicButton value={text} onChange={setText} tenantId={tenantId} target={input} disabled={busy} />
+        <MicButton value={text} onChange={(v) => setText(capFirst(v))} tenantId={tenantId} target={input} disabled={busy} />
         <button type="submit" className="ag-send" disabled={busy || !text.trim()} aria-label="Send">
           <ArrowUp size={16} />
         </button>
