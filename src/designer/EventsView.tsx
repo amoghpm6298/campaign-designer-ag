@@ -89,7 +89,7 @@ export function EventsView({ tenant }: { tenant: Tenant | null }) {
           {visible.map((g) => {
             const Icon = GROUP_ICON[g] ?? Zap;
             return (
-              <button key={g} role="tab" aria-selected={tab === g} className={tab === g ? 'on' : ''} onClick={() => setTab(g)}>
+              <button key={g} role="tab" aria-selected={tab === g} className={tab === g ? 'on' : ''} onClick={() => setTab((t) => (t === g ? 'all' : g))}>
                 <Icon size={15} aria-hidden="true" /> {groupLabel(g)} <span>{data.events.filter((e) => e.category === g).length}</span>
               </button>
             );

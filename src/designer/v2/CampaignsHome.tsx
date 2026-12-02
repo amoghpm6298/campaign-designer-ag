@@ -206,11 +206,11 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
                   All <span>{inIntent.length}</span>
                 </button>
                 {states.map((st) => (
-                  <button key={st.key} role="tab" title={st.hint} aria-selected={filter === st.key} className={`st-${st.key}${filter === st.key ? ' on' : ''}`} onClick={() => setFilter(st.key)}>
+                  <button key={st.key} role="tab" title={st.hint} aria-selected={filter === st.key} className={`st-${st.key}${filter === st.key ? ' on' : ''}`} onClick={() => setFilter((f) => (f === st.key ? 'all' : st.key))}>
                     {st.label} <span>{inIntent.filter((c) => c.state === st.key).length}</span>
                   </button>
                 ))}
-                <button role="tab" title="In experiment mode: a control group or an A/B test" aria-selected={filter === 'testing'} className={`st-testing${filter === 'testing' ? ' on' : ''}`} onClick={() => setFilter('testing')}>
+                <button role="tab" title="In experiment mode: a control group or an A/B test" aria-selected={filter === 'testing'} className={`st-testing${filter === 'testing' ? ' on' : ''}`} onClick={() => setFilter((f) => (f === 'testing' ? 'all' : 'testing'))}>
                   <FlaskConical size={13} aria-hidden="true" /> Testing <span>{inIntent.filter((c) => c.testing).length}</span>
                 </button>
                 {pills}

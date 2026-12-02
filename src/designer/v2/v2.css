@@ -1180,3 +1180,18 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .cc-flask { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: #6d28d9; }
 .cc-product.cc-more { color: var(--text-muted, #667085); background: transparent; border-style: dashed; }
 .lg-tabs.ev-tabs button.ev-more { border-style: dashed; color: var(--accent, #0a66f0); }
+/* Journeys and Campaigns cards: more air (Nimit, 2026-12-02: "too busy"). Taller padding, more space between the
+   name, the brief, the product chips and the footer; the chips sit clearly apart from the brief. */
+.cc-card { padding: 20px 18px 16px; gap: 10px; }
+.cc-head + .cc-line { margin-top: 2px; }
+.cc-line { line-height: 1.55; }
+.cc-chips { margin-top: 8px; gap: 6px; }
+.cc-foot { padding-top: 12px; margin-top: 12px; }
+.cc-grid { gap: 16px; }
+/* Filters as thin rectangles, like the product chips on the cards (Nimit, 2026-12-02). Journeys, Campaigns, Events. */
+.cv-states { gap: 6px; }
+.cv-states button { border-radius: 6px; padding: 2px 10px; font-size: 12.5px; line-height: 20px; }
+.cv-states button span { font-size: 11px; }
+.lg-tabs.ev-tabs button { border-radius: 6px; padding: 2px 10px; font-size: 12.5px; line-height: 20px; gap: 6px; }
+.lg-tabs.ev-tabs button span { font-size: 11px; padding: 0 5px; }
+.lg-tabs.ev-tabs button svg { width: 13px; height: 13px; }
