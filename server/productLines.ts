@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { allOverrides, catalogueVersion } from './catalogue';
 
 export type ProductLine = 'credit_card' | 'savings' | 'debit_card';
 export const PRODUCT_LINES: ProductLine[] = ['credit_card', 'savings', 'debit_card'];
@@ -13,15 +14,18 @@ export const LINE_ITEM: Record<ProductLine, string> = { credit_card: 'credit car
 
 const here = dirname(fileURLToPath(import.meta.url));
 let lines: Map<string, ProductLine> | null = null;
-/** Every catalogue id's product type, across all banks. */
+let linesAt = -1;
+/** Every catalogue id's product type, across all banks, with the banks' own added products. */
 function lineMap(): Map<string, ProductLine> {
-  if (!lines) {
+  if (!lines || linesAt !== catalogueVersion()) {
+    linesAt = catalogueVersion();
     const raw = JSON.parse(readFileSync(join(here, 'logos.json'), 'utf8')) as Record<string, unknown>;
     lines = new Map();
     for (const [k, list] of Object.entries(raw)) {
       if (k.startsWith('_') || !Array.isArray(list)) continue;
       for (const e of list as { logo_id: string; line?: ProductLine }[]) lines.set(e.logo_id, e.line ?? 'credit_card');
     }
+    for (const [id, e] of Object.entries(allOverrides())) if (e) lines.set(id, e.line ?? 'credit_card');
   }
   return lines;
 }

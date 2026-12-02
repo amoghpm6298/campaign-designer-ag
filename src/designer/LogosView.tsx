@@ -3,7 +3,8 @@
 // or more of these, or for all of them. Read-only: the catalogue is the bank's lineup from public sources, so fees,
 // rates and rewards are indicative. (Card logos only until 2026-12-02, when Smart Engage became bank-wide.)
 import { useEffect, useState } from 'react';
-import { CreditCard, PiggyBank, Wallet, type LucideIcon } from 'lucide-react';
+import { CreditCard, MoreHorizontal, PiggyBank, Wallet, X, type LucideIcon } from 'lucide-react';
+import { apiUrl } from './api';
 import type { Tenant } from './types';
 import { fetchLogos, type LogoView } from './v2/api';
 
@@ -18,13 +19,30 @@ const SECTIONS: { line: NonNullable<LogoView['line']>; title: string; held: stri
 export function LogosView({ tenant }: { tenant: Tenant | null }) {
   const [logos, setLogos] = useState<LogoView[] | null>(null);
   const [tab, setTab] = useState<NonNullable<LogoView['line']>>('credit_card');
+  const [menu, setMenu] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<LogoView | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     if (!tenant) return;
     setLogos(null);
     fetchLogos(tenant.tenantId).then(setLogos).catch(() => setLogos([]));
+    // The page's agent added, changed, retired or removed a product: show it.
+    const made = (e: Event) => (e as CustomEvent<{ tab: string }>).detail?.tab === 'catalogue' && void fetchLogos(tenant.tenantId).then(setLogos).catch(() => undefined);
+    window.addEventListener('agent:made', made);
+    return () => window.removeEventListener('agent:made', made);
   }, [tenant]);
   if (!tenant) return null;
   const lineOf = (l: LogoView) => l.line ?? 'credit_card';
+  // Retire, put back in use, remove: by hand, here (an admin's job: the page's agent only adds and edits).
+  const act = async (action: 'retire' | 'unretire' | 'delete', l: LogoView) => {
+    setMenu(null);
+    setConfirm(null);
+    const r = await fetch(apiUrl('/api/catalogue/change'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId: tenant.tenantId, action, id: l.logo_id }) })
+      .then((x) => x.json())
+      .catch(() => ({ ok: false, error: 'Could not reach the server.' }));
+    setNotice(r.ok ? { ok: true, text: `${l.name}: ${action === 'delete' ? 'removed' : action === 'retire' ? 'retired' : 'back in use'}. It can be undone from its history (ask the agent).` } : { ok: false, text: String(r.error ?? 'Not changed.') });
+    fetchLogos(tenant.tenantId).then(setLogos).catch(() => undefined);
+  };
   const nameOf = (id?: string) => (logos ?? []).find((x) => x.logo_id === id)?.name ?? id ?? '';
   return (
     <div className="cd-page">
@@ -33,6 +51,26 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
           <h1>Accounts &amp; cards</h1>
         </div>
       </div>
+      {notice && (
+        <div className={`lg-notice${notice.ok ? '' : ' bad'}`} role="status">
+          {notice.text}
+          <button aria-label="Dismiss" onClick={() => setNotice(null)}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+      {confirm && (
+        <div className="im-back" onMouseDown={(e) => e.target === e.currentTarget && setConfirm(null)}>
+          <div className="lg-confirm" role="dialog" aria-modal="true" aria-labelledby="lg-confirm-t">
+            <h2 id="lg-confirm-t">Remove {confirm.name}?</h2>
+            <p>It goes from the bank's products for everything: flows, campaigns, offers and benefits. It is refused if anything uses it or customers hold it; retire it instead then. A removal can be undone from its history.</p>
+            <div className="lg-confirm-actions">
+              <button className="cv-btn" onClick={() => setConfirm(null)}>Cancel</button>
+              <button className="cv-btn danger" onClick={() => void act('delete', confirm)}>Remove</button>
+            </div>
+          </div>
+        </div>
+      )}
       {logos === null && <div className="of-empty">Loading products…</div>}
       {logos && !logos.length && <div className="of-empty">No products for this bank yet.</div>}
       {logos && !!logos.length && (
@@ -52,11 +90,31 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
           <section key={sec.line} className="og-sec" role="tabpanel">
             <div className="lg-grid">
               {items.map((l) => (
-                <article key={l.logo_id} className="lg-card">
+                <article key={l.logo_id} className={`lg-card${l.status === 'retired' ? ' retired' : ''}`}>
                   <header>
-                    <span className="lg-tier">{l.tier}</span>
+                    <span className="lg-tier">
+                      {l.tier}
+                      {l.status === 'retired' && <span className="lg-retired">Retired</span>}
+                    </span>
                     <b>{l.name}</b>
                     {l.network && <span className="lg-net">{l.network}</span>}
+                    <span className="lg-menu">
+                      <button aria-label={`Actions for ${l.name}`} aria-expanded={menu === l.logo_id} onClick={() => setMenu(menu === l.logo_id ? null : l.logo_id)}>
+                        <MoreHorizontal size={16} />
+                      </button>
+                      {menu === l.logo_id && (
+                        <span className="lg-menu-list" role="menu">
+                          {l.status === 'retired' ? (
+                            <button role="menuitem" onClick={() => void act('unretire', l)}>Put back in use</button>
+                          ) : (
+                            <button role="menuitem" onClick={() => void act('retire', l)}>Retire</button>
+                          )}
+                          <button role="menuitem" className="danger" onClick={() => (setMenu(null), setConfirm(l))}>
+                            Remove…
+                          </button>
+                        </span>
+                      )}
+                    </span>
                   </header>
                   {l.cards != null && (
                     <div className="lg-counts">

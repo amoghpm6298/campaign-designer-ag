@@ -1100,9 +1100,9 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .cc-head .cv-camp-status { flex: none; font-weight: 600; letter-spacing: .06em; }
 .cc-line { font-size: 13px; color: var(--text-muted, #667085); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .cc-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-/* The use case: a tab on the card's top edge, at the right, in a quiet blue. */
+/* The use case: a tab on the card's top edge, at the left, in a quiet blue. */
 .cc-card { position: relative; margin-top: 11px; }
-.cc-intent { position: absolute; top: -11px; right: 14px; max-width: calc(100% - 28px); display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; line-height: 1.6; padding: 1px 9px; border-radius: 999px; background: #fff; border: 1px solid #dbe4f5; color: #4f6ea8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-intent { position: absolute; top: -11px; left: 14px; max-width: calc(100% - 28px); display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; line-height: 1.6; padding: 1px 9px; border-radius: 999px; background: #fff; border: 1px solid #dbe4f5; color: #4f6ea8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc-intent svg { flex: none; color: #7d95c4; }
 .cc-product { font-size: 11.5px; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--border, #e4e7ec); color: var(--text-muted, #667085); background: var(--surface, #fff); }
 .cc-intent:hover, .cc-product.tap:hover { filter: brightness(0.96); }
@@ -1127,3 +1127,22 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .lg-tabs button:focus-visible { outline: 2px solid var(--accent, #0a66f0); outline-offset: -2px; }
 .lg-tabs button span { font-size: 11.5px; font-weight: 600; padding: 0 7px; border-radius: 999px; background: var(--surface-sunken, #f2f4f7); color: var(--text-muted, #667085); }
 .lg-tabs button.on span { background: var(--accent-wash, #eef4ff); color: var(--accent, #0a66f0); }
+.lg-card.retired { background: var(--surface-sunken, #f9fafb); }
+.lg-retired { margin-left: 8px; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 6px; background: #f2f4f7; color: #475467; }
+/* A product's ⋯ menu (retire, put back, remove: by hand, the agent only adds and edits). */
+.lg-card header { position: relative; }
+.lg-menu { position: absolute; top: -4px; right: -6px; }
+.lg-menu > button { border: 0; background: none; padding: 4px; border-radius: 6px; color: var(--text-muted, #667085); cursor: pointer; display: grid; place-items: center; }
+.lg-menu > button:hover, .lg-menu > button[aria-expanded="true"] { background: var(--surface-sunken, #f2f4f7); color: var(--text, #101828); }
+.lg-menu-list { position: absolute; right: 0; top: 30px; z-index: 20; min-width: 170px; display: flex; flex-direction: column; padding: 4px; background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 10px; box-shadow: 0 8px 24px rgba(16, 24, 40, .12); }
+.lg-menu-list button { text-align: left; font: inherit; font-size: 13.5px; padding: 7px 10px; border: 0; background: none; border-radius: 6px; cursor: pointer; color: var(--text, #101828); }
+.lg-menu-list button:hover { background: var(--surface-sunken, #f2f4f7); }
+.lg-menu-list button.danger { color: #b42318; }
+.lg-notice { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 14px; margin: 0 0 14px; border-radius: 10px; background: #ecfdf3; color: #067647; font-size: 13.5px; }
+.lg-notice.bad { background: #fef3f2; color: #b42318; }
+.lg-notice button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0; }
+.lg-confirm { width: min(460px, calc(100% - 32px)); background: var(--surface, #fff); border-radius: 14px; padding: 22px 24px; box-shadow: 0 20px 48px rgba(16, 24, 40, .24); }
+.lg-confirm h2 { margin: 0 0 8px; font-size: 17px; }
+.lg-confirm p { margin: 0 0 18px; font-size: 13.5px; line-height: 1.5; color: var(--text-muted, #667085); }
+.lg-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.cv-btn.danger { background: #d92d20; border-color: #d92d20; color: #fff; }

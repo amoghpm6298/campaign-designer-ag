@@ -14,12 +14,13 @@ import { warehouseAvailable, warehouseSchema, runWithResults } from '../warehous
 import { ensureResults, resultsSchema, resultsWindow } from '../results/simulate';
 import { incentivesFor, incentiveForAgent, kindOfIncentive } from '../incentives';
 import { signalsFor } from '../signals';
+import { logosFor } from '../logos';
 import { listCampaigns, loadStores } from '../campaignFiles';
 import { campaignDetails } from '../mcp/details';
 import { campaignCost } from '../costModel';
 import { analystPrompt } from './prompt';
 import { ITEM_KIND, TAB_FOR_KIND, isOpsTab, itemsFor, type Tab } from './lenses';
-import { getItem as getOpsItem, makeChange, recentChanges, restoreVersion, undoChange, usedBy as opsUsedBy, versionsOf, type Change } from './changes';
+import { getItem as getOpsItem, readLog, makeChange, recentChanges, restoreVersion, undoChange, usedBy as opsUsedBy, versionsOf, type Change } from './changes';
 import { checkLinks, compareToPlan, estimateChange, knowledgeByTopic, sizeEligibility, suggestConvert, suggestFor } from './extras';
 import { signalsForAgent } from '../signals';
 import { forAgent as linkForAgent, listLinks } from '../links';
@@ -242,8 +243,8 @@ export const ANALYST_TOOLS = [
   {
     name: 'make_change',
     description:
-      "Change an item on this tab, LIVE at once (kept in its history, so it can be undone). The tab's own checks run first; a failing change saves nothing and says why.\n- Offerings: action create needs id (lower_case_with_underscores) and fields {product_name, product_type (card|loan|fd|insurance|other), description, target_audience_description, eligibility_rules: {include: [words], exclude: [words]}, eligibility: [{attribute, operator, value}] (signals from get_signals), link (a ref from list_links)}. edit: id + only the fields that change. retire, delete: id only (delete is refused while anything uses it).\n- Links: create needs id (the ref) and fields {label, purpose, url (https://…), shortUrl (optional, https://…), channels: [SMS|WHATSAPP|EMAIL|PUSH|IN_APP]}. edit / retire / delete as above.\n- Knowledge Base: add-entry with fields {category, label, value}; edit-entry with id and fields {value}; remove-entry or revert-entry (back to as shipped) with id.",
-    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['create', 'edit', 'retire', 'delete', 'add-entry', 'edit-entry', 'remove-entry', 'revert-entry'] }, id: { type: 'string' }, fields: { type: 'object' } }, required: ['action'] },
+      "Change an item on this tab, LIVE at once (kept in its history, so it can be undone). The tab's own checks run first; a failing change saves nothing and says why.\n- Accounts & cards: action create needs id (the reference, lower_case_with_underscores, e.g. yes_sa_family) and fields {name, line (credit_card|savings|debit_card), tier, network, key_benefits: [words], launch_date; a credit card also joining_fee, annual_fee (₹), fee_waiver, rewards_rule; a savings account min_balance (₹ a month, average), interest_rate (% a year), debit_card (a debit card's reference); a debit card account (a savings account's reference)}. edit: id and only the fields that change (the type can't change). Only create and edit here: retiring and removing a product are for an admin, by hand on the page.\n- Offerings: action create needs id (lower_case_with_underscores) and fields {product_name, product_type (card|loan|fd|insurance|other), description, target_audience_description, eligibility_rules: {include: [words], exclude: [words]}, eligibility: [{attribute, operator, value}] (signals from get_signals), link (a ref from list_links)}. edit: id + only the fields that change. retire, delete: id only (delete is refused while anything uses it).\n- Links: create needs id (the ref) and fields {label, purpose, url (https://…), shortUrl (optional, https://…), channels: [SMS|WHATSAPP|EMAIL|PUSH|IN_APP]}. edit / retire / delete as above.\n- Knowledge Base: add-entry with fields {category, label, value}; edit-entry with id and fields {value}; remove-entry or revert-entry (back to as shipped) with id.",
+    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['create', 'edit', 'retire', 'unretire', 'delete', 'add-entry', 'edit-entry', 'remove-entry', 'revert-entry'] }, id: { type: 'string' }, fields: { type: 'object' } }, required: ['action'] },
   },
   { name: 'undo_change', description: 'Undo a change on this tab (its id from list_changes, or "last"). Refused if the item changed again since.', input_schema: { type: 'object', properties: { changeId: { type: 'string' } }, required: ['changeId'] } },
   { name: 'list_changes', description: "Recent changes on this tab, or one item's history (its versions), newest first: who, when, what changed.", input_schema: { type: 'object', properties: { id: { type: 'string', description: "An item's id, for its version history." } } } },
@@ -266,6 +267,7 @@ export const TOOLSETS: Record<Tab, string[]> = {
   flows: ['list_items', 'get_item', ...DATA, ...DASH, 'draft_item', 'request_change', 'compare_to_plan'],
   campaigns: ['list_items', 'get_item', ...DATA, ...DASH, 'draft_item', 'request_change', 'compare_to_plan', 'suggest_convert'],
   offerings: ['list_items', 'get_item', ...DATA, 'get_signals', 'list_links', 'size_eligibility', ...OPS],
+  catalogue: ['list_items', 'get_item', ...DATA, ...OPS],
   links: ['list_items', 'get_item', 'check_links', 'run_sql_query', 'get_table_schema', ...OPS],
   knowledge: ['list_items', 'get_item', 'read_document', 'find_conflicts', ...OPS],
 };
@@ -363,7 +365,13 @@ function getItem(env: TurnEnv, id: string): unknown {
 }
 
 /** Who made a change, as its history shows it. */
-const agentName = (tab: Tab) => `${{ offerings: 'Offerings', links: 'Links', knowledge: 'Knowledge Base' }[tab as 'offerings'] ?? tab} agent`;
+/**
+ * The Accounts & cards agent only adds and edits products (Nimit, 2026-12-02). Retiring, putting back in use and
+ * removing are for an admin, by hand on the page; the agent refuses them however they would happen (a change, an
+ * undo of its own add, or restoring a version).
+ */
+const CATALOGUE_ADMIN = 'Retiring or removing a product is done by an admin, by hand on the Accounts & cards page (each product\'s ⋯ menu), not by the agent. Tell the person to do it there.';
+const agentName = (tab: Tab) => `${{ offerings: 'Offerings', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards' }[tab as 'offerings'] ?? tab} agent`;
 const card = (c: Change, used?: string[]): ChangeCard => ({ id: c.id, tab: c.tab, itemId: c.itemId, itemName: c.itemName, summary: c.summary, before: c.before, after: c.after, ...(used?.length ? { usedBy: used } : {}) });
 
 async function* runTool(env: TurnEnv, name: string, input: Record<string, unknown>): AsyncGenerator<AnalystEvent, string> {
@@ -468,6 +476,7 @@ async function* runTool(env: TurnEnv, name: string, input: Record<string, unknow
     case 'size_eligibility':
       return JSON.stringify(sizeEligibility(env.tenant.tenantId, Array.isArray(input.conditions) ? input.conditions : []));
     case 'make_change': {
+      if (env.tab === 'catalogue' && !['create', 'edit'].includes(s(input.action))) return `Not changed: ${CATALOGUE_ADMIN}`;
       const r = makeChange(env.tenant.tenantId, ops!, s(input.action), s(input.id), (input.fields && typeof input.fields === 'object' ? input.fields : {}) as Record<string, unknown>, agentName(env.tab));
       if (!r.ok) {
         env.fails = (env.fails ?? 0) + 1;
@@ -477,6 +486,12 @@ async function* runTool(env: TurnEnv, name: string, input: Record<string, unknow
       return `Done, live now: ${r.change!.summary} on "${r.change!.itemName}" (change ${r.change!.id}; it can be undone).${r.usedBy?.length ? ` Still used by: ${r.usedBy.join(', ')}.` : ''}`;
     }
     case 'undo_change': {
+      if (env.tab === 'catalogue') {
+        const log = readLog(env.tenant.tenantId).filter((c) => c.tab === 'catalogue');
+        const c = s(input.changeId) && s(input.changeId) !== 'last' ? log.find((x) => x.id === s(input.changeId)) : log[log.length - 1];
+        const now = c ? (getOpsItem(env.tenant, 'catalogue', c.itemId) as { status?: string } | null) : null;
+        if (c && (!c.before || (c.before as { status?: string }).status !== now?.status)) return `Not undone: that would ${!c.before ? 'remove' : 'retire or un-retire'} "${c.itemName}". ${CATALOGUE_ADMIN}`;
+      }
       const r = undoChange(env.tenant.tenantId, ops!, s(input.changeId) || 'last', agentName(env.tab));
       if (!r.ok) return `Not undone: ${r.error}`;
       yield { type: 'change', change: card(r.change!) };
@@ -488,6 +503,11 @@ async function* runTool(env: TurnEnv, name: string, input: Record<string, unknow
       return JSON.stringify(recentChanges(env.tenant.tenantId, ops!).map((c) => ({ changeId: c.id, when: c.at, by: c.by, item: c.itemName, itemId: c.itemId, what: c.summary }))).slice(0, 20_000);
     }
     case 'restore_version': {
+      if (env.tab === 'catalogue') {
+        const v = versionsOf(env.tenant.tenantId, 'catalogue', s(input.id)).find((x) => x.n === Number(input.n));
+        const now = getOpsItem(env.tenant, 'catalogue', s(input.id)) as { status?: string } | null;
+        if (v && (!v.item || (v.item as { status?: string }).status !== now?.status)) return `Not restored: that version would ${!v.item ? 'remove' : 'retire or un-retire'} the product. ${CATALOGUE_ADMIN}`;
+      }
       const r = restoreVersion(env.tenant.tenantId, ops!, s(input.id), Number(input.n), agentName(env.tab));
       if (!r.ok) return `Not restored: ${r.error}`;
       yield { type: 'change', change: card(r.change!) };
@@ -507,10 +527,14 @@ async function* runTool(env: TurnEnv, name: string, input: Record<string, unknow
 }
 
 /** An Ops tab's item in full: what it is, what uses it, and (knowledge) how it shipped. */
-function getOpsDetail(env: TurnEnv, tab: 'offerings' | 'links' | 'knowledge', id: string): unknown {
+function getOpsDetail(env: TurnEnv, tab: 'offerings' | 'links' | 'knowledge' | 'catalogue', id: string): unknown {
   const item = getOpsItem(env.tenant, tab, id);
   if (!item) return { error: `No item "${id}". Use list_items for this tab's ids.` };
   const versions = versionsOf(env.tenant.tenantId, tab, id).length;
+  if (tab === 'catalogue') {
+    const held = logosFor(env.tenant).find((l) => l.logo_id === id);
+    return { ...(item as object), held: held?.cards ?? 0, active: held?.activated ?? 0, usedBy: opsUsedBy(env.tenant, tab, id), versions };
+  }
   if (tab === 'offerings') {
     const p = item as Parameters<typeof productForAgent>[0];
     return { ...productForAgent(p, signalsFor(env.tenant)), status: p.status, usedBy: opsUsedBy(env.tenant, tab, id), versions };
@@ -596,6 +620,8 @@ const defaultRequest: RequestFn = async ({ tenant }, id, name, kind, change) => 
 
 /** Words that report a change as made. */
 export const CLAIMS_CHANGE = /\b(done|undone|undid|restored|renamed|changed|updated|added|created|removed|retired|deleted|reverted|reverts|is now|are now|back to)\b/i;
+/** A reply that says plainly nothing was done (a refusal, "I can't retire it"): it claims no change, whatever words it uses. */
+export const SAYS_NOTHING_DONE = /\b(can't|cannot|can not|couldn't|could not|isn't something|not something I|won't|didn't|did not|unable to|nothing (was|has been|is) (changed|done)|not (changed|removed|retired|deleted|done))\b/i;
 
 // ---------- the turn ----------
 let streamImpl: typeof streamClaude = streamClaude;
@@ -649,6 +675,9 @@ export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | 
     const messages: ApiMessage[] = [...history, { role: 'user', content: text.trim() }];
     const started = Date.now();
     let claimChecked = false;
+    // Whether the agent tried a change this turn (even one its checks refused): then its words about the change are
+    // backed by a real attempt, and the "said done with no tool call" check must not wipe its explanation.
+    let triedChange = false;
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         const out = round >= MAX_ROUNDS - 1 || Date.now() - started > MAX_MS;
@@ -670,7 +699,7 @@ export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | 
         if (!uses.length) {
           // On the Ops tabs a change is live, so saying "done" without making it is the worst failure: it happened
           // (a rename and an undo were reported done with no tool call). Send the agent back once to make it, or say it didn't.
-          if (isOpsTab(tab) && !claimChecked && !answer.changes!.length && CLAIMS_CHANGE.test(answer.text)) {
+          if (isOpsTab(tab) && !claimChecked && !triedChange && !answer.changes!.length && CLAIMS_CHANGE.test(answer.text) && !SAYS_NOTHING_DONE.test(answer.text)) {
             claimChecked = true;
             messages.push({ role: 'user', content: 'You said something was changed, undone or restored, but no change was made in this turn: nothing is saved yet. Call the tool now (make_change, undo_change or restore_version), then answer. If you did not mean to change anything, say plainly that nothing was changed.' });
             answer.text = '';
@@ -681,6 +710,7 @@ export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | 
           break;
         }
         const results: unknown[] = [];
+        if (uses.some((u) => u.name === 'make_change' || u.name === 'undo_change' || u.name === 'restore_version')) triedChange = true;
         for (const u of uses) {
           yield { type: 'step', label: STEP_LABEL[u.name] ?? 'Working' };
           const gen = runTool(env, u.name, u.input);

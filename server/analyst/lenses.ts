@@ -2,16 +2,17 @@
 // results. One engine (loop.ts), four lenses.
 import { listCampaigns } from '../campaignFiles';
 import { incentivesFor, kindOfIncentive } from '../incentives';
-import { logosFor, scopeText, type Scope } from '../logos';
+import { lineOf, logosFor, scopeText, type Scope } from '../logos';
+import { LINE_ITEM } from '../productLines';
 import type { TenantConfig } from '../tenants';
 import { productsFor } from '../products';
 import { listLinks } from '../links';
 import { knowledgeFor } from '../knowledgeOverrides';
 
-export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge';
-export const TABS: Tab[] = ['benefits', 'offers', 'flows', 'campaigns', 'offerings', 'links', 'knowledge'];
+export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue';
+export const TABS: Tab[] = ['benefits', 'offers', 'flows', 'campaigns', 'offerings', 'links', 'knowledge', 'catalogue'];
 /** The Ops tabs: changes go live at once, kept with their history (server/analyst/changes.ts). */
-export const OPS_TABS = ['offerings', 'links', 'knowledge'] as const;
+export const OPS_TABS = ['offerings', 'links', 'knowledge', 'catalogue'] as const;
 export const isOpsTab = (t: Tab): t is (typeof OPS_TABS)[number] => (OPS_TABS as readonly string[]).includes(t);
 export const isTab = (v: unknown): v is Tab => typeof v === 'string' && (TABS as string[]).includes(v);
 
@@ -48,6 +49,16 @@ export function itemsFor(tab: Tab, tenant: TenantConfig): ItemSummary[] {
       }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
+  if (tab === 'catalogue')
+    return logos.map((l) => ({
+      id: l.logo_id,
+      name: l.name,
+      status: l.status === 'retired' ? 'retired' : 'live',
+      cards: LINE_ITEM[lineOf(l)],
+      dates: l.launch_date ?? '',
+      detail: `${l.tier}${l.network ? `, ${l.network}` : ''}; ${(l.cards ?? 0).toLocaleString('en-IN')} held`,
+      updatedAt: '',
+    }));
   if (tab === 'offerings')
     return productsFor(tenant).map((p) => ({ id: p.product_id, name: p.product_name, status: p.status, cards: '', dates: '', detail: `${p.product_type}: ${p.description}`, updatedAt: p.updatedAt ?? '' }));
   if (tab === 'links')
@@ -104,6 +115,13 @@ Where messages send customers: the bank's pages. Messages carry a link's ref; th
 - A link has: a ref (lower-case, set once, never changes), a label, a purpose (what the page lets the customer do, in words: the designer reads it to choose links), the full URL (https), an optional short link from the bank's whitelisted shortener, the channels it may be used on, and a status (active, retired).
 - A link needs a short link to be used in SMS. check_links finds links that would block a send.
 - Clicks by link: message_sends has a link column (the ref) and clicked.`,
+  catalogue: `# This tab: Accounts & cards
+The bank's products: its credit card logos, savings account variants and debit card variants. Every flow, campaign, offer and benefit is for one or more of them (its scope), so this list is what the whole platform targets.
+- A product has: a reference (lower-case, set once, never changes, e.g. yes_sa_family), a name, a type (credit card, savings account, debit card: set once), a tier (premium, salary, everyday…), a network (Visa, Mastercard, RuPay…), key benefits (a list), and a launch date. A credit card also has a joining fee, an annual fee (₹), a fee waiver rule and a rewards rule in words. A savings account has a minimum average monthly balance (₹), an interest rate (% a year) and its linked debit card (a debit card's reference). A debit card has its linked savings account.
+- Fees, rates and rewards are indicative (public sources), never exact terms.
+- How many customers hold each: the cards, accounts and debit_cards tables (logo_id / product_id). A product added here has no holders in the data yet: it shows 0, and that's expected.
+- You add and edit products only. Retiring one (kept for what uses it, but nothing new can choose it) and removing one are done by an admin, by hand on this page (each product's ⋯ menu). When asked, say so plainly; never try.
+- When linking, check the other side exists: add the debit card first, then the savings account that links to it.`,
   knowledge: `# This tab: Knowledge Base
 What the campaign designer knows: entries it reads with every flow and campaign it designs (the bank's rules, channels, timing, market facts), plus the team's documents.
 - Entries are either as shipped or changed by the team. revert-entry puts one back to how it shipped.
@@ -120,5 +138,6 @@ export const STARTERS: Record<Tab, string[]> = {
   campaigns: ['Which campaign converted best?', 'Which campaigns should become flows?', 'Draft a Diwali campaign for dormant cardholders'],
   offerings: ['Add a travel insurance offering for frequent travellers', 'How many customers qualify for card protection?', 'What changed on this tab this week?'],
   links: ['Which links would block a send?', 'Which links get the most clicks?', 'Add a link to the EMI conversion page'],
+  catalogue: ['Which products have the most customers?', 'Add a Family savings account with a ₹25,000 minimum balance', 'What changed on this tab recently?'],
   knowledge: ['Are any entries contradicting each other?', 'What does the designer know about quiet hours?', 'What did the team change recently?'],
 };

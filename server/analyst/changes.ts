@@ -15,6 +15,10 @@ import { listCampaigns, loadStores } from '../campaignFiles';
 import { walkSteps } from '../agent/stepIds';
 import { entryOf, newEntryId, seedEntry, setEntry } from '../knowledgeOverrides';
 import type { KnowledgeEntry } from '../../src/designer/types';
+import { catalogueKey, lineOf, logosFor, shippedFor, type Logo } from '../logos';
+import { applyOverrides, overridesFor, setCatalogueItem } from '../catalogue';
+import { incentivesFor } from '../incentives';
+import { PRODUCT_LINES, LINE_ITEM, type ProductLine } from '../productLines';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const changesDir = () => process.env.CHANGES_DIR || resolve(here, '../../data/changes');
@@ -23,8 +27,8 @@ const logFile = (tenantId: string) => {
   return join(changesDir(), `${tenantId}.jsonl`);
 };
 
-export type OpsTab = 'offerings' | 'links' | 'knowledge';
-type Item = Product | BankLink | KnowledgeEntry;
+export type OpsTab = 'offerings' | 'links' | 'knowledge' | 'catalogue';
+type Item = Product | BankLink | KnowledgeEntry | Logo;
 export interface Change {
   id: string;
   tab: OpsTab;
@@ -67,10 +71,14 @@ export function logChange(tenantId: string, c: Omit<Change, 'id' | 'at'>): Chang
 }
 
 // ---------- each tab's items ----------
-const nameOf = (tab: OpsTab, i: Item | null): string => (!i ? '' : tab === 'offerings' ? (i as Product).product_name : tab === 'links' ? (i as BankLink).label : `${(i as KnowledgeEntry).category}: ${(i as KnowledgeEntry).label}`);
-const idOf = (tab: OpsTab, i: Item): string => (tab === 'offerings' ? (i as Product).product_id : tab === 'links' ? (i as BankLink).ref : (i as KnowledgeEntry).id);
+const nameOf = (tab: OpsTab, i: Item | null): string => (!i ? '' : tab === 'catalogue' ? (i as Logo).name : tab === 'offerings' ? (i as Product).product_name : tab === 'links' ? (i as BankLink).label : `${(i as KnowledgeEntry).category}: ${(i as KnowledgeEntry).label}`);
+const idOf = (tab: OpsTab, i: Item): string => (tab === 'catalogue' ? (i as Logo).logo_id : tab === 'offerings' ? (i as Product).product_id : tab === 'links' ? (i as BankLink).ref : (i as KnowledgeEntry).id);
+
+/** The bank's catalogue as stored (shipped lineup plus its changes), without the holder counts from its data. */
+const catalogueOf = (tenant: TenantConfig): Logo[] => applyOverrides(shippedFor(tenant), overridesFor(catalogueKey(tenant)));
 
 export function getItem(tenant: TenantConfig, tab: OpsTab, id: string): Item | null {
+  if (tab === 'catalogue') return catalogueOf(tenant).find((l) => l.logo_id === id) ?? null;
   if (tab === 'offerings') return productsFor(tenant).find((p) => p.product_id === id) ?? null;
   if (tab === 'links') return listLinks(tenant.tenantId).find((l) => l.ref === id) ?? null;
   return entryOf(tenant.tenantId, id);
@@ -84,6 +92,10 @@ export const essence = (i: Item | null) => JSON.stringify(stable(i));
 
 /** Puts an item exactly into the given state (null: gone). No checks: it is restoring a state that was valid. */
 function putState(tenant: TenantConfig, tab: OpsTab, id: string, state: Item | null, by: string): void {
+  if (tab === 'catalogue') {
+    setCatalogueItem(catalogueKey(tenant), id, state as Logo | null, shippedFor(tenant).find((l) => l.logo_id === id));
+    return;
+  }
   if (tab === 'offerings') {
     if (state) putProduct(tenant, state as Product, by);
     else deleteProduct(tenant, id);
@@ -97,6 +109,16 @@ function putState(tenant: TenantConfig, tab: OpsTab, id: string, state: Item | n
 export function usedBy(tenant: TenantConfig, tab: OpsTab, id: string): string[] {
   if (tab === 'knowledge') return [];
   const out: string[] = [];
+  if (tab === 'catalogue') {
+    // A product is used by what is scoped to it, and by the account or debit card linked to it.
+    for (const c of listCampaigns(tenant.tenantId)) {
+      const scope = loadStores(c.sessionId).campaign?.scope as { logos?: string[] } | undefined;
+      if (scope?.logos?.includes(id)) out.push(`${c.kind === 'flow' ? 'Flow' : 'Campaign'} "${c.name}" (${c.state})`);
+    }
+    for (const i of incentivesFor(tenant)) if (i.scope && 'logos' in i.scope && i.scope.logos.includes(id)) out.push(`${i.kind === 'cvp' ? 'Benefit' : 'Offer'} "${i.label}" (${i.status})`);
+    for (const l of catalogueOf(tenant)) if (l.debit_card === id || l.account === id) out.push(`${LINE_ITEM[lineOf(l)].replace(/^./, (x) => x.toUpperCase())} "${l.name}" (linked)`);
+    return out;
+  }
   for (const c of listCampaigns(tenant.tenantId)) {
     const camp = loadStores(c.sessionId).campaign;
     let hit = false;
@@ -154,6 +176,8 @@ export function makeChange(tenantId: string, tab: OpsTab, action: string, id: st
     return { ok: true, change: logChange(tenantId, { tab, itemId: entryId, itemName: nameOf(tab, now ?? before), by, action, summary, before, after: now }) };
   }
 
+  if (tab === 'catalogue') return catalogueChange(tenant, action, id, fields, by);
+
   const before = id ? getItem(tenant, tab, id) : null;
   if (action === 'create' && before) return { ok: false, error: `"${id}" already exists. Edit it instead.` };
   if (action !== 'create' && !before) return { ok: false, error: `No ${tab === 'offerings' ? 'offering' : 'link'} "${id}". Use list_items for the ids.` };
@@ -181,6 +205,107 @@ export function makeChange(tenantId: string, tab: OpsTab, action: string, id: st
   const changedKeys = Object.keys(fields).filter((k) => JSON.stringify((before as unknown as Record<string, unknown> | null)?.[k]) !== JSON.stringify(fields[k]));
   const summary = action === 'create' ? 'Created' : action === 'retire' ? 'Retired' : `Changed ${changedKeys.map((k) => k.replace(/_/g, ' ')).join(', ') || 'nothing'}`;
   return { ok: true, change: logChange(tenantId, { tab, itemId, itemName: nameOf(tab, after), by, action, summary, before, after }), usedBy: action === 'retire' ? usedBy(tenant, tab, itemId) : undefined };
+}
+
+// ---------- Accounts & cards: the bank's products ----------
+const LINE_WORDS: Record<string, ProductLine> = { credit_card: 'credit_card', 'credit card': 'credit_card', credit: 'credit_card', card: 'credit_card', savings: 'savings', 'savings account': 'savings', savings_account: 'savings', debit_card: 'debit_card', 'debit card': 'debit_card', debit: 'debit_card' };
+const CATALOGUE_ALIAS: Record<string, string> = { id: 'logo_id', product_id: 'logo_id', product_name: 'name', type: 'line', product_type: 'line', benefits: 'key_benefits', minimum_balance: 'min_balance', min_average_balance: 'min_balance', interest: 'interest_rate', rate: 'interest_rate', fee: 'annual_fee', joining: 'joining_fee', rewards: 'rewards_rule', linked_debit_card: 'debit_card', linked_account: 'account', savings_account: 'account' };
+const CATALOGUE_FIELDS = ['name', 'line', 'tier', 'network', 'joining_fee', 'annual_fee', 'fee_waiver', 'rewards_rule', 'key_benefits', 'launch_date', 'min_balance', 'interest_rate', 'debit_card', 'account'];
+
+/** A product's fields checked and cleaned for its type; the problems in words. */
+export function checkCatalogueItem(l: Record<string, unknown>, all: Logo[]): { item?: Logo; problems: string[] } {
+  const problems: string[] = [];
+  const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const n = (v: unknown) => (v === '' || v == null ? undefined : Number(v));
+  const id = s(l.logo_id);
+  if (!/^[a-z][a-z0-9_]{2,40}$/.test(id)) problems.push('The reference is lower-case letters, digits and underscores, starting with a letter (e.g. yes_sa_family).');
+  const name = s(l.name);
+  if (!name) problems.push('Give the product a name.');
+  if (name && all.some((x) => x.logo_id !== id && x.name.toLowerCase() === name.toLowerCase())) problems.push(`There is already a product called "${name}".`);
+  const line = LINE_WORDS[s(l.line).toLowerCase()] ?? (l.line == null ? 'credit_card' : undefined);
+  if (!line || !PRODUCT_LINES.includes(line)) problems.push('Say what type it is: a credit card, a savings account or a debit card.');
+  if (!s(l.tier)) problems.push('Give its tier in a word or two (e.g. premium, salary, everyday).');
+  const benefits = (Array.isArray(l.key_benefits) ? l.key_benefits : typeof l.key_benefits === 'string' ? l.key_benefits.split(/;|\n/) : []).map(s).filter(Boolean);
+  const num = (k: string, min: number, max: number, what: string) => {
+    const v = n(l[k]);
+    if (v !== undefined && !(Number.isFinite(v) && v >= min && v <= max)) problems.push(`${what} must be a number from ${min} to ${max.toLocaleString('en-IN')}.`);
+    return v;
+  };
+  const item: Logo = {
+    logo_id: id,
+    name,
+    tier: s(l.tier),
+    network: s(l.network),
+    joining_fee: 0,
+    annual_fee: 0,
+    fee_waiver: s(l.fee_waiver),
+    rewards_rule: s(l.rewards_rule),
+    key_benefits: benefits,
+    launch_date: s(l.launch_date),
+    ...(l.status === 'retired' ? { status: 'retired' as const } : {}),
+  };
+  if (line === 'credit_card') {
+    item.joining_fee = num('joining_fee', 0, 100000, 'The joining fee') ?? 0;
+    item.annual_fee = num('annual_fee', 0, 100000, 'The annual fee') ?? 0;
+  } else if (line === 'savings') {
+    item.line = 'savings';
+    const mb = num('min_balance', 0, 10000000, 'The minimum average balance');
+    const ir = num('interest_rate', 0, 15, 'The interest rate (% a year)');
+    if (mb !== undefined) item.min_balance = mb;
+    if (ir !== undefined) item.interest_rate = ir;
+    const dc = s(l.debit_card);
+    if (dc) {
+      if (!all.some((x) => x.logo_id === dc && lineOf(x) === 'debit_card')) problems.push(`"${dc}" is not one of this bank's debit cards.`);
+      item.debit_card = dc;
+    }
+  } else if (line === 'debit_card') {
+    item.line = 'debit_card';
+    const ac = s(l.account);
+    if (ac) {
+      if (!all.some((x) => x.logo_id === ac && lineOf(x) === 'savings')) problems.push(`"${ac}" is not one of this bank's savings accounts.`);
+      item.account = ac;
+    }
+  }
+  return problems.length ? { problems } : { item, problems };
+}
+
+/** One change to the bank's products, live at once and logged. */
+function catalogueChange(tenant: TenantConfig, action: string, id: string, fields: Record<string, unknown>, by: string): ChangeResult {
+  const tab: OpsTab = 'catalogue';
+  const all = catalogueOf(tenant);
+  fields = Object.fromEntries(Object.entries(fields).map(([k, v]) => [CATALOGUE_ALIAS[k] ?? k, v]));
+  const itemId = id || String(fields.logo_id ?? '');
+  const before = itemId ? all.find((l) => l.logo_id === itemId) ?? null : null;
+  if (action === 'create' && before) return { ok: false, error: `"${itemId}" already exists. Edit it instead.` };
+  if (action !== 'create' && !before) return { ok: false, error: `No product "${itemId}". Use list_items for the references.` };
+  let after: Logo | null;
+  let summary: string;
+  if (action === 'delete') {
+    const users = usedBy(tenant, tab, itemId);
+    // Customers hold it in the bank's data: removing it would hide them from every scope. Retire it instead.
+    const held = logosFor(tenant).find((l) => l.logo_id === itemId)?.cards ?? 0;
+    if (held > 0) users.unshift(`${held.toLocaleString('en-IN')} customers who hold it`);
+    if (users.length) return { ok: false, error: `Not removed: it is used by ${users.join(', ')}. Retire it instead, so nothing new uses it.`, usedBy: users };
+    after = null;
+    summary = 'Removed (restorable from its history)';
+  } else if (action === 'retire' || action === 'unretire') {
+    after = { ...before! };
+    if (action === 'retire') after.status = 'retired';
+    else delete after.status;
+    summary = action === 'retire' ? 'Retired' : 'Back in use';
+  } else if (action === 'create' || action === 'edit') {
+    const unknown = Object.keys(fields).filter((k) => k !== 'logo_id' && !CATALOGUE_FIELDS.includes(k));
+    if (unknown.length) return { ok: false, error: `Unknown field${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}. A product has: ${CATALOGUE_FIELDS.join(', ')}.` };
+    if (action === 'edit' && fields.line && LINE_WORDS[String(fields.line).toLowerCase()] !== lineOf(before!)) return { ok: false, error: "A product's type can't change. Add a new product of the other type instead." };
+    const r = checkCatalogueItem({ ...(before ?? {}), ...fields, logo_id: itemId, ...(before ? { line: before.line ?? 'credit_card', status: before.status } : {}) }, all);
+    if (!r.item) return { ok: false, error: r.problems.join(' ') };
+    after = r.item;
+    const changed = Object.keys(fields).filter((k) => k !== 'logo_id' && JSON.stringify((before as unknown as Record<string, unknown> | null)?.[k]) !== JSON.stringify((after as unknown as Record<string, unknown>)[k]));
+    summary = action === 'create' ? 'Added' : `Changed ${changed.map((k) => k.replace(/_/g, ' ')).join(', ') || 'nothing'}`;
+  } else return { ok: false, error: `Unknown change "${action}" for a product: create, edit, retire, unretire or delete.` };
+  putState(tenant, tab, itemId, after, by);
+  const now = getItem(tenant, tab, itemId);
+  return { ok: true, change: logChange(tenant.tenantId, { tab, itemId, itemName: nameOf(tab, now ?? before), by, action, summary, before, after: now }), usedBy: action === 'retire' ? usedBy(tenant, tab, itemId) : undefined };
 }
 
 /** Undoes one change (or this tab's last): the item goes back to its before. Refused if it has changed since. */

@@ -14,7 +14,7 @@ import { capFirst } from '../capFirst';
 
 const OPEN_KEY = 'se.agentSidebar.open';
 /** The Ops tabs: their agents change things live, and have no dashboards. */
-const OPS_TABS = new Set<Tab>(['offerings', 'links', 'knowledge']);
+const OPS_TABS = new Set<Tab>(['offerings', 'links', 'knowledge', 'catalogue']);
 const lastChatKey = (tenantId: string, tab: Tab) => `se.agentSidebar.chat.${tenantId}.${tab}`;
 const read = (k: string) => {
   try {
@@ -303,7 +303,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
         {!messages.length && !busy && (
           <div className="ag-empty">
             <b>Ask anything about your {noun}.</b>
-            <p>{OPS_TABS.has(tab) ? 'Ask it to add, change or retire anything here. Changes go live at once, and every one can be undone.' : "How they're doing, what they cost, who uses them, what to try next. It can also build a dashboard, or draft a new one for you to approve."}</p>
+            <p>{tab === 'catalogue' ? 'Ask it to add a product or change one. Changes go live at once, and every one can be undone. Retiring or removing a product is done on the page, from its ⋯ menu.' : OPS_TABS.has(tab) ? 'Ask it to add, change or retire anything here. Changes go live at once, and every one can be undone.' : "How they're doing, what they cost, who uses them, what to try next. It can also build a dashboard, or draft a new one for you to approve."}</p>
             <div className="ag-starters">
               {starters.map((s) => (
                 <button key={s} onClick={() => void send(s)}>

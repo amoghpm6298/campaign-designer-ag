@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CLAIMS_CHANGE, TOOLSETS, analystTurn, setAnalystStream, setDraftImpl, setRequestImpl, toolsFor } from '../../server/analyst/agent';
+import { CLAIMS_CHANGE, SAYS_NOTHING_DONE, TOOLSETS, analystTurn, setAnalystStream, setDraftImpl, setRequestImpl, toolsFor } from '../../server/analyst/agent';
 import { analystPrompt } from '../../server/analyst/prompt';
 import { makeChange, readLog, restoreVersion, undoChange, versionsOf } from '../../server/analyst/changes';
 import { knowledgeFor, readOverrides } from '../../server/knowledgeOverrides';
@@ -90,6 +90,37 @@ describe('each tab has its own tools', () => {
     expect(CLAIMS_CHANGE.test('Done. The offering is now named "Travel Shield Plus".')).toBe(true);
     expect(CLAIMS_CHANGE.test('Undone: it is back as it was.')).toBe(true);
     expect(CLAIMS_CHANGE.test('There is no suitable page on Links for this.')).toBe(false);
+    // a refusal that mentions the change is not a claim (2026-12-02: "I can't retire it" was wiped and re-asked)
+    expect(SAYS_NOTHING_DONE.test("Retiring a product isn't something I can do here: an admin does it on the page.")).toBe(true);
+    expect(SAYS_NOTHING_DONE.test('I can\'t remove it: it is in use.')).toBe(true);
+    expect(SAYS_NOTHING_DONE.test('Done. The offering is now named "Travel Shield Plus".')).toBe(false);
+  });
+
+  // 2026-12-02: a removal the checks refused, then explained, was wiped by the "said done with no tool call" check
+  // (nothing changed, and the text mentions retiring), and replaced by a confused second answer.
+  it.skipIf(!HAS_DATA)('a change that was tried and refused keeps its explanation: no second pass', async () => {
+    let round = 0;
+    setAnalystStream(async function* () {
+      round++;
+      if (round === 1) {
+        const a = { id: 't1', name: 'make_change', input: { action: 'delete', id: 'yes_dc_rupay' } };
+        yield { toolUse: a };
+        yield { done: { content: [{ type: 'tool_use', ...a }], text: '' } };
+        return;
+      }
+      const t = 'Not removed: the RuPay Platinum debit card is linked to two savings accounts. I can retire it instead, so nothing new uses it.';
+      yield { text: t };
+      yield { done: { content: [{ type: 'text', text: t }], text: t } };
+    } as never);
+    const gen = analystTurn('TEN-YES', 'catalogue', null, 'Remove the RuPay Platinum debit card.');
+    let r = await gen.next();
+    const steps: string[] = [];
+    while (!r.done) {
+      if ((r.value as { type: string }).type === 'step') steps.push((r.value as { label: string }).label);
+      r = await gen.next();
+    }
+    expect(round).toBe(2);
+    expect(steps).not.toContain('Making sure the change is saved');
   });
 
   it('a tool outside the tab is refused, and draft_item creates only the tab\'s own kind', async () => {

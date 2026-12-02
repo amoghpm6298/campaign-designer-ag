@@ -15,6 +15,7 @@ import { chatTurn, transcript, readiness, detailsMissing } from './agent.js';
 import { newSession, offerList, selectTenant } from './session.js';
 // @ts-expect-error untyped JS module
 import { describeSpec, joinBy, laneOf, LANES, OUTCOMES } from './offerSpec.js';
+// @ts-expect-error untyped JS module
 import { BALANCE_PERIODS, EVENT_TYPES, PROGRAM_TYPES } from './casa.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -82,7 +83,8 @@ const slug = (s: string) => {
 /** The bank's programs of an offer's program type: card logos, debit card variants or savings account variants. */
 export function programsOfType(t: TenantConfig, programType: string | undefined): Logo[] {
   const line = (PROGRAM_TYPES as Record<string, { line: string }>)[programType ?? 'CREDIT_CARD']?.line ?? 'credit_card';
-  return logosFor(t).filter((l) => lineOf(l) === line);
+  // A retired product is kept for what already uses it, but nothing new is made for it.
+  return logosFor(t).filter((l) => lineOf(l) === line && l.status !== 'retired');
 }
 
 /** The programs an offer names, as a scope (every program of its type = all of them). */

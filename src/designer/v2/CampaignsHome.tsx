@@ -244,7 +244,7 @@ export function CampaignView({ knowledge, tenant, sessionId, onBack }: { knowled
 /**
  * One flow or campaign, in the same compact card as a Benefits / CVP item (Nimit, 2026-12-02): name and status on one
  * line, the brief in two lines, the products as small chips (each taps to filter), then dates and the last edit in a
- * footer. The use case is a tab on the card's top edge, at the right.
+ * footer. The use case is a tab on the card's top edge, at the left.
  */
 function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logoOn }: { c: CampaignSummary; kind: CampaignKind; onOpen: (id: string) => void; onIntent: (k: CampaignIntent) => void; intentOn: boolean; logos: LogoView[]; onLogo: (id: string) => void; logoOn: string | null }) {
   const key = (c.intent ?? 'other') as CampaignIntent;
@@ -274,7 +274,7 @@ function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logo
         : 'Dates not set';
   return (
     <button className={`cc-card st-${c.state}`} onClick={() => onOpen(c.sessionId)}>
-      {/* The use case sits on the card's top edge, at the right: a tab of its own, not squeezed in with the products. */}
+      {/* The use case sits on the card's top edge, at the left: a tab of its own, not squeezed in with the products. */}
       <span className={`cc-intent${intentOn ? ' on' : ''}`} title={intentOn ? 'Show every use case' : `Show only ${intentLabel(key, kind)}`} {...tap(() => onIntent(key))}>
         <Icon size={12} aria-hidden="true" />
         {intentLabel(key, kind)}

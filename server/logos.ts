@@ -17,6 +17,7 @@ import type { TenantConfig } from './tenants';
 import { runWarehouseQuery, warehouseAvailable } from './warehouse';
 import type { SignalContext } from './signals';
 import { idsByLine, LINE_LABEL, PRODUCT_LINES, type ProductLine } from './productLines';
+import { applyOverrides, overridesFor } from './catalogue';
 
 export interface Logo {
   logo_id: string;
@@ -40,6 +41,8 @@ export interface Logo {
   /** From the bank's data, when it has a warehouse: how many are held (cards, accounts or debit cards), and how many active (activated cards / operative accounts). */
   cards?: number;
   activated?: number;
+  /** Retired by the bank (2026-12-02): kept, so what uses it still works, but not offered for anything new. */
+  status?: 'retired';
 }
 
 /** A catalogue entry's product type. */
@@ -59,17 +62,22 @@ function fromFile(): Record<string, Logo[]> {
 }
 
 /** Which catalogue a tenant uses: its warehouse's, or by issuer for a bank without data. */
-const catalogueKey = (t: Pick<TenantConfig, 'warehouse' | 'issuer'> | null | undefined) => t?.warehouse?.bank ?? (/yes/i.test(t?.issuer ?? '') ? 'yesbank' : 'indusind');
+export const catalogueKey = (t: Pick<TenantConfig, 'warehouse' | 'issuer'> | null | undefined) => t?.warehouse?.bank ?? (/yes/i.test(t?.issuer ?? '') ? 'yesbank' : 'indusind');
 
-const cache = new Map<string, Logo[]>();
+/** The catalogue as the app ships it, before the bank's own changes. */
+export const shippedFor = (tenant: Pick<TenantConfig, 'warehouse' | 'issuer'> | null | undefined): Logo[] => fromFile()[catalogueKey(tenant)] ?? [];
+
+/** How many of each product are held, per bank (from its data; computed once). */
+const counts = new Map<string, Map<string, { cards: number; activated: number }>>();
 
 /** The bank's card logos, with card and activation counts when it has data. */
 export function logosFor(tenant: Pick<TenantConfig, 'warehouse' | 'issuer'> | null | undefined): Logo[] {
   const key = catalogueKey(tenant);
-  const base = fromFile()[key] ?? [];
+  // The shipped lineup with the bank's own changes (added, edited, retired, removed products: server/catalogue.ts).
+  const base = applyOverrides(fromFile()[key] ?? [], overridesFor(key));
   const bank = tenant?.warehouse?.bank;
   if (!bank || !warehouseAvailable(bank)) return base;
-  if (!cache.has(bank)) {
+  if (!counts.has(bank)) {
     try {
       const count = (sql: string) => {
         try {
@@ -78,17 +86,21 @@ export function logosFor(tenant: Pick<TenantConfig, 'warehouse' | 'issuer'> | nu
           return []; // a warehouse from before savings data: no accounts table yet
         }
       };
-      const counts = new Map([
-        ...count('SELECT logo_id AS id, COUNT(*) AS cards, SUM(activated) AS activated FROM cards GROUP BY logo_id'),
-        ...count("SELECT product_id AS id, COUNT(*) AS cards, SUM(status = 'active') AS activated FROM accounts GROUP BY product_id"),
-        ...count('SELECT product_id AS id, COUNT(*) AS cards, SUM(activated) AS activated FROM debit_cards GROUP BY product_id'),
-      ]);
-      cache.set(bank, base.map((l) => ({ ...l, ...(counts.get(l.logo_id) ?? {}) })));
+      counts.set(
+        bank,
+        new Map([
+          ...count('SELECT logo_id AS id, COUNT(*) AS cards, SUM(activated) AS activated FROM cards GROUP BY logo_id'),
+          ...count("SELECT product_id AS id, COUNT(*) AS cards, SUM(status = 'active') AS activated FROM accounts GROUP BY product_id"),
+          ...count('SELECT product_id AS id, COUNT(*) AS cards, SUM(activated) AS activated FROM debit_cards GROUP BY product_id'),
+        ]),
+      );
     } catch {
-      cache.set(bank, base); // a warehouse from before logos: no cards table yet
+      counts.set(bank, new Map()); // a warehouse from before logos: no cards table yet
     }
   }
-  return cache.get(bank)!;
+  // A product added by the bank has no holders in the data yet: it shows 0.
+  const held = counts.get(bank)!;
+  return base.map((l) => ({ ...l, ...(held.get(l.logo_id) ?? { cards: 0, activated: 0 }) }));
 }
 
 /** The bank's credit card logos only: for what is about cards alone (the offer agent's card programs, card fees). */
@@ -206,7 +218,7 @@ export function scopeBlock(c: { scope?: Scope | null }, tenant: Pick<TenantConfi
   if (!c.scope)
     return [
       '## Scope: NOT DECIDED (which products this is for)',
-      `- Decide it first. If the brief names a product (a card, a savings account, a debit card, several, or all of them), set_scope now. If it doesn't, ask it in your first questions: "Which product is this for?" with these options (multi), grouped: ${catalogueByLine(logos)
+      `- Decide it first. If the brief names a product (a card, a savings account, a debit card, several, or all of them), set_scope now. If it doesn't, ask it in your first questions: "Which product is this for?" with these options (multi), grouped: ${catalogueByLine(logos.filter((l) => l.status !== 'retired'))
         .map((g) => `${g.label}: ${g.items.map((l) => shortLogoName(l.name)).join(', ')}`)
         .join(' · ')}, or all of them.`,
       '- Nothing can be built until it is set.',

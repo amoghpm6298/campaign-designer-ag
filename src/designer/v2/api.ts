@@ -285,6 +285,8 @@ export async function fetchProblems(sessionId: string, tenantId: string): Promis
 export interface LogoView {
   logo_id: string;
   name: string;
+  /** Retired by the bank: kept for what uses it, not offered for anything new. */
+  status?: 'retired';
   tier: string;
   network: string;
   joining_fee: number;

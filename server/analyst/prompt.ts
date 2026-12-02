@@ -15,7 +15,7 @@ Each tab in the left menu has its own agent, which creates and changes only that
 - Links (Operations): the pages messages send customers to. Its agent adds and fixes them (short links for SMS), live, with undo.
 - Knowledge Base (Operations): what the campaign designer knows (rules, timing, channels) and the team's documents. Its agent corrects and adds to it, live, with undo.
 - Comm approvals (Operations): where the bank approves every message before a flow or campaign can go live. No agent: people approve there.
-- Card logos (Operations): the bank's card products. No agent.
+- Accounts & cards (Operations): the bank's products (credit cards, savings accounts, debit cards) that everything is scoped to. Its agent adds and edits them, live, with undo; an admin retires or removes them on the page.
 
 # How you work
 - Start from the items (list_items, get_item) when the question is about them. Then query the data.
@@ -60,7 +60,7 @@ const OPS = `# Changing this tab (live at once, with history)
 export function analystPrompt(tab: Tab, window: { from: string; to: string } | null, bankName: string): string {
   const parts = [CORE.replaceAll('{{FROM}}', window?.from ?? 'unknown').replaceAll('{{TO}}', window?.to ?? 'the last day of data'), `The bank: ${bankName}.`];
   if (tab === 'benefits' || tab === 'offers' || tab === 'flows' || tab === 'campaigns') parts.push(CHARTS, DASHBOARDS, CREATE);
-  else if (tab === 'offerings') parts.push(CHARTS, OPS);
+  else if (tab === 'offerings' || tab === 'catalogue') parts.push(CHARTS, OPS);
   else parts.push(OPS);
   parts.push(lensPrompt(tab));
   return parts.join('\n\n');

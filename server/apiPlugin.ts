@@ -611,11 +611,21 @@ export function agentApiPlugin(): Plugin {
             const r = (C.undoChange as (t: string, tab: string, id: string, by: string) => { ok: boolean })(String(body.tenantId ?? ''), String(body.tab ?? ''), String(body.changeId ?? ''), 'You');
             return send(res, r.ok ? 200 : 400, r);
           }
+          // Accounts & cards: retire, put back in use or remove a product, by hand (an admin's job: the page's agent only
+          // adds and edits). Logged like every other change, so it can be undone from its history.
+          if (url === '/api/catalogue/change' && req.method === 'POST') {
+            const C = await load('analyst/changes.ts');
+            const body = (await readBody(req)) as { tenantId?: string; action?: string; id?: string };
+            const action = String(body.action ?? '');
+            if (!['retire', 'unretire', 'delete'].includes(action)) return send(res, 400, { error: 'Unknown action.' });
+            const r = (C.makeChange as (t: string, tab: string, a: string, id: string, f: object, by: string) => { ok: boolean })(String(body.tenantId ?? ''), 'catalogue', action, String(body.id ?? ''), {}, 'You');
+            return send(res, r.ok ? 200 : 400, r);
+          }
           if (url === '/api/changes' && req.method === 'GET') {
             const C = await load('analyst/changes.ts');
             const q = new URL(req.url ?? '', 'http://x').searchParams;
             const [t, tab, item] = [q.get('tenantId') ?? '', q.get('tab') ?? '', q.get('itemId') ?? ''];
-            if (!['offerings', 'links', 'knowledge'].includes(tab)) return send(res, 400, { error: 'Unknown tab.' });
+            if (!['offerings', 'links', 'knowledge', 'catalogue'].includes(tab)) return send(res, 400, { error: 'Unknown tab.' });
             return send(res, 200, item ? { versions: (C.versionsOf as (a: string, b: string, c: string) => unknown)(t, tab, item) } : { changes: (C.recentChanges as (a: string, b: string) => unknown)(t, tab) });
           }
           if (url === '/api/changes/restore' && req.method === 'POST') {
