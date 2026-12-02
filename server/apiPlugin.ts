@@ -250,12 +250,22 @@ export function agentApiPlugin(): Plugin {
             const S = await load('signals.ts');
             const L = await load('logos.ts');
             const F = await load('../src/designer/v2/personalFields.ts');
+            const E = await load('eventLibrary.ts');
+            // Each step is read from disk when the data hasn't changed (server/diskCache.ts). A step that does query
+            // holds up the server while it runs, so the warm-up yields between steps: pages load in between.
+            const breathe = () => new Promise((r) => setTimeout(r, 50));
             for (const t of (T.listTenants as () => { tenantId: string; warehouseAccess: boolean }[])()) {
               if (!t.warehouseAccess) continue;
               const tenant = (T.resolveTenant as (id: string) => unknown)(t.tenantId);
-              (L.logosFor as (t: unknown) => unknown)(tenant);
-              (S.signalsFor as (t: unknown) => unknown)(tenant);
-              (S.fieldSamples as (t: unknown, f: unknown) => unknown)(tenant, F.formatValue);
+              for (const step of [
+                () => (L.logosFor as (t: unknown) => unknown)(tenant),
+                () => (S.signalsFor as (t: unknown) => unknown)(tenant),
+                () => (S.fieldSamples as (t: unknown, f: unknown) => unknown)(tenant, F.formatValue),
+                () => (E.eventStats as (t: unknown) => unknown)(tenant),
+              ]) {
+                await breathe();
+                step();
+              }
             }
           } catch (e) {
             console.warn('[warm-up] skipped:', (e as Error).message);

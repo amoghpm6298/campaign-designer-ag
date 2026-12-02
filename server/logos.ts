@@ -10,6 +10,7 @@
 // The catalogue is server/logos.json (the banks' real lineups, researched; fees
 // indicative). For a bank with a warehouse, the logos and their card counts come
 // from its data (scripts/add-logos.mjs writes them there from the same file).
+import { diskCached } from './diskCache';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,6 +80,8 @@ export function logosFor(tenant: Pick<TenantConfig, 'warehouse' | 'issuer'> | nu
   if (!bank || !warehouseAvailable(bank)) return base;
   if (!counts.has(bank)) {
     try {
+      // Kept on disk with the data file's stamp (server/diskCache.ts): a restart reads it back instead of re-counting.
+      const saved = diskCached(bank, 'holders', () => {
       const count = (sql: string) => {
         try {
           return runWarehouseQuery(bank, sql).rows.map((r) => [String(r.id), { cards: Number(r.cards), activated: Number(r.activated) }] as const);
@@ -86,14 +89,13 @@ export function logosFor(tenant: Pick<TenantConfig, 'warehouse' | 'issuer'> | nu
           return []; // a warehouse from before savings data: no accounts table yet
         }
       };
-      counts.set(
-        bank,
-        new Map([
+      return [
           ...count('SELECT logo_id AS id, COUNT(*) AS cards, SUM(activated) AS activated FROM cards GROUP BY logo_id'),
           ...count("SELECT product_id AS id, COUNT(*) AS cards, SUM(status = 'active') AS activated FROM accounts GROUP BY product_id"),
           ...count('SELECT product_id AS id, COUNT(*) AS cards, SUM(activated) AS activated FROM debit_cards GROUP BY product_id'),
-        ]),
-      );
+        ];
+      });
+      counts.set(bank, new Map(saved));
     } catch {
       counts.set(bank, new Map()); // a warehouse from before logos: no cards table yet
     }

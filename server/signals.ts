@@ -6,6 +6,7 @@
 //
 // Data signals are worked out from the bank's warehouse. The engine cannot
 // supply them yet, so they are "proposed": the canvas says so.
+import { diskCached } from './diskCache';
 import type { TenantConfig } from './tenants';
 import { runWarehouseQuery, warehouseAvailable } from './warehouse';
 import { idsByLine, type ProductLine } from './productLines';
@@ -344,8 +345,8 @@ function categoryValues(bank: string, s: Signal): string[] | undefined {
   const k = `${bank}:${s.key}`;
   if (!valuesCache.has(k)) {
     try {
-      const r = runWarehouseQuery(bank, `SELECT DISTINCT value FROM (${resolveSignalSql(s.sql)}) WHERE value IS NOT NULL ORDER BY value`);
-      valuesCache.set(k, r.rows.map((x) => String(x.value)));
+      const sql = s.sql;
+      valuesCache.set(k, diskCached(bank, `values:${s.key}`, () => runWarehouseQuery(bank, `SELECT DISTINCT value FROM (${resolveSignalSql(sql)}) WHERE value IS NOT NULL ORDER BY value`).rows.map((x) => String(x.value))));
     } catch {
       valuesCache.set(k, []);
     }
@@ -368,12 +369,17 @@ const casaCache = new Map<string, boolean>();
 /** Whether a bank's data has the savings tables. */
 export function hasCasa(bank: string): boolean {
   if (!casaCache.has(bank)) {
-    try {
-      runWarehouseQuery(bank, 'SELECT 1 FROM accounts LIMIT 1');
-      casaCache.set(bank, true);
-    } catch {
-      casaCache.set(bank, false);
-    }
+    casaCache.set(
+      bank,
+      diskCached(bank, 'has-casa', () => {
+        try {
+          runWarehouseQuery(bank, 'SELECT 1 FROM accounts LIMIT 1');
+          return true;
+        } catch {
+          return false;
+        }
+      }),
+    );
   }
   return casaCache.get(bank)!;
 }
@@ -511,7 +517,8 @@ export function fieldSamples(tenant: Pick<TenantConfig, 'warehouse'> | null | un
   if (!bank || !warehouseAvailable(bank)) return list.map((s) => ({ key: s.key, label: s.label, sample: '', longest: '' }));
   const hit = sampleCache.get(bank);
   if (hit) return hit;
-  const out = list.map((s) => {
+  // On disk with the data file's stamp (server/diskCache.ts), keyed by which fields there are.
+  const out = diskCached(bank, `samples:${list.length}`, () => list.map((s) => {
     try {
       if (s.type === 'category') {
         const top = runWarehouseQuery(bank, `SELECT value, COUNT(*) AS n FROM (${resolveSignalSql(s.sql ?? "")}) WHERE value IS NOT NULL GROUP BY value ORDER BY n DESC LIMIT 1`).rows[0]?.value;
@@ -523,7 +530,7 @@ export function fieldSamples(tenant: Pick<TenantConfig, 'warehouse'> | null | un
     } catch {
       return { key: s.key, label: s.label, sample: '', longest: '' };
     }
-  });
+  }));
   sampleCache.set(bank, out);
   return out;
 }

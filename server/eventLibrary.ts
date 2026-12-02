@@ -11,6 +11,7 @@
 // data/events/<tenantId>.json ({ "<key>": event, or null when removed }), the same layer pattern as the
 // catalogue (server/catalogue.ts). Every change goes through the Ops change log (analyst/changes.ts).
 // Counts come from the demo warehouse's `events` table (scripts/add-events.mjs), standing in for the feed.
+import { diskCached } from './diskCache';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -253,6 +254,9 @@ export function eventStats(tenant: TenantConfig | null): { byName: Record<string
   const byName: Record<string, EventStats> = {};
   let asOf: string | null = null;
   try {
+    const saved = diskCached(bank, 'event-stats', () => {
+    let asOf: string | null = null;
+    const byName: Record<string, EventStats> = {};
     asOf = String(runWarehouseQuery(bank, 'SELECT MAX(occurred_at) d FROM events').rows[0]?.d ?? '') || null;
     if (asOf) {
       const rows = runWarehouseQuery(
@@ -261,6 +265,10 @@ export function eventStats(tenant: TenantConfig | null): { byName: Record<string
       ).rows;
       for (const r of rows) byName[String(r.event)] = { last30: Number(r.last30) || 0, customers30: Number(r.customers30) || 0, lastAt: r.lastAt ? String(r.lastAt) : null };
     }
+    return { asOf, byName };
+    });
+    asOf = saved.asOf;
+    Object.assign(byName, saved.byName);
   } catch {
     /* a warehouse from before events: no counts */
   }
