@@ -4,7 +4,7 @@
 // sessionStorage.
 import type { CampaignKind } from './kind';
 
-export type CampaignIntent = 'usage' | 'activation' | 'adoption' | 'churn' | 'other';
+export type CampaignIntent = 'usage' | 'activation' | 'adoption' | 'churn' | 'other' | 'deposits' | 'salary' | 'reactivate' | 'autopay' | 'term_deposit' | 'debit_activation' | 'debit_usage';
 export interface IntentChoice {
   intent: CampaignIntent;
   productId?: string;
@@ -48,6 +48,30 @@ export const BRIEF_SUGGESTIONS: Record<CampaignKind, Record<CampaignIntent, Sugg
       { title: 'Late payers to autopay', brief: 'An always-on flow for cardholders who paid a bill late: they join after the late payment. Success is autopay set up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
       { title: 'Rewards about to expire', brief: 'An always-on flow for cardholders whose reward points expire in the next 45 days: they join 45 days before expiry. Success is redeeming points before they expire. At most 3 messages each.' },
     ],
+    deposits: [
+      { title: 'Salary day, save a little', brief: 'An always-on flow for salaried savings customers whose balance runs down to near zero before the next salary: they join the day salary lands. Success is a higher average monthly balance within 60 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'Balance slipping', brief: 'An always-on flow for savings customers whose average balance fell by 30% or more over 3 months: they join as they fall into that group. Success is their average balance recovering within 60 days. WhatsApp first, at most 3 messages each, a balance-build offer if it helps.' },
+    ],
+    salary: [
+      { title: 'Salary stopped', brief: 'An always-on flow for salaried customers whose salary has not been credited for 2 months: they join as the second month passes. Success is a salary credit within 60 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
+    ],
+    reactivate: [
+      { title: 'Going quiet', brief: 'An always-on flow for savings customers who have not made a transaction themselves in 6 months: they join as they reach 6 months. Success is any transaction they make within 30 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
+    ],
+    autopay: [
+      { title: 'Bills by hand to autopay', brief: 'An always-on flow for savings customers who paid 2 or more bills by hand last month and have no autopay: they join as they qualify. Success is an autopay mandate set up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'Autopay stopped for low balance', brief: 'An always-on flow for customers whose autopay was revoked because the balance was too low: they join the day after. Success is the mandate set up again within 30 days. Helpful, never pushy. At most 2 messages each.' },
+    ],
+    term_deposit: [
+      { title: 'FD maturing', brief: 'An always-on flow for customers whose FD matures in the next 30 days: they join 30 days before maturity. Success is the FD renewed or a new FD opened within 45 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'Idle money to FD', brief: 'An always-on flow for savings customers with over ₹1 lakh that has stayed put for 3 months and no FD: they join as they qualify. Success is an FD opened within 30 days of joining. WhatsApp first, at most 3 messages each.' },
+    ],
+    debit_activation: [
+      { title: 'New debit card', brief: 'An always-on flow for customers whose new debit card is not activated within 7 days of issue: they join on day 7. Success is the card activated within 21 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
+    ],
+    debit_usage: [
+      { title: 'UPI only to debit too', brief: 'An always-on flow for active savings customers who pay only by UPI and have not used their debit card in 90 days: they join as they qualify. Success is a debit card purchase within 30 days of joining. At most 3 messages each.' },
+    ],
   },
   campaign: {
     usage: [
@@ -75,15 +99,43 @@ export const BRIEF_SUGGESTIONS: Record<CampaignKind, Record<CampaignIntent, Sugg
       { title: 'EMI conversion drive', brief: 'A one-time 6-week campaign: get cardholders who made a big purchase (₹10,000 or more) in the last 30 days to convert it into an EMI. Success is EMI conversions by the end date. At most 3 messages each.' },
       { title: 'Autopay sign-up month', brief: 'A one-time 4-week campaign to get cardholders who pay their bill manually to set up autopay. Success is the number of autopay set-ups by the end date. WhatsApp first, at most 3 messages each.' },
     ],
+    deposits: [
+      { title: 'Quarter-end balance build', brief: 'A one-time 6-week campaign to grow savings balances: customers with ₹10,000 to ₹2 lakh average balance grow it by ₹25,000 or more by the end date. Success is total balance growth by the end date. WhatsApp first, a balance-build offer from our menu, within a total budget.' },
+    ],
+    salary: [
+      { title: 'Move your salary here', brief: 'A one-time 6-week campaign for savings customers with no salary credit who receive regular large transfers in: get them to make this their salary account. Success is salary credits by the end date. WhatsApp first, at most 3 messages each.' },
+    ],
+    reactivate: [
+      { title: 'Wake up inoperative accounts', brief: 'A one-time 6-week campaign for inoperative savings accounts: get customers to make one transaction to reactivate (it is free; KYC can be updated by video). Success is the number reactivated by the end date. SMS and WhatsApp, at most 3 messages each.' },
+    ],
+    autopay: [
+      { title: 'Autopay month', brief: 'A one-time 4-week campaign to get savings customers to set up autopay for bills, SIPs and subscriptions. Success is the number of mandates set up by the end date. WhatsApp first, at most 3 messages each, an autopay cashback if it helps.' },
+    ],
+    term_deposit: [
+      { title: 'Tax-saving FD season', brief: 'A one-time campaign for January to March: get savings customers with idle balances to open a tax-saving FD. Success is FDs opened by the end date. WhatsApp first, at most 3 messages each. Never to anyone near their minimum balance.' },
+    ],
+    debit_activation: [
+      { title: 'Clear the unactivated debit backlog', brief: 'A one-time 4-week campaign to get customers who never activated their debit card to activate it and make a first purchase. Success is activations by the end date. WhatsApp first, SMS as backup, at most 3 messages each.' },
+    ],
+    debit_usage: [
+      { title: 'Festive debit spend', brief: 'A one-time festive campaign for the next 4 weeks: more debit card spend from active savings customers, with a spend milestone offer from our menu. Success is total debit spend by the end date. WhatsApp first, at most 4 messages each.' },
+    ],
   },
 };
 
 export const INTENTS: { key: CampaignIntent; letter: string; label: string; hint: string }[] = [
   { key: 'usage', letter: 'A', label: 'Increase card usage', hint: 'Get cardholders to use the card more often, or for more.' },
   { key: 'activation', letter: 'B', label: 'Increase card activation', hint: 'Get cardholders to start using a card they already have.' },
-  { key: 'adoption', letter: 'C', label: 'Drive product sign-ups', hint: 'Sell a product to your customers: a card upgrade, a loan, insurance.' },
+  { key: 'adoption', letter: 'C', label: 'Drive product sign-ups', hint: 'Sell an offering to your customers: a card upgrade, an FD, a loan, insurance.' },
   { key: 'churn', letter: 'D', label: 'Reduce churn', hint: 'Keep cardholders who are drifting away.' },
   { key: 'other', letter: 'E', label: 'Custom campaign', hint: 'Any other credit card campaign. Describe it in your own words.' },
+  { key: 'deposits', letter: 'F', label: 'Grow savings deposits', hint: 'Grow balances in savings accounts, measured on the average balance.' },
+  { key: 'salary', letter: 'G', label: 'Bring salary in', hint: 'Win back salaries that stopped, and bring salary here from elsewhere.' },
+  { key: 'reactivate', letter: 'H', label: 'Reactivate inoperative accounts', hint: 'Wake up quiet and inoperative accounts. Reactivating is free.' },
+  { key: 'autopay', letter: 'I', label: 'Set up autopay', hint: 'Get bills, SIPs and subscriptions on autopay from the account.' },
+  { key: 'term_deposit', letter: 'J', label: 'Move idle money to FDs and RDs', hint: 'Put idle balances to work, and renew FDs before they mature.' },
+  { key: 'debit_activation', letter: 'K', label: 'Activate debit cards', hint: 'Get customers to activate their debit card and make a first purchase.' },
+  { key: 'debit_usage', letter: 'L', label: 'Grow debit card spend', hint: 'Get customers to shop with their debit card, not only UPI.' },
 ];
 /** The intent's name; on a flow, "Custom campaign" reads "Custom flow". */
 export const intentLabel = (k: string | null | undefined, kind?: CampaignKind) => {

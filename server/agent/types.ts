@@ -115,8 +115,8 @@ export interface CampaignObject {
 }
 
 /** usage: more card use · activation: first use · adoption: sign up for a product · churn: keep at-risk customers · other: anything else. */
-export type CampaignIntent = 'usage' | 'activation' | 'adoption' | 'churn' | 'other';
-export const CAMPAIGN_INTENTS: CampaignIntent[] = ['usage', 'activation', 'adoption', 'churn', 'other'];
+export type CampaignIntent = 'usage' | 'activation' | 'adoption' | 'churn' | 'other' | 'deposits' | 'salary' | 'reactivate' | 'autopay' | 'term_deposit' | 'debit_activation' | 'debit_usage';
+export const CAMPAIGN_INTENTS: CampaignIntent[] = ['usage', 'activation', 'adoption', 'churn', 'other', 'deposits', 'salary', 'reactivate', 'autopay', 'term_deposit', 'debit_activation', 'debit_usage'];
 
 export type AfterOutcome = 'converted' | 'no_response' | 'not_reachable' | 'declined';
 export const AFTER_OUTCOMES: AfterOutcome[] = ['no_response', 'not_reachable', 'declined', 'converted'];

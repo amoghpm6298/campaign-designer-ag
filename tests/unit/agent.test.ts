@@ -280,7 +280,7 @@ describe('the prompt', () => {
       expect(p).toMatch(/There are no approvals/);
       expect(p).not.toMatch(/request_signoff/);
       expect(p.length).toBeLessThan(32500); // raised 2026-11-28 for scope first (card logos), then ANALYTICS (the designer writes the KPI and charts); // raised 2026-11-23 for the FUNNEL estimates (every message: opens and converts, for those who arrive)
-      expect(systemPrompt(w, true).length).toBeLessThan(36000); // +scope, +analytics 2026-11-28; // with the offers section // raised for endings + after-journey guidance, then 2026-11-23 for FUNNEL
+      expect(systemPrompt(w, true).length).toBeLessThan(36200); // +bank-wide wording 2026-12-02 (savings and debit guidance lives in the status, not here); // +scope, +analytics 2026-11-28; // with the offers section // raised for endings + after-journey guidance, then 2026-11-23 for FUNNEL
     }
     expect(systemPrompt(true)).toMatch(/data warehouse/);
     expect(systemPrompt(false)).toMatch(/your own knowledge and judgement/);

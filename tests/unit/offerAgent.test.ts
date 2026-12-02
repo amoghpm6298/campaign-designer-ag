@@ -121,10 +121,10 @@ describe('the agent\'s tools', () => {
     saveDraft: (o: unknown) => (saved.push(o), { id: 'klick_dining_5x_ab12', label: 'KLICK Dining 5X' }),
   });
 
-  it('programs are the bank\'s card logos; an unknown card is refused', async () => {
+  it('programs are the bank\'s programs of the offer\'s type (card logos for a credit card offer); an unknown card is refused', async () => {
     const s = newSession('t');
     await _runToolForTests('start_offer', { offerType: 'TRANSACTION', outcomeType: 'REWARDS' }, s, ctx());
-    await expect(_runToolForTests('update_offer_spec', { patch: { programs: ['Platinum Aura'] } }, s, ctx())).rejects.toThrow(/not one of Yes Bank's card logos/);
+    await expect(_runToolForTests('update_offer_spec', { patch: { programs: ['Platinum Aura'] } }, s, ctx())).rejects.toThrow(/not one of Yes Bank's credit card programs/);
     const r = await _runToolForTests('update_offer_spec', { patch: { programs: ['yes bank klick (rupay)'] } }, s, ctx());
     expect(r.spec.programs).toEqual(['YES BANK KLICK (RuPay)']);
     await expect(_runToolForTests('start_offer', { offerType: 'TRANSACTION', outcomeType: 'ACCELERATED_REWARDS' }, s, ctx())).rejects.toThrow(/REWARDS or CASHBACK/);
@@ -157,13 +157,14 @@ describe('the agent\'s tools', () => {
 
   it('the agent is told it can never make anything live, and gets the brief of the tab it was opened from', () => {
     expect(SYSTEM).toMatch(/You can't make anything live, pause or delete anything/);
-    expect(SYSTEM).toMatch(/CARDS FIRST/);
+    // bank-wide since 2026-12-02: products (credit cards, debit cards, savings accounts) first, one type per offer
+    expect(SYSTEM).toMatch(/PRODUCTS FIRST/);
     expect(SYSTEM).toMatch(/^\{\{MODULE\}\}/);
     // A live test saved without asking; another called calendar weeks "rolling".
     expect(SYSTEM).toMatch(/ask "Save it as a draft\?"\. Call save_draft only after the manager says yes/);
     // A window from when the customer gets the offer is now real (startsOn OPT_IN / GIVEN); calendar cycles are never "rolling".
     expect(SYSTEM).toMatch(/startsOn OPT_IN or GIVEN with windowDays[\s\S]*never call them "rolling"/);
-    expect(MODULES.cvp).toMatch(/BENEFIT: a standing feature of the card[\s\S]*EVERY holder[\s\S]*Don't ask for an end date: set it 10 years from the start[\s\S]*belongs on the Offers tab/);
+    expect(MODULES.cvp).toMatch(/BENEFIT: a standing feature of the product[\s\S]*EVERY holder[\s\S]*Don't ask for an end date: set it 10 years from the start[\s\S]*belongs on the Offers tab/);
     expect(MODULES.offer).toMatch(/OFFER: a targeted or time-bound reward[\s\S]*Each customer gets their own window[\s\S]*belongs on the Benefits \/ CVP tab/);
   });
 });

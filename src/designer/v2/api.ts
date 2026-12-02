@@ -293,6 +293,13 @@ export interface LogoView {
   rewards_rule: string;
   key_benefits: string[];
   launch_date: string;
+  /** Product type: absent is a credit card; 'savings' and 'debit_card' since 2026-12-02. */
+  line?: 'credit_card' | 'savings' | 'debit_card';
+  min_balance?: number;
+  interest_rate?: number;
+  debit_card?: string;
+  account?: string;
+  /** Held (cards, accounts or debit cards) and active (activated, or operative accounts). */
   cards?: number;
   activated?: number;
 }

@@ -56,6 +56,20 @@ describe('each tab has its own tools', () => {
     expect(toolsFor('links').map((t) => t.name).sort()).toEqual([...TOOLSETS.links].sort());
   });
 
+  it("each page's draft tool is written for that page: it names only its own kind, and points elsewhere for the rest", () => {
+    const draft = (tab: 'benefits' | 'offers' | 'flows' | 'campaigns') => toolsFor(tab).find((t) => t.name === 'draft_item')!;
+    const offers = draft('offers');
+    expect(offers.description).toMatch(/^Create a new offer/);
+    expect(offers.description).toMatch(/This page makes offers only[\s\S]*a flow, ask on the Flows page/);
+    expect(offers.description).not.toMatch(/benefit, offer, flow or campaign/);
+    // no kind to choose: the page decides it
+    expect((offers.input_schema as { properties: object }).properties).not.toHaveProperty('kind');
+    expect((offers.input_schema as { required: string[] }).required).toEqual(['name', 'brief']);
+    expect(draft('flows').description).toMatch(/^Create a new always-on flow[\s\S]*makes flows only/);
+    expect(draft('campaigns').description).toMatch(/^Create a new one-time campaign/);
+    expect(draft('benefits').description).toMatch(/^Create a new benefit[\s\S]*Benefits \/ CVP page/);
+  });
+
   it('each prompt fits its tab: drafts and dashboards on the four, live changes with undo on the Ops tabs', () => {
     expect(analystPrompt('offers', null, 'B')).toMatch(/Everything you create or change is a DRAFT/);
     expect(analystPrompt('offers', null, 'B')).toMatch(/Ask the Flows agent to build the flow/);

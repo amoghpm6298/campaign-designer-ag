@@ -5,7 +5,8 @@ import type { CampaignContext, CampaignObject } from './types';
 import type { BpStep } from '../blueprint';
 import type { TenantConfig } from '../tenants';
 import { walkSteps } from './stepIds';
-import { coversScope, offersFor, qualifyingShare, validFor } from '../incentives';
+import { coversScope, offersFor, qualifyingShare, validFor, fitsLines, lineOfIncentive } from '../incentives';
+import { LINE_ITEM } from '../productLines';
 import { logosFor, scopeText } from '../logos';
 import { signalsFor } from '../signals';
 import { warehouseAvailable } from '../warehouse';
@@ -50,7 +51,8 @@ export function offerProblems(campaign: CampaignObject, context: CampaignContext
       }
       if (!validFor(inc, campaign.schedule, todayIST())) problems.push(`${step}: the offer "${inc.label}" isn't valid for the campaign's dates (${inc.validFrom} to ${inc.joinBy ? `${inc.joinBy}, the last day it can be given so each customer gets the full ${inc.trigger.withinDays} days` : inc.validTo}) or is paused. Choose another offer or change the dates.`);
       if (inc.startsOn === 'opt_in' && !/opt[\s-]?in/i.test(String(s.cta ?? ''))) problems.push(`${step}: "${inc.label}" is an opt-in offer: customers earn it only after they opt in. Make this message's call to action an opt-in ("Opt in now").`);
-      if (!coversScope(inc, campaign.scope)) problems.push(`${step}: the offer "${inc.label}" is for ${scopeText(inc.scope, logosFor(tenant as never))} only; this ${campaign.kind === 'flow' ? 'flow' : 'campaign'} is for ${scopeText(campaign.scope, logosFor(tenant as never))}. Choose an offer for all of its cards, or remove it.`);
+      if (!fitsLines(inc, campaign.scope)) problems.push(`${step}: the offer "${inc.label}" is a ${LINE_ITEM[lineOfIncentive(inc)]} offer; this ${campaign.kind === 'flow' ? 'flow' : 'campaign'} is for ${scopeText(campaign.scope, logosFor(tenant as never))}. Choose an offer for its products, or remove it.`);
+      else if (!coversScope(inc, campaign.scope)) problems.push(`${step}: the offer "${inc.label}" is for ${scopeText(inc.scope, logosFor(tenant as never))} only; this ${campaign.kind === 'flow' ? 'flow' : 'campaign'} is for ${scopeText(campaign.scope, logosFor(tenant as never))}. Choose an offer for all of its cards, or remove it.`);
       if (campaign.goal && !inc.fitsGoals.includes(campaign.goal.eventType)) problems.push(`${step}: the offer "${inc.label}" is earned by ${inc.trigger.action.replace('_', ' ')}, which doesn't serve the goal "${campaign.goal.eventType}". Choose an offer whose trigger fits the goal.`);
       const words = `${String(s.copy ?? '')} ${String(s.cta ?? '')}`;
       if (AMOUNT.test(words)) problems.push(`${step}: the copy states an amount or rate. Remove it: the system adds the offer's exact line ("${inc.offerLine}") after your copy. Write copy that leads into it.`);

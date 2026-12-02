@@ -8,6 +8,7 @@
 // supply them yet, so they are "proposed": the canvas says so.
 import type { TenantConfig } from './tenants';
 import { runWarehouseQuery, warehouseAvailable } from './warehouse';
+import { idsByLine, type ProductLine } from './productLines';
 
 export type SignalType = 'number' | 'money' | 'days' | 'category' | 'bool';
 export type SignalUse = 'rule' | 'switch' | 'copy' | 'eligibility';
@@ -29,13 +30,18 @@ export interface Signal {
   status: 'live' | 'proposed';
   /** restricted: may route people, never appears in message copy. */
   sensitivity: 'normal' | 'restricted';
+  /** The product type it is about (absent: about the customer, any product). Savings and debit since 2026-12-02. */
+  line?: ProductLine;
 }
 
 // Signal SQL is written with three placeholders, filled in when it runs (resolveSignalSql):
 //   {{ASOF}}   "today": the last date in the data, or a past date (the 90-day trend replays the rules);
 //   {{TX}}     the transactions that count: only the scoped logos' cards, and none after "today";
 //   {{CARDS}}  the cards that count: only the scoped logos, and none issued after "today".
-// So every rule, size and trend counts within the flow's or campaign's scope, and nobody writes a logo filter.
+//   {{ACCOUNTS}} the savings accounts that count: the scoped savings variants (all, if the scope names none), opened by "today";
+//   {{DEBIT}}    the debit cards that count: the scoped debit variants (all, if none), issued by "today";
+//   {{ATX}}      account transactions on those accounts, none after "today".
+// So every rule, size and trend counts within the flow's or campaign's scope, and nobody writes a product filter.
 const ASOF = '{{ASOF}}';
 
 /** What a signal is evaluated within: the scoped logos (none = all cards) and the day it is evaluated as of (none = the data's last day). */
@@ -51,7 +57,15 @@ export function resolveSignalSql(sql: string, ctx: SignalContext = {}): string {
   const asof = ctx.asOf ? lit(ctx.asOf) : '(SELECT MAX(transaction_date) FROM transactions)';
   const txWhere = [ctx.asOf ? `transaction_date <= ${lit(ctx.asOf)}` : '', logos ? `card_id IN (SELECT card_id FROM cards WHERE ${logos})` : ''].filter(Boolean);
   const cardWhere = [ctx.asOf ? `issued_date <= ${lit(ctx.asOf)}` : '', logos].filter(Boolean);
+  const by = idsByLine(ctx.logos ?? []);
+  const accWhere = [ctx.asOf ? `open_date <= ${lit(ctx.asOf)}` : '', by.savings.length ? `product_id IN (${by.savings.map(lit).join(', ')})` : ''].filter(Boolean);
+  const accounts = accWhere.length ? `(SELECT * FROM accounts WHERE ${accWhere.join(' AND ')})` : 'accounts';
+  const debWhere = [ctx.asOf ? `issued_date <= ${lit(ctx.asOf)}` : '', by.debit_card.length ? `product_id IN (${by.debit_card.map(lit).join(', ')})` : ''].filter(Boolean);
+  const atxWhere = [ctx.asOf ? `txn_date <= ${lit(ctx.asOf)}` : '', by.savings.length ? `account_id IN (SELECT account_id FROM ${accounts})` : ''].filter(Boolean);
   return sql
+    .replaceAll('{{ACCOUNTS}}', accounts)
+    .replaceAll('{{DEBIT}}', debWhere.length ? `(SELECT * FROM debit_cards WHERE ${debWhere.join(' AND ')})` : 'debit_cards')
+    .replaceAll('{{ATX}}', atxWhere.length ? `(SELECT * FROM account_txns WHERE ${atxWhere.join(' AND ')})` : 'account_txns')
     .replaceAll('{{ASOF}}', asof)
     .replaceAll('{{TX}}', txWhere.length ? `(SELECT * FROM transactions WHERE ${txWhere.join(' AND ')})` : 'transactions')
     .replaceAll('{{CARDS}}', cardWhere.length ? `(SELECT * FROM cards WHERE ${cardWhere.join(' AND ')})` : 'cards');
@@ -72,6 +86,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'logo',
+    line: 'credit_card',
     label: 'Card logo held',
     type: 'category',
     kind: 'profile',
@@ -83,6 +98,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'cards_held',
+    line: 'credit_card',
     label: 'Cards held with the bank',
     type: 'number',
     kind: 'profile',
@@ -94,6 +110,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'card_activated',
+    line: 'credit_card',
     label: 'Card activated',
     type: 'bool',
     kind: 'behaviour',
@@ -105,6 +122,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'days_since_card_issued',
+    line: 'credit_card',
     label: 'Days since the card was issued',
     type: 'days',
     kind: 'profile',
@@ -116,6 +134,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'credit_limit',
+    line: 'credit_card',
     label: 'Credit limit',
     type: 'money',
     kind: 'profile',
@@ -127,6 +146,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'utilisation_pct',
+    line: 'credit_card',
     label: 'Share of limit in use',
     type: 'number',
     kind: 'profile',
@@ -149,6 +169,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'ever_transacted',
+    line: 'credit_card',
     label: 'Has ever used the card',
     type: 'bool',
     kind: 'behaviour',
@@ -161,6 +182,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'days_since_last_txn',
+    line: 'credit_card',
     label: 'Days since last card use',
     type: 'days',
     kind: 'behaviour',
@@ -172,6 +194,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'spend_90d',
+    line: 'credit_card',
     label: 'Card spend, last 90 days',
     type: 'money',
     kind: 'behaviour',
@@ -183,6 +206,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'txn_count_30d',
+    line: 'credit_card',
     label: 'Card transactions, last 30 days',
     type: 'number',
     kind: 'behaviour',
@@ -194,6 +218,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'top_category',
+    line: 'credit_card',
     label: 'Top spend category, last 90 days',
     type: 'category',
     kind: 'behaviour',
@@ -205,6 +230,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'has_emi',
+    line: 'credit_card',
     label: 'Has an active EMI',
     type: 'bool',
     kind: 'behaviour',
@@ -216,6 +242,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'emi_eligible',
+    line: 'credit_card',
     label: 'Eligible for EMI conversion',
     type: 'bool',
     kind: 'profile',
@@ -227,6 +254,7 @@ const DATA_SIGNALS: Signal[] = [
   },
   {
     key: 'max_emi_amount',
+    line: 'credit_card',
     label: 'Largest EMI amount allowed',
     type: 'money',
     kind: 'profile',
@@ -247,6 +275,28 @@ const DATA_SIGNALS: Signal[] = [
     status: 'proposed',
     sensitivity: 'normal',
   },
+  // ---- Savings accounts (Nimit, 2026-12-02: bank-wide). Within the scope's savings variants, or all accounts. ----
+  { key: 'account_variant', line: 'savings', label: 'Savings account held', type: 'category', kind: 'profile', definition: "The savings account variant the customer holds (e.g. a salary or premium account).", sql: `SELECT a.customer_id, p.name AS value FROM {{ACCOUNTS}} a JOIN account_products p ON p.product_id = a.product_id`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'amb_3m', line: 'savings', label: 'Average balance, last 3 months', type: 'money', kind: 'behaviour', definition: 'The average monthly balance (AMB) over the last three full months, in ₹.', sql: `SELECT a.customer_id, ROUND(AVG(b.amb)) AS value FROM {{ACCOUNTS}} a JOIN balances_monthly b ON b.account_id = a.account_id WHERE b.month >= strftime('%Y-%m', date(${ASOF}, 'start of month', '-3 months')) AND b.month < strftime('%Y-%m', ${ASOF}) GROUP BY a.customer_id`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'restricted' },
+  { key: 'balance_change_90d_pct', line: 'savings', label: 'Change in average balance, 3 months (%)', type: 'number', kind: 'behaviour', definition: "Last full month's average balance against the month three months before it, as a % change (negative: money is leaving).", sql: `SELECT a.customer_id, ROUND(100.0 * (b1.amb - b4.amb) / b4.amb, 1) AS value FROM {{ACCOUNTS}} a JOIN balances_monthly b1 ON b1.account_id = a.account_id AND b1.month = strftime('%Y-%m', date(${ASOF}, 'start of month', '-1 month')) JOIN balances_monthly b4 ON b4.account_id = a.account_id AND b4.month = strftime('%Y-%m', date(${ASOF}, 'start of month', '-4 months')) WHERE b4.amb > 0`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'below_min_balance', line: 'savings', label: 'Below the minimum balance', type: 'bool', kind: 'behaviour', definition: "Whether last month's average balance was below the account's required minimum (inoperative accounts excluded: they are never charged).", sql: `SELECT a.customer_id, CASE WHEN a.status = 'active' AND p.min_balance > 0 AND b.amb < p.min_balance THEN 'true' ELSE 'false' END AS value FROM {{ACCOUNTS}} a JOIN account_products p ON p.product_id = a.product_id JOIN balances_monthly b ON b.account_id = a.account_id AND b.month = strftime('%Y-%m', date(${ASOF}, 'start of month', '-1 month'))`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'idle_balance', line: 'savings', label: 'Money that stayed put, 3 months', type: 'money', kind: 'behaviour', definition: 'The lowest balance in each of the last three full months, the smallest of them: money that never moved, so could earn more in an FD or sweep.', sql: `SELECT a.customer_id, MIN(b.min_balance) AS value FROM {{ACCOUNTS}} a JOIN balances_monthly b ON b.account_id = a.account_id WHERE b.month >= strftime('%Y-%m', date(${ASOF}, 'start of month', '-3 months')) AND b.month < strftime('%Y-%m', ${ASOF}) GROUP BY a.customer_id`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'restricted' },
+  { key: 'salary_account', line: 'savings', label: 'Salary credited to the account', type: 'bool', kind: 'profile', definition: 'Whether the account has received a salary credit.', sql: `SELECT customer_id, CASE WHEN is_salary = 1 THEN 'true' ELSE 'false' END AS value FROM {{ACCOUNTS}}`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'months_since_salary', line: 'savings', label: 'Months since the last salary credit', type: 'number', kind: 'behaviour', definition: 'Whole months since the last salary credit (salaried customers only; 0 means this month or last).', sql: `SELECT customer_id, CAST((julianday(${ASOF}) - julianday(last_salary_date)) / 30.44 AS INTEGER) AS value FROM {{ACCOUNTS}} WHERE is_salary = 1 AND last_salary_date IS NOT NULL`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'inoperative', line: 'savings', label: 'Account inoperative', type: 'bool', kind: 'behaviour', definition: 'Whether the account is inoperative: no customer-initiated transaction for 2 years or more (RBI). It costs nothing to reactivate, and no minimum-balance charge applies.', sql: `SELECT customer_id, CASE WHEN status = 'inoperative' THEN 'true' ELSE 'false' END AS value FROM {{ACCOUNTS}}`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'days_since_customer_txn', line: 'savings', label: 'Days since the customer last used the account', type: 'days', kind: 'behaviour', definition: 'Days since the last transaction the customer made themselves (not interest or charges the bank posts).', sql: `SELECT customer_id, CAST(julianday(${ASOF}) - julianday(last_customer_txn_date) AS INTEGER) AS value FROM {{ACCOUNTS}}`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'active_mandates', line: 'savings', label: 'Active autopay mandates', type: 'number', kind: 'behaviour', definition: 'How many UPI AutoPay, NACH or standing-instruction mandates are active on the account (0 if none).', sql: `SELECT a.customer_id, COUNT(m.mandate_id) AS value FROM {{ACCOUNTS}} a LEFT JOIN mandates m ON m.account_id = a.account_id AND m.status = 'active' GROUP BY a.customer_id`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'mandate_revoked_low_balance_90d', line: 'savings', label: 'Autopay stopped for low balance, 90 days', type: 'bool', kind: 'behaviour', definition: 'Whether an autopay mandate was revoked for insufficient balance in the last 90 days.', sql: `SELECT a.customer_id, CASE WHEN EXISTS (SELECT 1 FROM mandates m WHERE m.account_id = a.account_id AND m.status = 'revoked' AND m.revoked_reason = 'Insufficient balance' AND m.revoked_date >= date(${ASOF}, '-90 day')) THEN 'true' ELSE 'false' END AS value FROM {{ACCOUNTS}} a`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'upi_txns_30d', line: 'savings', label: 'UPI payments from the account, 30 days', type: 'number', kind: 'behaviour', definition: 'UPI payments made from the account in the last 30 days.', sql: `SELECT a.customer_id, COUNT(t.account_id) AS value FROM {{ACCOUNTS}} a LEFT JOIN {{ATX}} t ON t.account_id = a.account_id AND t.channel = 'UPI' AND t.direction = 'debit' AND t.txn_date >= date(${ASOF}, '-30 day') GROUP BY a.customer_id`, usableIn: ['rule', 'switch', 'copy', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'has_fd', line: 'savings', label: 'Holds a fixed deposit', type: 'bool', kind: 'profile', definition: 'Whether the customer has a fixed deposit with the bank.', sql: `SELECT a.customer_id, CASE WHEN EXISTS (SELECT 1 FROM term_deposits d WHERE d.account_id = a.account_id AND d.type = 'FD' AND d.maturity_date > ${ASOF}) THEN 'true' ELSE 'false' END AS value FROM {{ACCOUNTS}} a`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'fd_maturing_30d', line: 'savings', label: 'FD maturing in 30 days', type: 'bool', kind: 'behaviour', definition: 'Whether a fixed deposit matures in the next 30 days (the moment to renew it, or the money may leave).', sql: `SELECT a.customer_id, CASE WHEN EXISTS (SELECT 1 FROM term_deposits d WHERE d.account_id = a.account_id AND d.type = 'FD' AND d.maturity_date > ${ASOF} AND d.maturity_date <= date(${ASOF}, '+30 day')) THEN 'true' ELSE 'false' END AS value FROM {{ACCOUNTS}} a`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'kyc_due', line: 'savings', label: 'KYC update due', type: 'bool', kind: 'profile', definition: 'Whether a KYC update is due within 30 days or overdue.', sql: `SELECT customer_id, CASE WHEN kyc_due_date IS NOT NULL AND kyc_due_date <= date(${ASOF}, '+30 day') THEN 'true' ELSE 'false' END AS value FROM {{ACCOUNTS}}`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  // ---- Debit cards. Within the scope's debit variants, or all debit cards. ----
+  { key: 'debit_activated', line: 'debit_card', label: 'Debit card activated', type: 'bool', kind: 'behaviour', definition: 'Whether the customer has activated their debit card.', sql: `SELECT customer_id, CASE WHEN MAX(CASE WHEN activated = 1 AND activated_date <= ${ASOF} THEN 1 ELSE 0 END) = 1 THEN 'true' ELSE 'false' END AS value FROM {{DEBIT}} GROUP BY customer_id`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'days_since_debit_issued', line: 'debit_card', label: 'Days since the debit card was issued', type: 'days', kind: 'profile', definition: 'Days since the debit card was issued.', sql: `SELECT customer_id, CAST(julianday(${ASOF}) - julianday(MAX(issued_date)) AS INTEGER) AS value FROM {{DEBIT}} GROUP BY customer_id`, usableIn: ['rule', 'switch', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'debit_spend_90d', line: 'debit_card', label: 'Debit card spend, 90 days', type: 'money', kind: 'behaviour', definition: 'Shop and online spend on the debit card in the last 90 days, in ₹ (0 if none).', sql: `SELECT d.customer_id, COALESCE(SUM(t.amount), 0) AS value FROM {{DEBIT}} d LEFT JOIN {{ATX}} t ON t.debit_card_id = d.debit_card_id AND t.channel IN ('POS', 'ECOM') AND t.txn_date >= date(${ASOF}, '-90 day') GROUP BY d.customer_id`, usableIn: ['rule', 'switch', 'copy', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'debit_txns_30d', line: 'debit_card', label: 'Debit card purchases, 30 days', type: 'number', kind: 'behaviour', definition: 'Shop and online purchases on the debit card in the last 30 days.', sql: `SELECT d.customer_id, COUNT(t.debit_card_id) AS value FROM {{DEBIT}} d LEFT JOIN {{ATX}} t ON t.debit_card_id = d.debit_card_id AND t.channel IN ('POS', 'ECOM') AND t.txn_date >= date(${ASOF}, '-30 day') GROUP BY d.customer_id`, usableIn: ['rule', 'switch', 'copy', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
+  { key: 'debit_top_category', line: 'debit_card', label: 'Top debit card category, 90 days', type: 'category', kind: 'behaviour', definition: 'The category with the most debit card purchases in the last 90 days.', sql: `SELECT customer_id, category AS value FROM (SELECT d.customer_id, t.category, ROW_NUMBER() OVER (PARTITION BY d.customer_id ORDER BY COUNT(*) DESC, t.category) AS rk FROM {{DEBIT}} d JOIN {{ATX}} t ON t.debit_card_id = d.debit_card_id AND t.channel IN ('POS', 'ECOM') AND t.txn_date >= date(${ASOF}, '-90 day') GROUP BY d.customer_id, t.category) WHERE rk = 1`, usableIn: ['rule', 'switch', 'copy', 'eligibility'], status: 'proposed', sensitivity: 'normal' },
 ];
 
 /** What the customer did in this campaign. Every bank has these. */
@@ -304,10 +354,28 @@ function categoryValues(bank: string, s: Signal): string[] | undefined {
 }
 
 /** The signals a bank offers: data signals only where it has a warehouse; journey signals always. */
-export function signalsFor(tenant: Pick<TenantConfig, 'warehouse'> | null | undefined): Signal[] {
+export function signalsFor(tenant: Pick<TenantConfig, 'warehouse'> | null | undefined, lines?: ProductLine[]): Signal[] {
   const bank = tenant?.warehouse?.bank;
-  const data = bank && warehouseAvailable(bank) ? DATA_SIGNALS.map((s) => ({ ...s, values: categoryValues(bank, s) })) : [];
+  // Savings and debit signals only where the bank's data has them (scripts/add-casa.mjs); with `lines`, only signals
+  // about those product types (and those about the customer, any product).
+  const casa = !!bank && warehouseAvailable(bank) && hasCasa(bank);
+  const fits = (sg: Signal) => (!sg.line || sg.line === 'credit_card' || casa) && (!lines?.length || !sg.line || lines.includes(sg.line));
+  const data = bank && warehouseAvailable(bank) ? DATA_SIGNALS.filter(fits).map((sg) => ({ ...sg, values: categoryValues(bank, sg) })) : [];
   return [...data, ...JOURNEY_SIGNALS];
+}
+
+const casaCache = new Map<string, boolean>();
+/** Whether a bank's data has the savings tables. */
+export function hasCasa(bank: string): boolean {
+  if (!casaCache.has(bank)) {
+    try {
+      runWarehouseQuery(bank, 'SELECT 1 FROM accounts LIMIT 1');
+      casaCache.set(bank, true);
+    } catch {
+      casaCache.set(bank, false);
+    }
+  }
+  return casaCache.get(bank)!;
 }
 
 /** The menu as the agent sees it: no SQL; the operators each signal takes, spelled exactly. */

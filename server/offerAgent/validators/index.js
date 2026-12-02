@@ -12,6 +12,7 @@ import * as common from "./common.js";
 import transaction from "./lanes/transaction.js";
 import milestone from "./lanes/milestone.js";
 import * as stubs from "./lanes/stubs.js";
+import { balanceBuilderLane, eventLane } from "../casa.js";
 import rewards from "./outcomes/rewards.js";
 import cashback from "./outcomes/cashback.js";
 import accelerated from "./outcomes/accelerated.js";
@@ -22,8 +23,8 @@ export const LANES = {
   DISPLAY_ONLY: stubs.DISPLAY_ONLY,
   GAMIFIED: stubs.GAMIFIED,
   EMI_CONVERSION: stubs.EMI_CONVERSION,
-  BALANCE_BUILDER: stubs.BALANCE_BUILDER,
-  EVENT_BASED: stubs.EVENT_BASED,
+  BALANCE_BUILDER: balanceBuilderLane, // savings (2026-12-02, casa.js)
+  EVENT_BASED: eventLane,
 };
 
 export const OUTCOMES = {
@@ -51,6 +52,8 @@ export function validateSpec(spec) {
   common.basics(ctx);
   if (!lane) errors.push(`offerType must be one of ${Object.keys(LANES).join(", ")}`);
   else if (s.milestone && laneId !== "MILESTONE") errors.push(`A milestone block only belongs on a MILESTONE offer (this one is ${laneId}) - remove milestone or change the offer type`);
+  else if (s.balance && laneId !== "BALANCE_BUILDER") errors.push(`A balance block only belongs on a BALANCE_BUILDER offer (this one is ${laneId}) - remove balance or change the offer type`);
+  else if (s.event && laneId !== "EVENT_BASED") errors.push(`An event block only belongs on an EVENT_BASED offer (this one is ${laneId}) - remove event or change the offer type`);
   ctx.lane.scope?.(ctx);
   outcome.scope?.(ctx);
   common.eligibility(ctx);

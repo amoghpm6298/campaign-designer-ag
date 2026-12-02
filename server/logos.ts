@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import type { TenantConfig } from './tenants';
 import { runWarehouseQuery, warehouseAvailable } from './warehouse';
 import type { SignalContext } from './signals';
+import { idsByLine, LINE_LABEL, PRODUCT_LINES, type ProductLine } from './productLines';
 
 export interface Logo {
   logo_id: string;
@@ -28,10 +29,21 @@ export interface Logo {
   rewards_rule: string;
   key_benefits: string[];
   launch_date: string;
-  /** From the bank's data, when it has a warehouse. */
+  /** Which product type (absent: a credit card logo). Savings and debit variants since 2026-12-02. */
+  line?: ProductLine;
+  /** Savings variants: the minimum average monthly balance (₹), the interest rate (% a year), the linked debit card. */
+  min_balance?: number;
+  interest_rate?: number;
+  debit_card?: string;
+  /** Debit variants: the savings variant they come with. */
+  account?: string;
+  /** From the bank's data, when it has a warehouse: how many are held (cards, accounts or debit cards), and how many active (activated cards / operative accounts). */
   cards?: number;
   activated?: number;
 }
+
+/** A catalogue entry's product type. */
+export const lineOf = (l: Pick<Logo, 'line'>): ProductLine => l.line ?? 'credit_card';
 
 /** One logo, several, or every card the bank issues. Unset (null/undefined) means not decided yet. */
 export type Scope = { logos: string[] } | { all: true };
@@ -59,9 +71,18 @@ export function logosFor(tenant: Pick<TenantConfig, 'warehouse' | 'issuer'> | nu
   if (!bank || !warehouseAvailable(bank)) return base;
   if (!cache.has(bank)) {
     try {
-      const counts = new Map(
-        runWarehouseQuery(bank, 'SELECT logo_id, COUNT(*) AS cards, SUM(activated) AS activated FROM cards GROUP BY logo_id').rows.map((r) => [String(r.logo_id), { cards: Number(r.cards), activated: Number(r.activated) }]),
-      );
+      const count = (sql: string) => {
+        try {
+          return runWarehouseQuery(bank, sql).rows.map((r) => [String(r.id), { cards: Number(r.cards), activated: Number(r.activated) }] as const);
+        } catch {
+          return []; // a warehouse from before savings data: no accounts table yet
+        }
+      };
+      const counts = new Map([
+        ...count('SELECT logo_id AS id, COUNT(*) AS cards, SUM(activated) AS activated FROM cards GROUP BY logo_id'),
+        ...count("SELECT product_id AS id, COUNT(*) AS cards, SUM(status = 'active') AS activated FROM accounts GROUP BY product_id"),
+        ...count('SELECT product_id AS id, COUNT(*) AS cards, SUM(activated) AS activated FROM debit_cards GROUP BY product_id'),
+      ]);
       cache.set(bank, base.map((l) => ({ ...l, ...(counts.get(l.logo_id) ?? {}) })));
     } catch {
       cache.set(bank, base); // a warehouse from before logos: no cards table yet
@@ -70,10 +91,28 @@ export function logosFor(tenant: Pick<TenantConfig, 'warehouse' | 'issuer'> | nu
   return cache.get(bank)!;
 }
 
+/** The bank's credit card logos only: for what is about cards alone (the offer agent's card programs, card fees). */
+export const cardLogos = (tenant: Pick<TenantConfig, 'warehouse' | 'issuer'> | null | undefined): Logo[] => logosFor(tenant).filter((l) => lineOf(l) === 'credit_card');
+
 /** For the designer: the facts it may use, with fees and rewards marked as indicative. */
 export function logoForAgent(l: Logo) {
+  const line = lineOf(l);
+  if (line === 'savings')
+    return {
+      id: l.logo_id,
+      type: 'savings account',
+      name: l.name,
+      tier: l.tier,
+      minimumAverageBalance: l.min_balance ? `₹${l.min_balance.toLocaleString('en-IN')} a month` : 'none',
+      interestRate: l.interest_rate ? `${l.interest_rate}% a year` : undefined,
+      debitCard: l.debit_card,
+      benefits: l.key_benefits,
+      ...(l.cards != null ? { accounts: l.cards, operative: l.activated } : {}),
+      note: "From public sources, not the bank's official terms: indicative. Never quote a rate or balance as exact terms in a message.",
+    };
   return {
     id: l.logo_id,
+    ...(line === 'debit_card' ? { type: 'debit card', forAccount: l.account } : {}),
     name: l.name,
     tier: l.tier,
     network: l.network,
@@ -101,7 +140,7 @@ export function parseScope(input: unknown, logos: Logo[]): { value: Scope } | { 
     const exact = logos.find((l) => l.logo_id === a || norm(l.name) === norm(a) || norm(shortLogoName(l.name)) === norm(a) || norm(shortLogoName(l.name).replace(/\s*\(.*\)\s*$/, '')) === norm(a));
     const partial = norm(a).length >= 3 ? logos.filter((l) => norm(l.name).includes(norm(a))) : [];
     const hit = exact ?? (partial.length === 1 ? partial[0] : undefined);
-    if (!hit) return { error: `"${a}" is not one of this bank's card logos: ${logos.map((l) => `${l.logo_id} (${l.name})`).join(', ')}.` };
+    if (!hit) return { error: `"${a}" is not one of this bank's products: ${logos.map((l) => `${l.logo_id} (${l.name})`).join(', ')}.` };
     if (!ids.includes(hit.logo_id)) ids.push(hit.logo_id);
   }
   return ids.length === logos.length && logos.length > 0 ? { value: { all: true } } : { value: { logos: ids } };
@@ -112,11 +151,29 @@ export function scopeContext(scope: Scope | null | undefined, asOf?: string): Si
   return { ...(scope && 'logos' in scope ? { logos: scope.logos } : {}), ...(asOf ? { asOf } : {}) };
 }
 
-/** The customers the scope covers: holders of a card of the scoped logos (issued by `asOf`). Null when the warehouse has no cards (before logos). */
-export function holdersSql(scope: Scope | null | undefined, asOf?: string): string {
+/**
+ * The customers the scope covers, by product type: holders of a scoped credit card (issued by `asOf`), of a scoped
+ * savings account (opened by then), or of a scoped debit card (issued by then). "All" is every customer with any of
+ * them; for a bank without savings data that is every cardholder, as before.
+ */
+export function holdersSql(scope: Scope | null | undefined, asOf?: string, opts: { casa?: boolean } = {}): string {
   const lit = (v: string) => `'${v.replace(/'/g, "''")}'`;
-  const where = [scope && 'logos' in scope ? `logo_id IN (${scope.logos.map(lit).join(', ')})` : '', asOf ? `issued_date <= ${lit(asOf)}` : ''].filter(Boolean);
-  return `SELECT DISTINCT customer_id FROM cards${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`;
+  const on = (date: string) => (asOf ? `${date} <= ${lit(asOf)}` : '');
+  const part = (table: string, idCol: string, dateCol: string, ids: string[] | null) => {
+    const where = [ids ? `${idCol} IN (${ids.map(lit).join(', ')})` : '', on(dateCol)].filter(Boolean);
+    return `SELECT DISTINCT customer_id FROM ${table}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`;
+  };
+  if (!scope || 'all' in scope) {
+    const cards = part('cards', 'logo_id', 'issued_date', null);
+    return opts.casa ? `${cards} UNION ${part('accounts', 'product_id', 'open_date', null)} UNION ${part('debit_cards', 'product_id', 'issued_date', null)}` : cards;
+  }
+  const by = idsByLine(scope.logos);
+  const parts = [
+    by.credit_card.length ? part('cards', 'logo_id', 'issued_date', by.credit_card) : '',
+    by.savings.length ? part('accounts', 'product_id', 'open_date', by.savings) : '',
+    by.debit_card.length ? part('debit_cards', 'product_id', 'issued_date', by.debit_card) : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join(' UNION ') : part('cards', 'logo_id', 'issued_date', []);
 }
 
 /** Any customer-id query, kept within the scope: nobody outside it can be counted. */
@@ -125,14 +182,19 @@ export function withinScope(sql: string, scope: Scope | null | undefined): strin
   return `SELECT customer_id FROM (${sql.trim().replace(/;+\s*$/, '')}) WHERE customer_id IN (${holdersSql(scope)})`;
 }
 
-/** "ACE · ELITE+" or "All cards"; short names without the bank's prefix. */
+/** "ACE · ELITE+" or "All cards" ("All products" for a bank that also has savings and debit); short names without the bank's prefix. */
 export function scopeText(scope: Scope | null | undefined, logos: Logo[]): string {
   if (!scope) return 'not decided';
-  if ('all' in scope) return 'All cards';
+  if ('all' in scope) return logos.some((l) => lineOf(l) !== 'credit_card') ? 'All products' : 'All cards';
   return scope.logos.map((id) => shortLogoName(logos.find((l) => l.logo_id === id)?.name ?? id)).join(' · ');
 }
 
 export const shortLogoName = (name: string) => name.replace(/^(YES BANK|YES|IndusInd Bank|IndusInd)\s+/i, '').replace(/\s+IndusInd Bank$/i, '').trim() || name;
+
+/** The catalogue grouped by product type, for questions and pickers: "Credit cards: ACE, KLICK · Savings accounts: …". */
+export function catalogueByLine(logos: Logo[]): { line: ProductLine; label: string; items: Logo[] }[] {
+  return PRODUCT_LINES.map((line) => ({ line, label: LINE_LABEL[line], items: logos.filter((l) => lineOf(l) === line) })).filter((g) => g.items.length);
+}
 
 /**
  * The "Scope" section of the designer's status, every turn: which cards this is for, with each
@@ -143,14 +205,16 @@ export function scopeBlock(c: { scope?: Scope | null }, tenant: Pick<TenantConfi
   if (!logos.length) return '';
   if (!c.scope)
     return [
-      '## Scope: NOT DECIDED (which cards this is for)',
-      `- Decide it first. If the brief names a card (or cards, or says all cards), set_scope now. If it doesn't, ask it in your first questions: "Which card is this for?" with these options (multi): ${logos.map((l) => shortLogoName(l.name)).join(', ')}, All cards.`,
+      '## Scope: NOT DECIDED (which products this is for)',
+      `- Decide it first. If the brief names a product (a card, a savings account, a debit card, several, or all of them), set_scope now. If it doesn't, ask it in your first questions: "Which product is this for?" with these options (multi), grouped: ${catalogueByLine(logos)
+        .map((g) => `${g.label}: ${g.items.map((l) => shortLogoName(l.name)).join(', ')}`)
+        .join(' · ')}, or all of them.`,
       '- Nothing can be built until it is set.',
     ].join('\n');
   const inScope = 'all' in c.scope ? logos : logos.filter((l) => (c.scope as { logos: string[] }).logos.includes(l.logo_id));
   return [
     `## Scope: ${scopeText(c.scope, logos)}`,
-    `- Every size, rule and count is within ${'all' in c.scope ? 'all the bank\'s cards' : 'these logos only'}: customers who hold one, and their spends on it. You never add a logo filter yourself.`,
+    `- Every size, rule and count is within ${'all' in c.scope ? "all the bank's products" : 'these products only'}: customers who hold one, and their activity on it. You never add a product filter yourself.`,
     'all' in c.scope
       ? '- Messages go to holders of every card, so they speak of benefits all cards share, unless you route by the "logo" signal.'
       : inScope.length > 1

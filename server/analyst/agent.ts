@@ -269,7 +269,27 @@ export const TOOLSETS: Record<Tab, string[]> = {
   links: ['list_items', 'get_item', 'check_links', 'run_sql_query', 'get_table_schema', ...OPS],
   knowledge: ['list_items', 'get_item', 'read_document', 'find_conflicts', ...OPS],
 };
-export const toolsFor = (tab: Tab) => ANALYST_TOOLS.filter((t) => TOOLSETS[tab].includes(t.name));
+/**
+ * The draft tool, written for each page (Nimit, 2026-12-02): it names only that page's kind of item, so an agent
+ * never sets out to draft something another page makes. runTool still refuses any other kind, as a backstop.
+ */
+const DRAFT_FOR: Record<'benefit' | 'offer' | 'flow' | 'campaign', string> = {
+  benefit: 'Create a new benefit (a standing feature of a card, savings account or debit card, for every holder) as a DRAFT, through the offer agent. It comes back saved as a draft; a person reviews and approves it on the Benefits / CVP page.',
+  offer: 'Create a new offer (a targeted or time-bound reward) as a DRAFT, through the offer agent. It comes back saved as a draft; a person reviews and approves it on the Offers page.',
+  flow: 'Create a new always-on flow as a DRAFT, through the designer. It starts designing in the background and comes back with a link; a person reviews it and submits it for approval on the Flows page.',
+  campaign: 'Create a new one-time campaign as a DRAFT, through the designer. It starts designing in the background and comes back with a link; a person reviews it and submits it for approval on the Campaigns page.',
+};
+function draftToolFor(tab: Tab, t: (typeof ANALYST_TOOLS)[number]) {
+  const kind = ITEM_KIND[tab]!;
+  const others = (Object.keys(TAB_FOR_KIND) as (keyof typeof TAB_FOR_KIND)[]).filter((k) => k !== kind).map((k) => `a ${k}, ask on the ${TAB_FOR_KIND[k]} page`);
+  const { kind: _drop, ...properties } = (t.input_schema as { properties: Record<string, unknown> }).properties;
+  return {
+    ...t,
+    description: `${DRAFT_FOR[kind]} Nothing goes live without that. This page makes ${kind}s only: if the person wants something else, don't call this; tell them where to ask (${others.join('; ')}).`,
+    input_schema: { type: 'object', properties, required: ['name', 'brief'] },
+  };
+}
+export const toolsFor = (tab: Tab) => ANALYST_TOOLS.filter((t) => TOOLSETS[tab].includes(t.name)).map((t) => (t.name === 'draft_item' ? draftToolFor(tab, t) : t));
 
 const STEP_LABEL: Record<string, string> = {
   list_items: 'Looking at the items',

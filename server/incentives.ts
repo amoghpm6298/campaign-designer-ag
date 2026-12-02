@@ -18,9 +18,22 @@ import { campaignDir } from './campaignFiles';
 import { moduleOn, type TenantConfig } from './tenants';
 import { canonicalCondition, conditionSql, signalConditionProblem, signalConditionText, signalsFor, type Signal, type SignalCondition } from './signals';
 import { runWarehouseQuery, warehouseAvailable } from './warehouse';
+import { bankHasLine, linesOfScope, type ProductLine } from './productLines';
 import { scopeContext, type Scope } from './logos';
 
-export type CostType = 'flat' | 'pctOfSpend' | 'interest' | 'cardFee';
+/**
+ * How an offer costs the bank: a fixed amount; a share of spend; an EMI interest discount; a card fee waived; and, for
+ * savings (since 2026-12-02), a share of the growth in balance (a balance build) or extra interest on the balance.
+ */
+export type CostType = 'flat' | 'pctOfSpend' | 'interest' | 'cardFee' | 'pctOfBalanceGrowth' | 'rateBonus';
+/** What the customer must do to earn it. Card: spend, first spend, EMI. Savings and debit since 2026-12-02. */
+export type TriggerAction = 'spend' | 'first_spend' | 'emi_conversion' | 'deposit' | 'balance_maintained' | 'salary_credit' | 'mandate_setup' | 'first_funding' | 'reactivation' | 'debit_activation' | 'debit_spend';
+/** The product type each action belongs to. */
+export const ACTION_LINE: Record<TriggerAction, ProductLine> = {
+  spend: 'credit_card', first_spend: 'credit_card', emi_conversion: 'credit_card',
+  deposit: 'savings', balance_maintained: 'savings', salary_credit: 'savings', mandate_setup: 'savings', first_funding: 'savings', reactivation: 'savings',
+  debit_activation: 'debit_card', debit_spend: 'debit_card',
+};
 
 export interface Incentive {
   id: string;
@@ -30,12 +43,12 @@ export interface Incentive {
   /** What the customer gets. */
   mechanic: string;
   /** What the customer must do to earn it. */
-  trigger: { action: 'spend' | 'first_spend' | 'emi_conversion'; minAmount?: number; withinDays: number; category?: string };
+  trigger: { action: TriggerAction; minAmount?: number; withinDays: number; category?: string };
   /** Campaign goal events this trigger serves (a spend goal needs a spend-triggered offer). */
   fitsGoals: string[];
   /** How its cost to the bank is worked out (by code, in the cost calculator). */
   costType: CostType;
-  cost: { perRedemption?: number; ratePct?: number; capPerCustomer?: number; interestDiscountPctPa?: number; feeByCardType?: Record<string, number> };
+  cost: { perRedemption?: number; ratePct?: number; capPerCustomer?: number; interestDiscountPctPa?: number; feeByCardType?: Record<string, number>; bonusBps?: number };
   /** The most one customer can cost the bank, for ordering the menu. */
   maxCostPerCustomer: number;
   /** Product eligibility it depends on: set by the bank's policy, never granted by a campaign. */
@@ -69,8 +82,10 @@ export interface Incentive {
   status: 'live' | 'paused' | 'draft';
   /** Example data, not the bank's real offer. */
   mock?: boolean;
-  /** Which card logos it is for (absent = all cards). A flow or campaign may use it only if it covers all of theirs. */
+  /** Which products it is for (absent = all of its type). A flow or campaign may use it only if it covers all of theirs. */
   scope?: Scope;
+  /** The product type it is for (absent: credit cards, as every offer was before 2026-12-02). */
+  line?: ProductLine;
   /** A soft label: a CVP (a standing benefit of the card) or an offer (targeted or time-bound). Nothing works differently. */
   kind?: 'cvp' | 'offer';
   /** The full configuration from the offer creation agent (server/offerAgent): lane, outcome, calculation, milestone, eligibility. */
@@ -226,6 +241,116 @@ function mockLibrary(feeByCardType: Record<string, number>): Incentive[] {
   ];
 }
 
+const VALID_CVP = { validFrom: '2026-11-01', validTo: '2036-10-31' };
+const casaOffer = (o: Omit<Incentive, 'fitsGoals' | 'requires' | 'eligibility' | 'status' | 'validFrom' | 'validTo'> & Partial<Incentive>): Incentive => ({
+  requires: [],
+  eligibility: [],
+  status: 'live',
+  ...(o.kind === 'cvp' ? VALID_CVP : VALID),
+  fitsGoals: goalsFor(o.trigger.action),
+  ...o,
+});
+
+/**
+ * Savings account and debit card examples (bank-wide since 2026-12-02), modelled on what Indian banks run (research,
+ * 2025-26: DBS balance build, IndusInd Golden Ticket, HDFC salary and debit offers, ICICI dormancy, debit lounge access).
+ * For every savings account or debit card of the bank (no scope = all of the type).
+ */
+function casaLibrary(): Incentive[] {
+  return [
+    casaOffer({
+      id: 'balance_build_quarter', label: 'Balance build reward', size: 'big', line: 'savings',
+      mechanic: '1% of the growth in average monthly balance over 90 days, up to ₹500.',
+      trigger: { action: 'deposit', minAmount: 25000, withinDays: 90 },
+      costType: 'pctOfBalanceGrowth', cost: { ratePct: 1, capPerCustomer: 500 }, maxCostPerCustomer: 500,
+      unmatchedCriteria: ['Growth is measured on the average monthly balance, against the month before the window. Money moved out and back in does not count (the engine checks).'],
+      terms: 'Grow your average monthly balance by ₹25,000 or more within 90 days and get 1% of the growth as cashback, up to ₹500. Measured on the average monthly balance against the month before you start. Paid within 30 days of the window ending.',
+      offerLine: 'Grow your balance by ₹25,000+ in 90 days and get 1% of the growth back, up to ₹500. T&Cs apply.',
+    }),
+    casaOffer({
+      id: 'first_funding_150', label: 'First funding reward', size: 'small', line: 'savings',
+      mechanic: '₹150 for adding ₹50,000 to a new account within 30 days.',
+      trigger: { action: 'first_funding', minAmount: 50000, withinDays: 30 },
+      costType: 'flat', cost: { perRedemption: 150 }, maxCostPerCustomer: 150,
+      unmatchedCriteria: ['Accounts opened in the last 60 days only (the engine checks).'],
+      terms: 'Add ₹50,000 or more to your new savings account within 30 days and get ₹150 cashback. Once per customer. The balance must stay for 30 days.',
+      offerLine: 'Add ₹50,000 to your new account within 30 days and get ₹150 back. T&Cs apply.',
+    }),
+    casaOffer({
+      id: 'salary_credit_250', label: 'Salary credit reward', size: 'small', line: 'savings',
+      mechanic: '₹250 voucher when salary is credited within 60 days.',
+      trigger: { action: 'salary_credit', minAmount: 25000, withinDays: 60 },
+      costType: 'flat', cost: { perRedemption: 250 }, maxCostPerCustomer: 250,
+      unmatchedCriteria: ['A salary credit of ₹25,000 or more from an employer (the engine checks the credit is tagged as salary).'],
+      terms: 'Get your salary of ₹25,000 or more credited to this account within 60 days and get a ₹250 shopping voucher. Once per customer.',
+      offerLine: 'Get your salary credited here within 60 days and get a ₹250 voucher. T&Cs apply.',
+    }),
+    casaOffer({
+      id: 'autopay_cashback_100', label: 'Autopay cashback', size: 'small', line: 'savings',
+      mechanic: '₹100 cashback for setting up autopay for a bill, SIP or subscription within 30 days.',
+      trigger: { action: 'mandate_setup', withinDays: 30 },
+      costType: 'flat', cost: { perRedemption: 100 }, maxCostPerCustomer: 100,
+      unmatchedCriteria: ['The first debit under the mandate must go through (the engine checks).'],
+      terms: 'Set up UPI AutoPay, NACH or a standing instruction from this account within 30 days and get ₹100 cashback after the first payment goes through. Once per customer.',
+      offerLine: 'Set up autopay for a bill or SIP within 30 days and get ₹100 back. T&Cs apply.',
+    }),
+    casaOffer({
+      id: 'reactivation_100', label: 'Welcome back reward', size: 'small', line: 'savings',
+      mechanic: '₹100 for making a transaction from a quiet account within 30 days.',
+      trigger: { action: 'reactivation', withinDays: 30 },
+      costType: 'flat', cost: { perRedemption: 100 }, maxCostPerCustomer: 100,
+      unmatchedCriteria: ['Accounts with no transaction by the customer for 6 months or more (the engine checks).'],
+      terms: 'Make any payment or deposit from your account within 30 days and get ₹100 cashback. Reactivating an account is free. Once per customer.',
+      offerLine: 'Make one payment from your account in 30 days and get ₹100 back. T&Cs apply.',
+    }),
+    casaOffer({
+      id: 'balance_rate_bonus', label: 'Bonus interest', size: 'big', line: 'savings',
+      mechanic: '0.25% a year extra interest for 90 days on a balance kept above ₹1 lakh, up to ₹300.',
+      trigger: { action: 'balance_maintained', minAmount: 100000, withinDays: 90 },
+      costType: 'rateBonus', cost: { bonusBps: 25, capPerCustomer: 300 }, maxCostPerCustomer: 300,
+      unmatchedCriteria: [],
+      terms: 'Keep an average monthly balance of ₹1 lakh or more and earn 0.25% a year extra interest for 90 days, up to ₹300. Paid with the quarterly interest.',
+      offerLine: 'Keep ₹1 lakh+ in your account and earn 0.25% extra interest for 90 days. T&Cs apply.',
+    }),
+    casaOffer({
+      id: 'debit_activation_50', label: 'Debit card first purchase', size: 'small', line: 'debit_card',
+      mechanic: '₹50 for activating the debit card and making a first purchase within 21 days.',
+      trigger: { action: 'debit_activation', withinDays: 21 },
+      costType: 'flat', cost: { perRedemption: 50 }, maxCostPerCustomer: 50,
+      unmatchedCriteria: ['Debit cards not yet activated (the engine checks).'],
+      terms: 'Activate your debit card and make a purchase in a shop or online within 21 days and get ₹50 cashback. Once per customer.',
+      offerLine: 'Activate your debit card and shop within 21 days to get ₹50 back. T&Cs apply.',
+    }),
+    casaOffer({
+      id: 'debit_online_5pct', label: 'Debit card online cashback', size: 'small', line: 'debit_card',
+      mechanic: '5% cashback on debit card shop and online purchases for 30 days, up to ₹200.',
+      trigger: { action: 'debit_spend', withinDays: 30 },
+      costType: 'pctOfSpend', cost: { ratePct: 5, capPerCustomer: 200 }, maxCostPerCustomer: 200,
+      unmatchedCriteria: [],
+      terms: 'Get 5% cashback on purchases with your debit card in shops and online for 30 days, up to ₹200. UPI and ATM withdrawals do not count.',
+      offerLine: 'Get 5% back on debit card shopping for 30 days, up to ₹200. T&Cs apply.',
+    }),
+    casaOffer({
+      id: 'debit_rewards_1pct', label: 'Debit card rewards', size: 'small', line: 'debit_card', kind: 'cvp',
+      mechanic: '1% back on debit card purchases, up to ₹500 a month.',
+      trigger: { action: 'debit_spend', withinDays: 30 },
+      costType: 'pctOfSpend', cost: { ratePct: 1, capPerCustomer: 500 }, maxCostPerCustomer: 500,
+      unmatchedCriteria: [],
+      terms: 'Earn 1% back on purchases with your debit card in shops and online, up to ₹500 a month. UPI, ATM, wallet loads and fuel do not count.',
+      offerLine: 'Your debit card gives 1% back on shopping, up to ₹500 a month. T&Cs apply.',
+    }),
+    casaOffer({
+      id: 'debit_lounge', label: 'Debit card lounge access', size: 'big', line: 'debit_card', kind: 'cvp',
+      mechanic: 'One airport lounge visit a quarter after spending ₹10,000 on the debit card in the quarter before.',
+      trigger: { action: 'debit_spend', minAmount: 10000, withinDays: 90 },
+      costType: 'flat', cost: { perRedemption: 1200 }, maxCostPerCustomer: 1200,
+      unmatchedCriteria: ['Signature and Mastercard World debit cards (the engine checks the card variant).'],
+      terms: 'Spend ₹10,000 or more on your debit card in a quarter and get one free domestic airport lounge visit in the next quarter.',
+      offerLine: 'Spend ₹10,000 a quarter on your debit card and get a free lounge visit. T&Cs apply.',
+    }),
+  ];
+}
+
 /** Annual fees per card variant: assumed for the mock (the mock data has card variants, not fees). */
 const MOCK_FEES: Record<string, Record<string, number>> = {
   yesbank: { 'Yes Prosperity Edge': 499, 'Yes First Preferred': 999, 'Yes First Exclusive': 2499 },
@@ -244,7 +369,9 @@ const fileFor = (tenantId: string, dir: string) => {
 type MenuTenant = Pick<TenantConfig, 'tenantId' | 'incentives' | 'warehouse'> & Partial<Pick<TenantConfig, 'modules'>>;
 
 /** The example menu a bank starts with, marked as example data. */
-const exampleMenu = (tenant: MenuTenant): Incentive[] => mockLibrary(MOCK_FEES[tenant.warehouse?.bank ?? ''] ?? { Standard: 499 }).map((i) => settleKind({ ...i, mock: true }));
+/** The savings and debit examples, for a bank whose catalogue has savings accounts. */
+const casaExamples = (tenant: MenuTenant): Incentive[] => (tenant.warehouse?.bank && bankHasLine(tenant.warehouse.bank, 'savings') ? casaLibrary().map((i) => ({ ...i, mock: true })) : []);
+const exampleMenu = (tenant: MenuTenant): Incentive[] => [...mockLibrary(MOCK_FEES[tenant.warehouse?.bank ?? ''] ?? { Standard: 499 }).map((i) => settleKind({ ...i, mock: true })), ...casaExamples(tenant)];
 
 /** Benefits / CVP or Offers: which tab an item lives on. The fee waiver on spend is a standing card benefit. */
 export const kindOfIncentive = (i: Pick<Incentive, 'kind'>): 'cvp' | 'offer' => (i.kind === 'cvp' ? 'cvp' : 'offer');
@@ -271,7 +398,10 @@ export function incentivesFor(tenant: MenuTenant | null | undefined, dir = incen
   const p = fileFor(tenant.tenantId, dir);
   if (existsSync(p)) {
     try {
-      return (JSON.parse(readFileSync(p, 'utf8')) as Incentive[]).map(settleKind);
+      const saved = (JSON.parse(readFileSync(p, 'utf8')) as Incentive[]).map(settleKind);
+      // A menu saved before savings and debit existed gets their examples added (offers are never deleted, so a missing id was never there).
+      const have = new Set(saved.map((i) => i.id));
+      return [...saved, ...casaExamples(tenant).filter((i) => !have.has(i.id))];
     } catch {
       /* a broken file falls back to the example menu */
     }
@@ -289,13 +419,34 @@ function writeMenu(tenantId: string, menu: Incentive[], dir: string): void {
 
 const ID = /^[a-z][a-z0-9_]{1,40}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ACTIONS = ['spend', 'first_spend', 'emi_conversion'] as const;
-const COST_TYPES: CostType[] = ['flat', 'pctOfSpend', 'interest', 'cardFee'];
+const ACTIONS = Object.keys(ACTION_LINE) as TriggerAction[];
+const COST_TYPES: CostType[] = ['flat', 'pctOfSpend', 'interest', 'cardFee', 'pctOfBalanceGrowth', 'rateBonus'];
 const num = (v: unknown) => (v === '' || v == null ? NaN : Number(v));
 const pos = (v: unknown) => Number.isFinite(num(v)) && num(v) > 0;
 
 /** The goals an offer serves follow from what the customer must do. */
-const goalsFor = (action: Incentive['trigger']['action']) => (action === 'emi_conversion' ? ['EMI conversion', 'Transaction'] : ['Transaction']);
+const GOALS: Record<TriggerAction, string[]> = {
+  spend: ['Transaction'],
+  first_spend: ['Transaction'],
+  emi_conversion: ['EMI conversion', 'Transaction'],
+  deposit: ['Deposit Made', 'Balance Reached'],
+  balance_maintained: ['Balance Reached', 'Deposit Made'],
+  first_funding: ['Deposit Made', 'Balance Reached'],
+  salary_credit: ['Salary Credited'],
+  mandate_setup: ['Mandate Set Up'],
+  reactivation: ['Account Reactivated'],
+  debit_activation: ['Debit Card Activated', 'Debit Card Transaction'],
+  debit_spend: ['Debit Card Transaction'],
+};
+const goalsFor = (action: TriggerAction) => GOALS[action] ?? ['Transaction'];
+
+/** The product type an offer is for. */
+export const lineOfIncentive = (i: Pick<Incentive, 'line' | 'trigger'>): ProductLine => i.line ?? ACTION_LINE[i.trigger?.action] ?? 'credit_card';
+/** Whether an offer fits an item's products: its product type is one the item covers (an item for all products takes any). */
+export function fitsLines(i: Pick<Incentive, 'line' | 'trigger'>, scope: Scope | null | undefined): boolean {
+  if (!scope || 'all' in scope) return true;
+  return linesOfScope(scope).includes(lineOfIncentive(i));
+}
 
 /**
  * Checks an offer as ops entered it and returns it cleaned (cost fields that
@@ -316,7 +467,7 @@ export function checkIncentive(input: Partial<Incentive>, signals: Signal[]): { 
 
   const t = (input.trigger ?? {}) as Partial<Incentive['trigger']>;
   const action = ACTIONS.find((a) => a === t.action);
-  if (!action) problems.push('Say what the customer must do: spend, make a first spend, or convert to EMI.');
+  if (!action) problems.push('Say what the customer must do: spend, make a first spend, convert to EMI; for savings: deposit, keep a balance, get salary credited, set up autopay, fund a new account, reactivate; for debit: activate, or spend.');
   if (!(Number.isInteger(num(t.withinDays)) && num(t.withinDays) >= 1 && num(t.withinDays) <= 365)) problems.push('The window to earn it is a whole number of days, 1 to 365.');
   if (t.minAmount != null && String(t.minAmount) !== '' && !(Number.isFinite(num(t.minAmount)) && num(t.minAmount) >= 0)) problems.push('The minimum amount must be a number of rupees.');
   const trigger: Incentive['trigger'] = {
@@ -330,13 +481,16 @@ export function checkIncentive(input: Partial<Incentive>, signals: Signal[]): { 
   const c = (input.cost ?? {}) as Incentive['cost'];
   let cost: Incentive['cost'] = {};
   let maxCost = NaN;
-  if (!costType) problems.push('Say how the offer costs the bank: a fixed amount, a share of spend, an interest discount, or a card fee.');
+  // Its product type: as given, else from what the customer must do.
+  const line: ProductLine = input.line === 'savings' || input.line === 'debit_card' || input.line === 'credit_card' ? input.line : ACTION_LINE[action ?? 'spend'];
+  if (action && ACTION_LINE[action] !== line) problems.push(`"${action.replace(/_/g, ' ')}" is a ${ACTION_LINE[action].replace('_', ' ')} action, but the offer is for ${line.replace('_', ' ')}s.`);
+  if (!costType) problems.push('Say how the offer costs the bank: a fixed amount, a share of spend, an interest discount, a card fee, a share of balance growth, or extra interest on the balance.');
   else if (costType === 'flat') {
     if (!pos(c.perRedemption)) problems.push('A fixed-cost offer needs its cost per customer who earns it, in rupees.');
     cost = { perRedemption: num(c.perRedemption) };
     maxCost = num(c.perRedemption);
   } else if (costType === 'pctOfSpend') {
-    if (action === 'emi_conversion') problems.push('A share-of-spend cost needs a spend trigger, not an EMI conversion.');
+    if (action && !['spend', 'first_spend', 'debit_spend'].includes(action)) problems.push('A share-of-spend cost needs a spend trigger.');
     if (!(pos(c.ratePct) && num(c.ratePct) <= 100)) problems.push('A share-of-spend offer needs its cost as a % of spend, above 0 and at most 100.');
     if (!pos(c.capPerCustomer)) problems.push('A share-of-spend offer needs a cap per customer, in rupees.');
     cost = { ratePct: num(c.ratePct), capPerCustomer: num(c.capPerCustomer) };
@@ -347,7 +501,20 @@ export function checkIncentive(input: Partial<Incentive>, signals: Signal[]): { 
     if (!pos(input.maxCostPerCustomer)) problems.push('An interest discount needs the most it can cost the bank per customer, in rupees.');
     cost = { interestDiscountPctPa: num(c.interestDiscountPctPa) };
     maxCost = num(input.maxCostPerCustomer);
+  } else if (costType === 'pctOfBalanceGrowth') {
+    if (action && !['deposit', 'balance_maintained', 'first_funding'].includes(action)) problems.push('A share of balance growth needs a deposit or balance trigger.');
+    if (!(pos(c.ratePct) && num(c.ratePct) <= 10)) problems.push('A balance-build reward needs its cost as a % of the balance growth, above 0 and at most 10.');
+    if (!pos(c.capPerCustomer)) problems.push('A balance-build reward needs a cap per customer, in rupees.');
+    cost = { ratePct: num(c.ratePct), capPerCustomer: num(c.capPerCustomer) };
+    maxCost = num(c.capPerCustomer);
+  } else if (costType === 'rateBonus') {
+    if (action && !['deposit', 'balance_maintained'].includes(action)) problems.push('Extra interest needs a deposit or balance trigger.');
+    if (!(pos(c.bonusBps) && num(c.bonusBps) <= 500)) problems.push('Extra interest needs the bonus in basis points a year, above 0 and at most 500.');
+    if (!pos(c.capPerCustomer)) problems.push('Extra interest needs a cap per customer, in rupees.');
+    cost = { bonusBps: num(c.bonusBps), capPerCustomer: num(c.capPerCustomer) };
+    maxCost = num(c.capPerCustomer);
   } else {
+    if (line !== 'credit_card') problems.push('A card fee waiver is for credit cards.');
     const fees = Object.entries(c.feeByCardType ?? {}).map(([k, v]) => [k.trim(), num(v)] as const).filter(([k]) => k);
     if (!fees.length) problems.push('A card-fee offer needs the annual fee for each card type.');
     if (fees.some(([, v]) => !(Number.isFinite(v) && v >= 0))) problems.push('Each card fee must be a number of rupees.');
@@ -396,6 +563,7 @@ export function checkIncentive(input: Partial<Incentive>, signals: Signal[]): { 
       offerLine,
       status,
       ...(input.scope ? { scope: input.scope } : {}),
+      ...(line !== 'credit_card' ? { line } : {}),
       ...(input.kind === 'cvp' || input.kind === 'offer' ? { kind: input.kind } : {}),
     },
   };
@@ -484,6 +652,8 @@ export function benefitsBlock(c: { scope?: Scope | null }, tenant: MenuTenant | 
 
 /** Whether an offer covers every card logo of a flow's or campaign's scope (an offer with no scope is for all cards). */
 export function coversScope(i: Incentive, scope: Scope | null | undefined): boolean {
+  // A savings offer never goes to a credit card item, and the other way round (bank-wide since 2026-12-02).
+  if (!fitsLines(i, scope)) return false;
   if (!i.scope || 'all' in i.scope) return true;
   if (!scope) return true; // scope not settled yet: the build refuses without one
   if ('all' in scope) return false;

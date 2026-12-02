@@ -2,7 +2,7 @@
 // The choice points the designer at the right goal, data and levers. For
 // product sign-ups, the product is picked from the bank's Products list.
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Banknote, Sparkles, Building2, CreditCard, Landmark, Package, PiggyBank, ShieldCheck, ShoppingBag, Smartphone, TrendingUp, UserCheck, Wallet, Wrench, X, Zap, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Banknote, BriefcaseBusiness, Sparkles, Building2, CalendarClock, CreditCard, KeyRound, Landmark, Package, Store, PiggyBank, RefreshCw, ShieldCheck, ShoppingBag, TrendingUp, UserCheck, Wallet, Wrench, X, Zap, type LucideIcon } from 'lucide-react';
 import { apiUrl } from '../api';
 import { MicButton } from '../voice/MicButton';
 import { BRIEF_SUGGESTIONS, INTENTS, intentLabel, type CampaignIntent, type IntentChoice } from './intent';
@@ -23,19 +23,20 @@ export const LOOK: Record<CampaignIntent, { Icon: LucideIcon; tone: string }> = 
   adoption: { Icon: ShoppingBag, tone: 'blue' },
   churn: { Icon: UserCheck, tone: 'blue' },
   other: { Icon: Wrench, tone: 'blue' },
+  deposits: { Icon: PiggyBank, tone: 'blue' },
+  salary: { Icon: BriefcaseBusiness, tone: 'blue' },
+  reactivate: { Icon: RefreshCw, tone: 'blue' },
+  autopay: { Icon: CalendarClock, tone: 'blue' },
+  term_deposit: { Icon: Landmark, tone: 'blue' },
+  debit_activation: { Icon: KeyRound, tone: 'blue' },
+  debit_usage: { Icon: Store, tone: 'blue' },
 };
 
-/** Where Smart Engage goes next: savings and current accounts (CASA). Shown for perspective, not selectable yet. */
-const COMING_SOON: { label: string; hint: string; Icon: LucideIcon }[] = [
-  { label: 'Increase savings deposits', hint: 'Grow balances in savings accounts.', Icon: PiggyBank },
-  { label: 'Increase debit card usage', hint: 'Get account holders paying with their debit card.', Icon: Wallet },
-  { label: 'Grow fixed deposits', hint: 'Get customers to open or renew FDs.', Icon: Landmark },
-  { label: 'Drive UPI payments', hint: 'Get customers paying by UPI from their account.', Icon: Smartphone },
-];
-
-/** The working intents, by what they're about. */
+/** The intents, by the product type they're about (bank-wide since 2026-12-02: savings accounts and debit cards are live). */
 const SECTIONS: { title: string; Icon: LucideIcon; keys: CampaignIntent[] }[] = [
   { title: 'Credit cards', Icon: CreditCard, keys: ['usage', 'activation', 'churn', 'other'] },
+  { title: 'Savings accounts', Icon: PiggyBank, keys: ['deposits', 'salary', 'reactivate', 'autopay', 'term_deposit'] },
+  { title: 'Debit cards', Icon: Wallet, keys: ['debit_activation', 'debit_usage'] },
   { title: 'Across the bank', Icon: Building2, keys: ['adoption'] },
 ];
 
@@ -134,20 +135,6 @@ export function IntentModal({ tenantId, kind = 'campaign', initialBrief, onPick,
               </div>
             </div>
           ))}
-          <div className="im-group divided">
-            <PiggyBank size={16} aria-hidden="true" /> CASA · Savings &amp; current accounts <span className="im-soon">Coming soon</span>
-          </div>
-          <div className="im-grid">
-            {COMING_SOON.map(({ label, hint, Icon }) => (
-              <div key={label} className="im-tile soon" aria-disabled="true" title="Coming soon">
-                <span className="im-icon grey" aria-hidden="true">
-                  <Icon size={20} />
-                </span>
-                <b>{label}</b>
-                <span>{hint}</span>
-              </div>
-            ))}
-          </div>
           </>
         ) : step === 'brief' ? (
           <div className="im-brief">

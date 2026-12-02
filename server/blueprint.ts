@@ -469,6 +469,8 @@ function resolveAttributeName(
 const GENERIC_EVENT_WORDS = new Set([
   'EVENT', 'EVENTS', 'STATUS', 'CHANGED', 'CHANGE', 'COMPLETED', 'COMPLETE', 'CREATED', 'UPDATED',
   'NEW', 'DONE', 'SUCCESS', 'SUCCESSFUL', 'CONFIRMED', 'RECEIVED', 'UP', 'IN', 'ON', 'OFF',
+  // words in the savings and debit events (2026-12-02) that say nothing about which event: "made", "reached", "opened"
+  'MADE', 'REACHED', 'OPENED', 'SET', 'CARD', 'ACCOUNT',
 ]);
 
 /**

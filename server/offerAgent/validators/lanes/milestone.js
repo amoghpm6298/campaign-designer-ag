@@ -16,6 +16,7 @@ export default {
       missing.push("milestone");
       return;
     }
+    if (s.programType !== "CREDIT_CARD" && s.milestone.period === "BILLING_MONTH") errors.push("Only a credit card has a billing month: use CALENDAR_MONTH");
     const v = validateMilestone(s);
     errors.push(...v.errors);
     warnings.push(...v.warnings);

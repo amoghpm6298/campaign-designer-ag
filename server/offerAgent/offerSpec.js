@@ -131,6 +131,8 @@ export function mergeSpec(spec, patch) {
 // Validation lives in validators/: shared building blocks + one module per lane (offer type) and per outcome.
 // Returns { errors, warnings, missing, ok }; `missing` is what the agent asks for next.
 export { validateSpec, laneOf, LANES, OUTCOMES } from "./validators/index.js";
+import { PROGRAM_TYPES, BALANCE_MEASURES, BALANCE_PERIODS, EVENT_TYPES } from "./casa.js";
+export { PROGRAM_TYPES, BALANCE_MEASURES, BALANCE_PERIODS, EVENT_TYPES };
 
 export const STARTS_ON = ["FIXED", "OPT_IN", "GIVEN"];
 export const perCustomer = (s) => s?.startsOn === "OPT_IN" || s?.startsOn === "GIVEN";
@@ -151,12 +153,19 @@ export function windowText(s) {
 }
 
 // One-paragraph, human-readable summary used by the UI and in confirmations.
+function describeBalance(b) {
+  const what = BALANCE_MEASURES[b.measure]?.label?.toLowerCase() || b.measure || "?";
+  const amt = b.threshold ? `₹${Number(b.threshold).toLocaleString("en-IN")}` : "?";
+  const target = b.measure === "NET_INFLOW" ? `net money in of ${amt} or more` : (b.basis === "GROWTH" ? `${what} grown by ${amt} or more over the starting balance` : `${what} of ${amt} or more`) + (b.measure === "EOD_HELD" ? ` every day for ${b.holdDays ?? "?"} days` : "");
+  return `Balance target: ${target}, per ${BALANCE_PERIODS[b.period]?.label?.toLowerCase() || b.period || "?"}${b.cycles > 1 ? ` (${b.cycles} cycles)` : ""}`;
+}
+
 export function describeSpec(s) {
   const lines = [];
   lines.push(`${s.name || "(unnamed offer)"} — ${s.description || ""}`.trim());
   lines.push(`Runs ${s.startAt || "?"} → ${s.endAt || "?"} (IST), ${s.eligibilityLevel === "CUSTOMER" ? "customer" : "account"} level`);
   if (perCustomer(s)) lines.push(`Each customer's window: ${windowText(s)}. ${s.startsOn === "OPT_IN" ? "Opt-ins" : "Giving it"} close${s.startsOn === "OPT_IN" ? "" : "s"} on ${joinBy(s) || "?"}, so everyone gets the full window.`);
-  lines.push(`Issuer: ${s.issuer || "?"} · Programs: ${(s.programs || []).join(", ") || "?"}`);
+  lines.push(`Issuer: ${s.issuer || "?"} · ${PROGRAM_TYPES[s.programType]?.label || "Credit card"} programs: ${(s.programs || []).join(", ") || "?"}`);
   const conds = (s.transactionEligibility?.groups || []).map((g) =>
     g.map((c) => {
       const a = ATTRIBUTES[c.attribute]?.label || c.attribute;
@@ -166,14 +175,16 @@ export function describeSpec(s) {
     }).join(" AND "),
   );
   if (s.milestone) lines.push(describeMilestone(s.milestone));
+  if (s.balance) lines.push(describeBalance(s.balance));
+  if (s.event) lines.push(`Earned on: ${EVENT_TYPES[s.event.type]?.label || s.event.type || "?"}${s.event.minAmount ? ` of ₹${Number(s.event.minAmount).toLocaleString("en-IN")} or more` : ""}`);
   const on = s.outcomeType === "ACCELERATED_REWARDS" ? "" : ` (on ${s.transactionEligibility?.processingDate === "POSTING_DATE" ? "posting" : "transaction"} date)`;
-  lines.push(`Eligible transactions: ${conds.length ? conds.join("  OR  ") : "all"}${on}`);
+  if (!s.balance && !s.event) lines.push(`Eligible transactions: ${conds.length ? conds.join("  OR  ") : "all"}${on}`);
   const c = s.calculation;
   const cb = s.outcomeType === "CASHBACK";
   if (s.outcomeType === "ACCELERATED_REWARDS") lines.push(`Accelerates base offer: ${s.baseOffer || "?"}`);
   const unit = cb ? "cashback" : s.rewardCurrency || "points";
   // a milestone's flat outcome is paid once per cycle when the target is reached, not per transaction
-  const calcText = s.milestone && c?.type === "FLAT" ? `${cb ? `₹${c.points} cashback` : `${c.points} ${unit}`} once per cycle when the milestone is reached` : describeCalculation(c, unit);
+  const calcText = s.balance && c?.type !== "FLAT" ? `${describeCalculation(c, unit)} of the ${s.balance.measure === "NET_INFLOW" ? "net money in" : "growth"}, once per cycle` : (s.balance || s.event) && c?.type === "FLAT" ? `${cb ? `₹${c.points} cashback` : `${c.points} ${unit}`} once${s.balance ? " per cycle when the balance target is met" : " for the event"}` : s.milestone && c?.type === "FLAT" ? `${cb ? `₹${c.points} cashback` : `${c.points} ${unit}`} once per cycle when the milestone is reached` : describeCalculation(c, unit);
   if (c) lines.push(`${cb ? "Cashback" : "Reward"}: ${calcText}${cb ? ` · paid from funding account ${s.fundingAccount || "?"}` : ""}`);
   for (const u of s.usageLimits || []) {
     const parts = [u.maxCount ? `${u.maxCount} times` : null, u.maxPoints ? `${u.maxPoints} points` : null, u.maxAmount ? `₹${u.maxAmount} cashback` : null].filter(Boolean).join(" or ");

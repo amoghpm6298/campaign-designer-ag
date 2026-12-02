@@ -208,6 +208,27 @@ export function seedKnowledgeBase(): KnowledgeBase {
     }
   }
 
+  // SAVINGS ACCOUNTS AND DEBIT CARDS (Nimit, 2026-12-02: Smart Engage is bank-wide). Researched from public
+  // sources (RBI and NPCI reporting, banks' own offer terms, 2025-26); the designer reads these for savings and debit
+  // items. Categories name the product type so the team can see which entries are which.
+  const CASA_SOURCE = 'Research, public sources 2025-26 (RBI, NPCI, banks\' offer terms)';
+  const casa: [string, string, string][] = [
+    ['Savings accounts', 'Why deposits matter now', "Banks' current and savings deposits (CASA) fell to about 36% of deposits from 43% as customers moved money to term deposits paying 6.5-8% against 2.5-4% in savings. Cheap, steady deposits are what the bank wants most: growing balances, salary accounts, and waking up idle or inoperative accounts."],
+    ['Savings accounts', 'Measure deposits by average balance', "Judge a deposit goal on the average monthly balance (AMB), never one day's balance. Reward growth over the balance at the start, and don't count money that goes out and comes back in (a balance-build offer that pays on a single day's balance is gamed)."],
+    ['Savings accounts', 'Salary accounts', 'A salary account is the anchor of the relationship: the salary comes in, and spending, bills and saving follow from it. Salary usually lands on the 1st or the last working day, and spending peaks in the days after. The best moment to suggest an RD, an FD or setting up autopay is 1-3 days after salary. A salary that stops (a job change) is the moment to win it back.'],
+    ['Savings accounts', 'Inoperative accounts (RBI)', 'An account with no transaction made by the customer for 2 years becomes inoperative. The bank must not charge for not keeping the minimum balance on it, reactivating is free, KYC can be updated at any branch or by video, and interest keeps being paid. One transaction by the customer reactivates it. Never threaten charges or closure in a message.'],
+    ['Savings accounts', 'Minimum balance', 'Most accounts need a minimum average monthly balance, with a charge if it is missed. Customers just below it are sensitive: help them get back above it, never shame them. Never nudge anyone with a low balance to move money out (to an FD, a SIP or anything else).'],
+    ['Savings accounts', 'Autopay and mandates', 'UPI AutoPay registrations doubled to about 5 crore a month in 2025. About 2 crore mandates a month are revoked because the balance was too low: a moment to help, not to sell. NPCI runs autopay debits outside peak hours, after a pre-debit alert. A customer whose bills and SIPs are on autopay from the account treats it as their main account, so setting up autopay is the stickiest habit to build. Few banks reward it yet.'],
+    ['Savings accounts', 'Idle money and term deposits', "Money that sits untouched for months could earn more in an FD, an RD or an auto-sweep: offer that, never as a reason to leave the bank. An FD about to mature is a retention moment: renew it, or the money may go elsewhere. Don't suggest an FD to anyone whose balance would drop below their minimum."],
+    ['Savings accounts', 'KYC updates', 'KYC must be refreshed periodically, and an overdue KYC can restrict the account. Remind customers before it falls due, with the simplest way to do it (app, video KYC or any branch).'],
+    ['Savings accounts', 'Calendar', 'Salary days every month; bonus season in March-April; tax-saving deposits January-March; the festive season (September-November) drives debit and UPI spend.'],
+    ['Savings accounts', 'What banks run today', 'Balance build (a reward on the increase in balance over a campaign, e.g. DBS); first funding of a new account (IndusInd: ₹150 for ₹50,000 in 30 days); salary-account bundles (HDFC vouchers for consecutive salary credits plus debit use; HSBC cashback up to twice the salary credit); reactivation rewards for dormant accounts (StanChart partner offers); tier benefits by average balance (lounge, rewards, fee waivers).'],
+    ['Debit cards', 'Activation', 'Many debit cards are never activated. Activation offers are small (₹50-150), and activation journeys work: one bank raised debit activation 16% with a joined-up sequence. Ask for one simple action: activate, set the PIN, or turn on online use.'],
+    ['Debit cards', 'Spend', 'UPI has taken most small payments. Debit cards win in shops for mid-size bills and online where they earn rewards. Banks reward steady use: cashback for a monthly spend (for example ₹250 for ₹2,500 a month), more for three months in a row, and festive vouchers at ₹25,000 or ₹50,000 of spend.'],
+    ['Debit cards', 'Benefits tied to the account', 'Debit benefits usually rise with the average balance: more reward points, airport lounge visits, purchase protection, and insurance that stays active only if the card is used at least once in 30 days. Say which tier a benefit needs.'],
+  ];
+  for (const [category, label, value] of casa) push({ category, label, value, source: CASA_SOURCE, status: 'verified', scope: category === 'Debit cards' ? 'debit cards' : 'savings accounts' });
+
   // Dumped as a SENTENCE, not a bare boolean. "false" on its own tells the
   // model nothing about what to do instead.
   push({

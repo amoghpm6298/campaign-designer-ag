@@ -29,7 +29,9 @@ describe('scope', () => {
   it('takes ids or names, refuses a card the bank does not issue, and "every logo" is all cards', () => {
     expect(parseScope({ logos: ['ACE'] }, logos)).toEqual({ value: { logos: ['yes_ace'] } });
     expect(parseScope({ logos: ['yes_ace', 'YES BANK ELITE+'] }, logos)).toEqual({ value: { logos: ['yes_ace', 'yes_elite_plus'] } });
-    expect(parseScope({ logos: ['Platinum Aura'] }, logos)).toMatchObject({ error: expect.stringMatching(/not one of this bank's card logos/) });
+    expect(parseScope({ logos: ['Platinum Aura'] }, logos)).toMatchObject({ error: expect.stringMatching(/not one of this bank's products/) });
+    // Bank-wide since 2026-12-02: savings accounts and debit cards are products in scope too.
+    expect(parseScope({ logos: ['Savings Pro Max', 'yes_dc_signature'] }, logos)).toEqual({ value: { logos: ['yes_sa_pro_max', 'yes_dc_signature'] } });
     expect(parseScope({ all: true }, logos)).toEqual({ value: { all: true } });
     expect(parseScope({ logos: logos.map((l) => l.logo_id) }, logos)).toEqual({ value: { all: true } });
     expect(scopeText({ logos: ['yes_ace', 'yes_klick'] }, logos)).toBe('ACE · KLICK (RuPay)');
@@ -40,7 +42,7 @@ describe('scope', () => {
   });
 
   it('the designer is told to settle scope first, and gets the scoped card\'s own fact sheet', () => {
-    expect(scopeBlock({ scope: null }, YES)).toMatch(/Scope: NOT DECIDED[\s\S]*Which card is this for\?[\s\S]*All cards/);
+    expect(scopeBlock({ scope: null }, YES)).toMatch(/Scope: NOT DECIDED[\s\S]*Which product is this for\?[\s\S]*Credit cards: [\s\S]*Savings accounts: [\s\S]*Debit cards: /);
     const one = scopeBlock({ scope: { logos: ['yes_ace'] } }, YES);
     expect(one).toMatch(/## Scope: ACE/);
     expect(one).toMatch(/8 YES Rewardz points per ₹200 online/);

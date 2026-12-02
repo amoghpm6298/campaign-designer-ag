@@ -22,7 +22,8 @@ if (!bank || !dbPath) {
   console.error('usage: node scripts/add-logos.mjs <bank> <warehouse.db>');
   process.exit(1);
 }
-const catalogue = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../server/logos.json'), 'utf8'))[bank];
+// Credit card logos only: savings and debit variants (line set) are written by scripts/add-casa.mjs.
+const catalogue = (JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../server/logos.json'), 'utf8'))[bank] ?? []).filter((l) => !l.line || l.line === 'credit_card');
 if (!catalogue) throw new Error(`No logos for "${bank}" in server/logos.json`);
 
 // --- a small seeded random ------------------------------------------------------

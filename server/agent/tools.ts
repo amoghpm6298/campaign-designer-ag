@@ -19,6 +19,7 @@ import { forAgent, type BankLink } from '../links';
 import { signalsFor, signalsForAgent } from '../signals';
 import { logoForAgent, logosFor, parseScope, scopeText, shortLogoName, withinScope } from '../logos';
 import { parseAnalytics, runChart } from '../analytics';
+import { linesOfScope } from '../productLines';
 import { incentiveForAgent, offersFor, qualifyingShare, validFor, coversScope } from '../incentives';
 import { todayIST } from './schedule';
 import { costLine, offerProblems } from './offerChecks';
@@ -199,9 +200,9 @@ const BASE_TOOLS: ToolDef[] = [
   },
   {
     name: 'list_logos',
-    title: 'Checking the bank\'s cards',
+    title: 'Checking the bank\'s products',
     description:
-      'The bank\'s credit card logos (card products: e.g. a premium card, a rewards card, a UPI card): each with its id, name, tier, fees, rewards and key benefits, and how many cards are held and activated. Every flow or campaign is for one or more of these logos, or for all cards (its scope). Fees and rewards are indicative (public sources): use the benefits to choose levers and words, never quote a fee or rate as exact terms.',
+      'The bank\'s products, by type: credit card logos (each with its tier, fees, rewards and key benefits, and how many cards are held and activated), savings account variants (minimum average balance, interest rate, the debit card that comes with them, benefits, how many accounts and how many operative) and debit card variants. Every flow or campaign is for one or more of these, or for all (its scope). Terms are indicative (public sources): use the benefits to choose levers and words, never quote a fee, rate or balance as exact terms.',
     input_schema: { type: 'object', properties: {} },
   },
   {
@@ -624,7 +625,7 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
 
     case 'list_logos': {
       const list = logosFor(env.tenant).map(logoForAgent);
-      return { state, ok: true, doneTitle: "Checked the bank's cards", summary: `${list.length} card logo${list.length === 1 ? '' : 's'}`, result: list, forModel: JSON.stringify(list) };
+      return { state, ok: true, doneTitle: "Checked the bank's products", summary: `${list.length} product${list.length === 1 ? '' : 's'}`, result: list, forModel: JSON.stringify(list) };
     }
 
     case 'set_analytics': {
@@ -675,7 +676,8 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
     }
 
     case 'list_signals': {
-      const list = signalsForAgent(signalsFor(env.tenant));
+      // Only signals about the item's product types (and about the customer): a savings item gets savings signals, not card spend.
+      const list = signalsForAgent(signalsFor(env.tenant, state.campaign.scope ? linesOfScope(state.campaign.scope) : undefined));
       const data = list.filter((x) => x.kind !== 'journey').length;
       return {
         state,

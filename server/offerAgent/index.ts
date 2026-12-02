@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { campaignDir } from '../campaignFiles';
 import { moduleOn, resolveTenant, type TenantConfig } from '../tenants';
-import { logosFor, parseScope, scopeText, type Logo, type Scope } from '../logos';
+import { lineOf, logosFor, parseScope, scopeText, type Logo, type Scope } from '../logos';
 import { incentivesFor, kindOfIncentive, saveAgentDraft, type Incentive } from '../incentives';
 // The copied agent is plain JS.
 // @ts-expect-error untyped JS module
@@ -15,6 +15,7 @@ import { chatTurn, transcript, readiness, detailsMissing } from './agent.js';
 import { newSession, offerList, selectTenant } from './session.js';
 // @ts-expect-error untyped JS module
 import { describeSpec, joinBy, laneOf, LANES, OUTCOMES } from './offerSpec.js';
+import { BALANCE_PERIODS, EVENT_TYPES, PROGRAM_TYPES } from './casa.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Spec = Record<string, any>;
@@ -78,10 +79,18 @@ const slug = (s: string) => {
   return /^[a-z]/.test(x) ? x : `o_${x}`; // an id starts with a letter: "5X dining" -> o_5x_dining
 };
 
-/** The card logos an offer's programs name, as a scope (every logo = all cards). */
+/** The bank's programs of an offer's program type: card logos, debit card variants or savings account variants. */
+export function programsOfType(t: TenantConfig, programType: string | undefined): Logo[] {
+  const line = (PROGRAM_TYPES as Record<string, { line: string }>)[programType ?? 'CREDIT_CARD']?.line ?? 'credit_card';
+  return logosFor(t).filter((l) => lineOf(l) === line);
+}
+
+/** The programs an offer names, as a scope (every program of its type = all of them). */
 export function scopeOfPrograms(programs: string[], logos: Logo[]): Scope {
   const r = parseScope({ logos: programs }, logos);
-  return 'value' in r ? r.value : { all: true };
+  const v: Scope = 'value' in r ? r.value : { all: true };
+  // "All" means all credit cards (as every scope did before savings existed); all savings accounts or debit cards are listed by id
+  return 'all' in v && logos.length && lineOf(logos[0]) !== 'credit_card' ? { logos: logos.map((l) => l.logo_id) } : v;
 }
 
 /**
@@ -93,7 +102,9 @@ export function specToIncentive(o: ChatOffer, t: TenantConfig, chatId: string, k
   const s = o.spec;
   const d = o.details ?? {};
   if (kind === 'cvp' && (s.startsOn === 'OPT_IN' || s.startsOn === 'GIVEN')) throw new Error('Not saved: a benefit is always on for every holder, with no opt-in or per-customer window. Set startsOn FIXED, or make it on the Offers tab.');
-  const logos = logosFor(t);
+  const logos = programsOfType(t, s.programType);
+  const line = (PROGRAM_TYPES as Record<string, { line: Incentive['line'] }>)[s.programType ?? 'CREDIT_CARD']?.line ?? 'credit_card';
+  const debit = line === 'debit_card';
   const setup = setupFor(t);
   const cash = s.outcomeType === 'CASHBACK';
   const v = cash ? 1 : (setup.rewardCurrencies.find((c) => c.name === s.rewardCurrency)?.valueInRupees ?? setup.rewardCurrencies[0].valueInRupees);
@@ -121,11 +132,47 @@ export function specToIncentive(o: ChatOffer, t: TenantConfig, chatId: string, k
   let cost: Incentive['cost'];
   let mechanic: string;
   let maxCost: number;
-  if (s.milestone) {
+  if (s.balance) {
+    // Balance Builder (savings): a set amount when the balance target is met, or a share of the growth
+    const b = s.balance;
+    const per = b.period === 'CUSTOMER_WINDOW' ? window : ((BALANCE_PERIODS as Record<string, { days?: number }>)[b.period]?.days ?? window);
+    const cycles = Math.max(1, Number(b.cycles) || 1);
+    const growth = b.measure === 'NET_INFLOW' || b.basis === 'GROWTH';
+    const amt = `₹${Number(b.threshold).toLocaleString('en-IN')}`;
+    const target = b.measure === 'NET_INFLOW' ? `adding ${amt} net` : growth ? `growing the ${b.measure === 'AMB' ? 'average balance' : 'balance'} by ${amt}` : `keeping ${b.measure === 'AMB' ? 'an average balance' : 'a balance'} of ${amt}`;
+    const when = b.period === 'CUSTOMER_WINDOW' ? `within ${window} days ${startWords}` : `in a ${String(b.period).toLowerCase().replace(/_/g, ' ')}`;
+    trigger = { action: growth ? 'deposit' : 'balance_maintained', minAmount: Number(b.threshold), withinDays: Math.min(365, per) };
+    if (c.type === 'FLAT') {
+      const pay = Number(c.points) * v;
+      costType = 'flat';
+      cost = { perRedemption: Math.round(pay) };
+      maxCost = Math.round(pay * cycles);
+      mechanic = `${cash ? `₹${c.points} cashback` : `${c.points} ${unit}`} for ${target} ${when}.`;
+    } else {
+      const pct = cash ? Number(c.percent) : Number(c.percent) * v;
+      const capOwn = c.type === 'LOWER_OF_PCT_OR_X' && Number(c.maxPoints) > 0 ? Number(c.maxPoints) * v * cycles : NaN;
+      const most = [capOwn, cap].filter((x) => x > 0);
+      if (!most.length) throw new Error('Not saved: a share of the balance growth needs a cap. Use LOWER_OF_PCT_OR_X with maxPoints, add a usage cap, or set maxCostPerCustomer with set_offer_details.');
+      costType = 'pctOfBalanceGrowth';
+      cost = { ratePct: Math.round(pct * 100) / 100, capPerCustomer: Math.round(Math.min(...most)) };
+      maxCost = Math.round(Math.min(...most));
+      mechanic = `${c.percent}% of the growth${cash ? '' : ` as ${unit}`} for ${target} ${when}, up to ₹${maxCost.toLocaleString('en-IN')}.`;
+    }
+  } else if (s.event) {
+    // Event offer: a set amount for one thing the customer does
+    const e = s.event;
+    const meta = (EVENT_TYPES as Record<string, { label: string; action: Incentive['trigger']['action'] }>)[e.type];
+    const pay = Number(c.points) * v;
+    trigger = { action: meta.action, ...(Number(e.minAmount) > 0 ? { minAmount: Number(e.minAmount) } : {}), withinDays: Math.min(365, window) };
+    costType = 'flat';
+    cost = { perRedemption: Math.round(pay) };
+    maxCost = Math.round(pay);
+    mechanic = `${cash ? `₹${c.points} cashback` : `${c.points} ${unit}`} for ${meta.label.toLowerCase()}${Number(e.minAmount) > 0 ? ` of ₹${Number(e.minAmount).toLocaleString('en-IN')}+` : ''}${own ? ` within ${window} days ${startWords}` : ''}.`;
+  } else if (s.milestone) {
     const m = s.milestone;
     const per = m.period === 'CUSTOMER_WINDOW' ? window : m.period ? (PERIOD_DAYS[m.period] ?? 30) : window;
     const pay = Number(c.points) * v;
-    trigger = { action: 'spend', ...(m.measure === 'SPEND' ? { minAmount: Number(m.threshold) } : {}), withinDays: Math.min(365, per), ...(mccList ? { category: mccList } : {}) };
+    trigger = { action: debit ? 'debit_spend' : 'spend', ...(m.measure === 'SPEND' ? { minAmount: Number(m.threshold) } : {}), withinDays: Math.min(365, per), ...(mccList ? { category: mccList } : {}) };
     costType = 'flat';
     cost = { perRedemption: Math.round(pay) };
     maxCost = Math.round(pay);
@@ -139,12 +186,14 @@ export function specToIncentive(o: ChatOffer, t: TenantConfig, chatId: string, k
     else rate = pctOf(Number(c.percent) || 0);
     if (!(rate > 0)) throw new Error('Not saved: the reward per rupee spent could not be worked out from the calculation. Give a minimum transaction amount (TXN_AMOUNT GTE) for a flat reward, or use a multiplier or percentage.');
     if (!(cap > 0)) throw new Error('Not saved: this offer has no usage cap, so its cost per customer is unbounded. Add a cap (usageLimits) or set maxCostPerCustomer with set_offer_details.');
-    trigger = { action: 'spend', ...(minAmount ? { minAmount } : {}), withinDays: Math.min(365, window), ...(mccList ? { category: mccList } : {}) };
+    trigger = { action: debit ? 'debit_spend' : 'spend', ...(minAmount ? { minAmount } : {}), withinDays: Math.min(365, window), ...(mccList ? { category: mccList } : {}) };
     costType = 'pctOfSpend';
     cost = { ratePct: Math.min(100, Math.round(rate * 100) / 100), capPerCustomer: Math.round(cap) };
     maxCost = Math.round(cap);
     mechanic = `${describeCalcShort(c, unit)}${mccList ? ` on ${mccList}` : ''}${minAmount ? ` (transactions of ₹${minAmount.toLocaleString('en-IN')}+)` : ''}${own ? `, for ${window} days ${startWords}` : ''}.`;
   }
+  // Shown but not paid out (posting off, e.g. a lounge visit): what the customer gets is in their own line, not "₹N cashback".
+  if (s.posting?.enabled === false && d.customerLine?.trim()) mechanic = d.customerLine.trim().replace(/\s*T&Cs apply\.?$/i, '');
   const lines = String(describeSpec(s)).split('\n');
   const elig = lines.find((l) => l.startsWith('Eligible transactions:'));
   return {
@@ -167,6 +216,7 @@ export function specToIncentive(o: ChatOffer, t: TenantConfig, chatId: string, k
     offerLine: d.customerLine ?? '',
     status: 'draft',
     scope: scopeOfPrograms(s.programs ?? [], logos),
+    ...(line !== 'credit_card' ? { line } : {}),
     kind,
     spec: s,
     chatId,
@@ -198,7 +248,7 @@ function offerView(o: ChatOffer, t: TenantConfig) {
     supported: lane?.supported ?? true,
     outcome: OUTCOMES[o.spec.outcomeType]?.label ?? null,
     label: null as null,
-    cards: (o.spec.programs ?? []).length ? scopeText(scopeOfPrograms(o.spec.programs, logosFor(t)), logosFor(t)) : null,
+    cards: (o.spec.programs ?? []).length ? scopeText(scopeOfPrograms(o.spec.programs, programsOfType(t, o.spec.programType)), programsOfType(t, o.spec.programType)) : null,
     summary: describeSpec(o.spec),
     customerLine: o.details?.customerLine ?? null,
     missing: r.missing,
@@ -240,6 +290,7 @@ export async function* offerTurn(tenantId: string, chatId: string | null, text: 
   const ctx = {
     bankName: t.displayName,
     logos,
+    programsOfType: (pt: string) => programsOfType(t, pt),
     setup: setupFor(t),
     existing: () => incentivesFor(t).filter((i) => kindOfIncentive(i) === (s!.kind ?? 'offer')),
     cardsText: (sc: Scope | undefined) => scopeText(sc ?? { all: true }, logos),

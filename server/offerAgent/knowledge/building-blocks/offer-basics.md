@@ -6,7 +6,7 @@ Fields every offer has (validator: `server/validators/common.js` basics).
 - `startAt`, `endAt`: "YYYY-MM-DDTHH:mm" in IST - see building-blocks/dates-and-cycles.
 - `eligibilityLevel`: "ACCOUNT" (checked per card account - default) or "CUSTOMER" (activity summed across the customer's accounts;
   not verified end-to-end yet - use only if asked).
-- `issuer`: the issuer's exact name. `programType`: "CREDIT_CARD" (the only type supported). `programs`: exact program names.
+- `issuer`: the issuer's exact name. `programType`: "CREDIT_CARD", "DEBIT_CARD" or "SAVINGS_ACCOUNT" (one type per offer). `programs`: exact program names.
 - `skipCapping`: `{ programLevel, transactionLevel, mcc, mid, currencyLevel }` booleans - whether this offer bypasses existing reward caps at
   that level. Default all false; change only if the user asks.
 - `blockers`: what the offer is waiting for from someone, e.g. `["Decathlon MIDs from the bank"]`, `["a funding account for AU Bank"]`,

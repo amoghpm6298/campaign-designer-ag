@@ -16,8 +16,8 @@ import { AllCardsThumb, CardThumb } from './offers/CardThumb';
 import './links.css';
 import './offers.css';
 
-type CostType = 'flat' | 'pctOfSpend' | 'interest' | 'cardFee';
-type Action = 'spend' | 'first_spend' | 'emi_conversion';
+type CostType = 'flat' | 'pctOfSpend' | 'interest' | 'cardFee' | 'pctOfBalanceGrowth' | 'rateBonus';
+type Action = 'spend' | 'first_spend' | 'emi_conversion' | 'deposit' | 'balance_maintained' | 'first_funding' | 'salary_credit' | 'mandate_setup' | 'reactivation' | 'debit_activation' | 'debit_spend';
 interface Cond {
   attribute?: string;
   operator?: string;
@@ -30,14 +30,21 @@ export function windowLabel(o: Pick<Offer, 'startsOn' | 'trigger'>): string | nu
   return null;
 }
 
+type Line = 'credit_card' | 'savings' | 'debit_card';
+const LINES: Line[] = ['credit_card', 'savings', 'debit_card'];
+const LINE_TITLE: Record<Line, string> = { credit_card: 'Credit cards', savings: 'Savings accounts', debit_card: 'Debit cards' };
+const ALL_OF: Record<Line, string> = { credit_card: 'All cards', savings: 'All savings accounts', debit_card: 'All debit cards' };
+
 export interface Offer {
   id: string;
+  /** The product type it is for (absent: credit cards). */
+  line?: 'credit_card' | 'savings' | 'debit_card';
   label: string;
   size: 'small' | 'big';
   mechanic: string;
   trigger: { action: Action; minAmount?: number; withinDays: number; category?: string };
   costType: CostType;
-  cost: { perRedemption?: number; ratePct?: number; capPerCustomer?: number; interestDiscountPctPa?: number; feeByCardType?: Record<string, number> };
+  cost: { perRedemption?: number; ratePct?: number; capPerCustomer?: number; interestDiscountPctPa?: number; feeByCardType?: Record<string, number>; bonusBps?: number };
   maxCostPerCustomer: number;
   requires: Cond[];
   eligibility: Cond[];
@@ -70,8 +77,26 @@ interface SignalInfo {
 }
 
 
-const ACTION: Record<Action, string> = { spend: 'Spend', first_spend: 'Make a first spend', emi_conversion: 'Convert a purchase to EMI' };
-const COST: Record<CostType, string> = { flat: 'A fixed amount', pctOfSpend: 'A share of spend', interest: 'An interest discount', cardFee: 'A card fee waived' };
+const ACTION: Record<Action, string> = {
+  spend: 'Spend',
+  first_spend: 'Make a first spend',
+  emi_conversion: 'Convert a purchase to EMI',
+  deposit: 'Grow their balance',
+  balance_maintained: 'Keep a balance',
+  first_funding: 'Fund a new account',
+  salary_credit: 'Get their salary credited',
+  mandate_setup: 'Set up autopay',
+  reactivation: 'Transact from a quiet account',
+  debit_activation: 'Activate their debit card',
+  debit_spend: 'Spend on their debit card',
+};
+/** The customer actions by product type, for the form's grouped list. */
+const ACTION_GROUPS: [string, Action[]][] = [
+  ['Credit cards', ['spend', 'first_spend', 'emi_conversion']],
+  ['Savings accounts', ['deposit', 'balance_maintained', 'first_funding', 'salary_credit', 'mandate_setup', 'reactivation']],
+  ['Debit cards', ['debit_activation', 'debit_spend']],
+];
+const COST: Record<CostType, string> = { flat: 'A fixed amount', pctOfSpend: 'A share of spend', interest: 'An interest discount', cardFee: 'A card fee waived', pctOfBalanceGrowth: 'A share of the balance growth', rateBonus: 'Extra interest on the balance' };
 const STATUS: Record<Offer['status'], string> = { live: 'Live', paused: 'Paused', draft: 'Draft' };
 const inr = (n: number | undefined) => (n == null || !Number.isFinite(n) ? '—' : `₹${Math.round(n).toLocaleString('en-IN')}`);
 
@@ -90,6 +115,8 @@ function costText(o: Offer): string {
   if (o.costType === 'flat') return `${inr(c.perRedemption)} per customer who earns it`;
   if (o.costType === 'pctOfSpend') return `${c.ratePct}% of spend, capped at ${inr(c.capPerCustomer)} a customer`;
   if (o.costType === 'interest') return `${c.interestDiscountPctPa} points a year of interest, at most ${inr(o.maxCostPerCustomer)} a customer`;
+  if (o.costType === 'pctOfBalanceGrowth') return `${c.ratePct}% of the balance growth, capped at ${inr(c.capPerCustomer)} a customer`;
+  if (o.costType === 'rateBonus') return `${c.bonusBps} basis points a year extra interest, capped at ${inr(c.capPerCustomer)} a customer`;
   return `The annual fee: ${Object.entries(c.feeByCardType ?? {}).map(([k, v]) => `${k} ${inr(v)}`).join(', ')}`;
 }
 
@@ -106,6 +133,8 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
   const [openId, setOpenId] = useState<string | null>(null);
   const [chat, setChat] = useState<{ first?: string; chatId?: string } | null>(null);
   const [cardF, setCardF] = useState<string>('any');
+  /** Product type filter (bank-wide since 2026-12-02): all, or credit cards, savings accounts, debit cards. */
+  const [lineF, setLineF] = useState<'all' | Line>('all');
   const [picking, setPicking] = useState(false);
   /** The page shows the latest 6; "See all" shows every one. */
   const [all, setAll] = useState(false);
@@ -151,10 +180,13 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
   }, [tenantId]);
 
   if (!tenant) return null;
-  const cardsOf = (o: Offer) => scopeNames(o.scope ?? { all: true }, logos) ?? ['All cards'];
+  const lineOfOffer = (o: Offer): Line => o.line ?? 'credit_card';
+  const cardsOf = (o: Offer) => (o.scope && 'logos' in o.scope && lineOfOffer(o) !== 'credit_card' && o.scope.logos.length === logos.filter((l) => (l.line ?? 'credit_card') === lineOfOffer(o)).length ? [ALL_OF[lineOfOffer(o)]] : !o.scope || 'all' in o.scope ? [ALL_OF[lineOfOffer(o)]] : scopeNames(o.scope, logos)) ?? [ALL_OF[lineOfOffer(o)]];
+  const forLine = (o: Offer) => lineF === 'all' || lineOfOffer(o) === lineF;
   const forCard = (o: Offer) => cardF === 'any' || (cardF === 'all' ? !o.scope || 'all' in o.scope : !o.scope || 'all' in o.scope || o.scope.logos.includes(cardF));
   // This tab's items only: Benefits / CVP or Offers.
-  const mine = offers.filter((o) => (o.kind === 'cvp' ? 'cvp' : 'offer') === kind);
+  const mineAll = offers.filter((o) => (o.kind === 'cvp' ? 'cvp' : 'offer') === kind);
+  const mine = mineAll.filter(forLine);
   const shown = mine.filter(forCard);
   const order: Offer['status'][] = ['live', 'paused'];
   const drafts = shown.filter((o) => o.status === 'draft');
@@ -278,7 +310,7 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
           <h1>{isBenefit ? 'Benefits / CVP' : 'Offers'}</h1>
           <p className="cd-lede">
             {isBenefit
-              ? `The standing benefits of ${tenant.displayName}'s cards: what every holder of a card gets, for as long as its terms run. Flows and campaigns mention them in messages.`
+              ? `The standing benefits of ${tenant.displayName}'s cards and accounts: what every holder gets, for as long as its terms run. Flows and campaigns mention them in messages.`
               : `${tenant.displayName}'s targeted and time-bound rewards. Flows and campaigns attach live ones to their messages.`}
           </p>
         </div>
@@ -296,16 +328,24 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
 
       {tenant.incentiveMenu && (
         <div className="of-filters">
-          <div className="of-cardf" role="group" aria-label="Card logo">
+          <div className="of-cardf of-linef" role="group" aria-label="Product type">
+            {(['all', ...LINES] as const).map((l) => (
+              <button key={l} aria-pressed={lineF === l} onClick={() => (setLineF(l), setCardF('any'))}>
+                {l === 'all' ? 'All products' : LINE_TITLE[l]} <span>{l === 'all' ? mineAll.length : mineAll.filter((o) => lineOfOffer(o) === l).length}</span>
+              </button>
+            ))}
+          </div>
+          {lineF !== 'all' && <div className="of-cardf" role="group" aria-label="Product">
             {(() => {
-              // Any card, each logo (with a drawn card), All cards only. The first 5, then "+N more"; the chosen one always shows.
-              const all = [{ id: 'any', name: 'Any card' }, ...logos.map((l) => ({ id: l.logo_id, name: shortLogoName(l.name), l })), { id: 'all', name: 'All cards only' }];
+              // Any, each product of the type (cards drawn), all of them only. The first 5, then "+N more"; the chosen one always shows.
+              const ofType = logos.filter((l) => (l.line ?? 'credit_card') === lineF);
+              const all = [{ id: 'any', name: lineF === 'credit_card' ? 'Any card' : 'Any' }, ...ofType.map((l) => ({ id: l.logo_id, name: shortLogoName(l.name), l })), { id: 'all', name: `${ALL_OF[lineF]} only` }];
               const shownChips = moreCards ? all : all.filter((c, i) => i < 5 || c.id === cardF);
               return (
                 <>
                   {shownChips.map((c) => (
                     <button key={c.id} aria-pressed={cardF === c.id} onClick={() => setCardF(c.id)}>
-                      {'l' in c && c.l ? <CardThumb logoId={c.l.logo_id} tier={c.l.tier} network={c.l.network} /> : c.id === 'all' ? <AllCardsThumb /> : null}
+                      {'l' in c && c.l && (c.l.line ?? 'credit_card') !== 'savings' ? <CardThumb logoId={c.l.logo_id} tier={c.l.tier} network={c.l.network} /> : c.id === 'all' ? <AllCardsThumb /> : null}
                       {c.name} <span>{countFor(c.id)}</span>
                     </button>
                   ))}
@@ -317,7 +357,7 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
                 </>
               );
             })()}
-          </div>
+          </div>}
         </div>
       )}
 
@@ -482,10 +522,14 @@ function OfferForm(props: {
         <label>
           The customer must
           <select value={o.trigger.action} onChange={(e) => set({ trigger: { ...o.trigger, action: e.target.value as Action } })}>
-            {(Object.keys(ACTION) as Action[]).map((a) => (
-              <option key={a} value={a}>
-                {ACTION[a]}
-              </option>
+            {ACTION_GROUPS.map(([g, list]) => (
+              <optgroup key={g} label={g}>
+                {list.map((a) => (
+                  <option key={a} value={a}>
+                    {ACTION[a]}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
@@ -526,6 +570,18 @@ function OfferForm(props: {
             Cost per customer who earns it (₹)
             <input type="number" min={0} value={o.cost.perRedemption ?? ''} onChange={(e) => setCost({ perRedemption: n(e.target.value) })} />
           </label>
+        )}
+        {(o.costType === 'pctOfBalanceGrowth' || o.costType === 'rateBonus') && (
+          <>
+            <label>
+              {o.costType === 'rateBonus' ? 'Extra interest (basis points a year)' : 'Cost as % of the balance growth'}
+              <input type="number" min={0} step={o.costType === 'rateBonus' ? 5 : 0.1} value={(o.costType === 'rateBonus' ? o.cost.bonusBps : o.cost.ratePct) ?? ''} onChange={(e) => setCost(o.costType === 'rateBonus' ? { bonusBps: n(e.target.value) } : { ratePct: n(e.target.value) })} />
+            </label>
+            <label>
+              Cap per customer (₹)
+              <input type="number" min={0} value={o.cost.capPerCustomer ?? ''} onChange={(e) => setCost({ capPerCustomer: n(e.target.value) })} />
+            </label>
+          </>
         )}
         {o.costType === 'pctOfSpend' && (
           <>

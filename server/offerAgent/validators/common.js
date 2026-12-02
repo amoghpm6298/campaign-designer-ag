@@ -7,12 +7,13 @@
 import { ATTRIBUTES, LIST_ONLY_ATTRIBUTES, LIST_OPERATORS, NUMBER_OPERATORS, USAGE_PERIODS, POSTING_TRIGGERS, OUTCOME_TYPES } from "../offerSpec.js";
 import { validateCalculation } from "../calculation.js";
 import { mccKnown, midInfo, parseMcc, isSample } from "../codes/library.js";
+import { PROGRAM_TYPES } from "../casa.js";
 
 export const DT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 export const num = (v) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
 
 // name, dates, scope (issuer/programs), outcome type
-export function basics({ s, errors, warnings, missing }) {
+export function basics({ s, lane, errors, warnings, missing }) {
   // things the offer is waiting for from someone (the bank's MIDs, a funding account, a base offer going live):
   // they keep the offer not-ready, so Create draft stays locked even if every field looks valid
   if (s.blockers != null && !Array.isArray(s.blockers)) errors.push("blockers must be a list of what the offer is waiting for");
@@ -47,7 +48,10 @@ export function basics({ s, errors, warnings, missing }) {
   if (s.eligibilityLevel === "CUSTOMER") warnings.push("Customer-level eligibility has not been verified end-to-end yet");
 
   if (!s.issuer?.trim()) missing.push("issuer");
-  if (s.programType !== "CREDIT_CARD") errors.push("Only CREDIT_CARD programs are supported in v1");
+  // credit cards, debit cards and savings accounts (bank-wide since 2026-12-02); each takes only the lanes that fit it
+  const pt = PROGRAM_TYPES[s.programType];
+  if (!pt) errors.push(`programType must be ${Object.keys(PROGRAM_TYPES).join(", ")}`);
+  else if (lane && !pt.lanes.includes(lane.id)) errors.push(`A ${lane.label.split(" (")[0]} offer isn't for ${pt.label.toLowerCase()} programs (${pt.label} takes ${pt.lanes.filter((l) => !["DISPLAY_ONLY", "GAMIFIED", "EMI_CONVERSION"].includes(l)).join(", ")})`);
   if (!Array.isArray(s.programs) || s.programs.length === 0) missing.push("programs");
   if (!OUTCOME_TYPES.includes(s.outcomeType)) errors.push(`outcomeType must be ${OUTCOME_TYPES.join(" or ")} (voucher / smart tag not supported yet)`);
 }
@@ -56,6 +60,11 @@ export function basics({ s, errors, warnings, missing }) {
 export function eligibility(ctx) {
   const { s, lane, outcome, errors, warnings } = ctx;
   const te = s.transactionEligibility || {};
+  // balance and event offers aren't earned through transactions: no transaction conditions
+  if (lane.noTransactions) {
+    if ((te.groups || []).length) errors.push(`A ${lane.label.split(" (")[0]} offer has no transaction conditions - clear transactionEligibility.groups`);
+    return;
+  }
   if (!["TRANSACTION_DATE", "POSTING_DATE"].includes(te.processingDate)) errors.push("transactionEligibility.processingDate must be TRANSACTION_DATE or POSTING_DATE");
   outcome.eligibility?.(ctx);
   const groups = Array.isArray(te.groups) ? te.groups : [];
@@ -145,6 +154,7 @@ export function usageLimits(ctx) {
     if (hasC && !(num(u.maxCount) > 0)) errors.push(`usageLimits[${i}].maxCount must be > 0`);
     if (hasP && !(num(u[valueKey]) > 0)) errors.push(`usageLimits[${i}].${valueKey} must be > 0`);
   });
+  if (s.programType !== "CREDIT_CARD" && (s.usageLimits || []).some((u) => u?.period === "BILLING_CYCLE")) errors.push("Only a credit card has a billing cycle: cap by MONTH instead");
   const periods = (s.usageLimits || []).map((u) => u?.period);
   if (new Set(periods).size !== periods.length) errors.push("usageLimits has the same period twice");
 }
@@ -168,6 +178,7 @@ export function posting(ctx) {
   if (p.mode === "SCHEDULED") {
     if (!(num(p.daysAfter) >= 0)) errors.push("posting.daysAfter must be >= 0");
     if (!POSTING_TRIGGERS.includes(p.trigger)) errors.push(`posting.trigger must be one of ${POSTING_TRIGGERS.join(", ")}`);
+    if (p.trigger === "BILLING" && s.programType !== "CREDIT_CARD") errors.push("Only a credit card has a bill: use posting.trigger TRANSACTION or SUBSCRIPTION_END");
   }
   lane.posting?.(ctx, p);
   const noExpiry = p.expiryDays == null || p.expiryDays === "";

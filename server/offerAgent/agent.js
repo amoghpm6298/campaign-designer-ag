@@ -7,35 +7,38 @@
 // approves it (POST /api/incentives/approve, a button). index.ts glues this to the app.
 
 import { messagesRaw } from "../anthropic";
-import { emptySpec, mergeSpec, validateSpec, describeSpec, laneOf, LANES, OUTCOMES } from "./offerSpec.js";
+import { emptySpec, mergeSpec, validateSpec, describeSpec, laneOf, LANES, OUTCOMES, PROGRAM_TYPES } from "./offerSpec.js";
 import { activeSpec, setActiveSpec, activeOffer, startOffer, relaneOffer, switchOffer, offerList, isBlank } from "./session.js";
 import { readPlaybook, requiresOf, loadOnce, playbookNames } from "./knowledge.js";
 import { findMccCodes, findMids } from "./codes/lookup.js";
 
 // Outcomes this app supports: an Accelerated offer multiplies a base offer on the dashboard, which this app doesn't have.
+// The bank's programs of a type (a context without the lookup has card logos only).
+const programsOf = (ctx, pt) => (ctx.programsOfType ? ctx.programsOfType(pt) : pt === "CREDIT_CARD" ? ctx.logos : []);
+
 const OUR_OUTCOMES = ["REWARDS", "CASHBACK"];
 const laneLines = Object.values(LANES).map((l) => `- ${l.id}: ${l.label}${l.supported ? "" : " - NOT SUPPORTED yet (its playbook says what to tell the user)"}`).join("\n");
 
-// Two tabs, two teams: Benefits / CVP (the card team's standing benefits) and Offers (marketing's targeted,
+// Two tabs, two teams: Benefits / CVP (the product team's standing benefits) and Offers (marketing's targeted,
 // time-bound rewards). One shared core; the conversation's tab adds one short module at the start.
 export const MODULES = {
-  cvp: `# You are making a BENEFIT: a standing feature of the card (its CVP)
-It is managed by the bank's card or product team. Examples: 5X points on dining, 2% back on fuel, an annual-fee waiver on ₹1 lakh spend, a milestone bonus every quarter.
-- It is for EVERY holder of the chosen cards. Never narrow it to a segment: that is an offer.
+  cvp: `# You are making a BENEFIT: a standing feature of the product (its CVP)
+It is managed by the bank's card or product team. Examples: 5X points on dining, 2% back on fuel, an annual-fee waiver on ₹1 lakh spend, a milestone bonus every quarter; on a debit card, 1% back on shopping or a lounge visit for ₹10,000 a quarter; on a savings account, a reward for keeping an average balance.
+- It is for EVERY holder of the chosen products. Never narrow it to a segment: that is an offer.
 - It runs as long as the card's terms do. Don't ask for an end date: set it 10 years from the start unless the manager gives one, and state the end date in your summary.
 - It is always on: startsOn FIXED, no opt-in and no per-customer window.
-- Usually a Transaction offer (earn rates on categories) or a Milestone offer (spend thresholds). Suggest a sensible monthly or annual cap.
-- The customer line describes the card feature, with no deadline: "Your KLICK card earns 5X points on dining. T&Cs apply."
+- Usually a Transaction offer (earn rates on categories) or a Milestone offer (spend thresholds); for savings, a Balance Builder. Suggest a sensible monthly or annual cap.
+- The customer line describes the feature, with no deadline: "Your KLICK card earns 5X points on dining. T&Cs apply."
 - If the request sounds like a time-bound or targeted push, say it belongs on the Offers tab.`,
   offer: `# You are making an OFFER: a targeted or time-bound reward
-It is managed by the bank's marketing team. Examples: ₹200 cashback on ₹2,000 spend this week, double points over Diwali, a win-back reward.
+It is managed by the bank's marketing team. Examples: ₹200 cashback on ₹2,000 spend this week, double points over Diwali, a win-back reward; ₹500 for growing a savings balance by ₹50,000 this quarter, ₹250 for a salary credit, ₹100 for setting up autopay, ₹50 for activating a debit card.
 - Each customer gets their own window, so everyone has the same full time to earn it. It starts either when the customer opts in (startsOn OPT_IN: the message carries an "Opt in" button), or when a flow or campaign gives it to them (startsOn GIVEN). Follow the manager's words: "after they opt in" is OPT_IN; "of getting it", "of receiving it" is GIVEN. If they don't say, ask, proposing OPT_IN. Set windowDays (e.g. 7).
 - Fixed dates for everyone (startsOn FIXED) only for a season or event the manager names (Diwali, a sale weekend).
 - The offer's start and end dates are when customers can join. Opt-ins (or giving it) close windowDays before the end date, so everyone who joins gets the full window. Say that date back plainly.
-- It is for the chosen cards; flows and campaigns decide who receives it.
+- It is for the chosen products; flows and campaigns decide who receives it.
 - Keep it capped per customer.
 - The customer line carries the hook and the customer's window: "Opt in and get ₹200 cashback when you spend ₹2,000 within 7 days. T&Cs apply." With fixed dates it carries the date: "...by 15 Dec."
-- If the request is a permanent card feature, say it belongs on the Benefits / CVP tab.`,
+- If the request is a permanent product feature, say it belongs on the Benefits / CVP tab.`,
 };
 
 export const SYSTEM = `{{MODULE}}
@@ -50,8 +53,9 @@ Outcomes: REWARDS (points in a reward currency) or CASHBACK (rupees from a fundi
 # How to work
 1. Read the request and work out how many offers it holds (1X on all spends + 5X on dining = 2). If more than one, list them and confirm, then build them one at a time.
    Some words decide the lane or outcome and are often ambiguous - ask instead of assuming: "NX" (N points per ₹100?), "N% back" (points or cashback?), "up to N" (per transaction, or a cap per period?).
-2. CARDS FIRST. Settle which of the bank's card logos the offer is for: one, several, or all cards (list_card_logos). They go in the spec's "programs" by exact name; all cards = every logo.
-3. start_offer with the lane and outcome. It returns that lane's playbooks: follow them for what to ask, the fields, defaults and rules.
+2. PRODUCTS FIRST. Settle the product type and which of the bank's programs the offer is for: one, several, or all (list_programs). Set programType (CREDIT_CARD, DEBIT_CARD or SAVINGS_ACCOUNT) and "programs" by exact name; all = every program of that type. One offer is for one product type.
+   Which lanes fit: credit card - TRANSACTION, MILESTONE; debit card - TRANSACTION or MILESTONE on debit spend, EVENT_BASED for activation; savings account - BALANCE_BUILDER (keep or grow money: judged on the average monthly balance, never one day's), EVENT_BASED (salary credit, first funding, autopay set up, reactivation).
+3. start_offer with the lane, outcome and programType. It returns that lane's playbooks: follow them for what to ask, the fields, defaults and rules.
 4. Fill the spec with update_offer_spec as soon as you learn something. Its validation is the source of truth: fix errors, use "missing" to decide what to ask next.
 5. set_offer_details: the one line the customer reads (at most 160 characters, no link, ends with "T&Cs apply."), the full terms in plain words, what it earns on in a few plain words when only some spends count ("dining", "fuel", "Swiggy and Zomato"), and, when there is no usage cap, the most it may cost the bank per customer.
 6. When everything is ready, summarise it in a few lines, show the customer line, and ask "Save it as a draft?". Call save_draft only after the manager says yes, in this turn or a later one. Then tell the manager it is saved as a Draft, and that it goes live only when they open it on the {{TAB}} page and approve it.
@@ -61,7 +65,8 @@ list_existing_offers shows what is already on this tab. To change one, call base
 
 # Rules
 - You can't make anything live, pause or delete anything. Only the manager can, with the buttons on the offer's page. If asked, say so plainly and point there.
-- Issuer, card logos, reward currency and funding account come from this bank's setup (the tools) - never invent them.
+- Issuer, programs, reward currency and funding account come from this bank's setup (the tools) - never invent them.
+- Savings rules: never reward taking money out of an account, never ask someone with a low balance to move money, and say a reactivation is free. Debit cards: UPI and ATM withdrawals are not debit card purchases.
 - MCCs and MIDs come only from find_mcc_codes / find_mids or from the user - never from memory. A category ("dining") -> find_mcc_codes; a brand ("Swiggy") -> find_mids. Say what the codes cover and ask what the lookup raises.
 - Never mention a dashboard, UAT or anything being "verified live" to the manager: none of that exists here. The playbooks were written for the Hyperface dashboard. Here: ignore anything about connecting to an environment, UAT, prod, promoting, "Create draft", searching issuers or programs, base offers and display labels. A "saved list" is simply a named list you define with listItems.
 - A window that starts per customer ("within 7 days of getting it") is startsOn OPT_IN or GIVEN with windowDays. A milestone on it uses period CUSTOMER_WINDOW and cycles 1. Calendar cycles (week, month, quarter) are only for fixed-date offers and benefits: never call them "rolling".
@@ -72,8 +77,8 @@ list_existing_offers shows what is already on this tab. To change one, call base
 
 const TOOLS = [
   {
-    name: "list_card_logos",
-    description: "The bank's card logos (its card programs): name, tier, network, rewards rule and key benefits, and how many cards. An offer's programs are a set of these names; all of them = all cards.",
+    name: "list_programs",
+    description: "The bank's programs by type: credit card logos, debit card variants and savings account variants (name, tier, network, benefits, minimum balance for savings, how many held). An offer is for one type (programType) and its programs are a set of that type's names; all of them = all of that type.",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -105,6 +110,7 @@ const TOOLS = [
       properties: {
         offerType: { type: "string", enum: Object.keys(LANES), description: "The lane (offer type)" },
         outcomeType: { type: "string", enum: OUR_OUTCOMES, description: "What the offer pays" },
+        programType: { type: "string", enum: Object.keys(PROGRAM_TYPES), description: "The product type: CREDIT_CARD, DEBIT_CARD or SAVINGS_ACCOUNT (default: carried over, or CREDIT_CARD)" },
         name: { type: "string", description: "Offer name, if already known" },
         changeActiveOffer: { type: "boolean", description: "true = change the active offer's lane/outcome instead of starting another offer" },
       },
@@ -206,8 +212,13 @@ const norm = (s) => String(s || "").trim().toLowerCase();
 
 async function runTool(name, input, session, ctx) {
   switch (name) {
-    case "list_card_logos":
-      return { issuer: ctx.bankName, logos: ctx.logos.map((l) => ({ name: l.name, tier: l.tier, network: l.network, rewardsRule: l.rewards_rule, keyBenefits: l.key_benefits, cards: l.cards })), note: "Use these exact names in programs. All of them = all cards." };
+    case "list_programs":
+    case "list_card_logos": // older chats
+      return {
+        issuer: ctx.bankName,
+        programs: Object.fromEntries(Object.keys(PROGRAM_TYPES).map((pt) => [pt, programsOf(ctx, pt).map((l) => ({ name: l.name, tier: l.tier, network: l.network, ...(l.min_balance != null ? { minAverageBalance: l.min_balance, interestRate: l.interest_rate } : { rewardsRule: l.rewards_rule }), keyBenefits: l.key_benefits, held: l.cards }))])),
+        note: "Use these exact names in programs, with the matching programType. All of a type = every program of that type.",
+      };
     case "list_reward_currencies":
       return { currencies: ctx.setup.rewardCurrencies };
     case "list_funding_accounts":
@@ -234,6 +245,7 @@ async function runTool(name, input, session, ctx) {
       const r = input.changeActiveOffer && !isBlank(cur.spec)
         ? { ...relaneOffer(session, cur.id, { offerType: input.offerType, outcomeType: input.outcomeType }), isNew: false, carried: [] }
         : startOffer(session, { offerType: input.offerType, outcomeType: input.outcomeType, name: input.name });
+      if (input.programType && PROGRAM_TYPES[input.programType] && r.offer.spec.programType !== input.programType) r.offer.spec = mergeSpec(r.offer.spec, { programType: input.programType, programs: [] });
       if (input.name && r.offer.spec.name !== input.name) r.offer.spec = mergeSpec(r.offer.spec, { name: input.name });
       const spec = r.offer.spec;
       const lane = LANES[spec.offerType];
@@ -280,15 +292,18 @@ async function runTool(name, input, session, ctx) {
       if ((p.offerType && p.offerType !== cur.offerType) || (p.outcomeType && p.outcomeType !== cur.outcomeType)) {
         throw new Error("Change the lane or outcome with start_offer (changeActiveOffer: true).");
       }
+      const pt = p.programType || cur.programType || "CREDIT_CARD";
+      if (!PROGRAM_TYPES[pt]) throw new Error(`programType must be ${Object.keys(PROGRAM_TYPES).join(", ")}.`);
+      if (p.programType && p.programType !== cur.programType && !Array.isArray(p.programs)) p.programs = [];
       if (Array.isArray(p.programs)) {
-        const names = new Map(ctx.logos.map((l) => [norm(l.name), l.name]));
+        const names = new Map(programsOf(ctx, pt).map((l) => [norm(l.name), l.name]));
         const bad = p.programs.filter((n) => !names.has(norm(n)));
-        if (bad.length) throw new Error(`${bad.join(", ")} ${bad.length === 1 ? "is" : "are"} not one of ${ctx.bankName}'s card logos. Use list_card_logos.`);
+        if (bad.length) throw new Error(`${bad.join(", ")} ${bad.length === 1 ? "is" : "are"} not one of ${ctx.bankName}'s ${PROGRAM_TYPES[pt].label.toLowerCase()} programs. Use list_programs.`);
         p.programs = p.programs.map((n) => names.get(norm(n)));
       }
       if (p.rewardCurrency && !ctx.setup.rewardCurrencies.some((c) => norm(c.name) === norm(p.rewardCurrency))) throw new Error(`Unknown reward currency "${p.rewardCurrency}" - use list_reward_currencies.`);
       if (p.fundingAccount && !ctx.setup.fundingAccounts.some((a) => norm(a.name) === norm(p.fundingAccount))) throw new Error(`Unknown funding account "${p.fundingAccount}" - use list_funding_accounts.`);
-      const next = input.replace ? mergeSpec(mergeSpec(emptySpec(), { offerType: cur.offerType, outcomeType: cur.outcomeType, issuer: ctx.bankName }), p) : mergeSpec(cur, p);
+      const next = input.replace ? mergeSpec(mergeSpec(emptySpec(), { offerType: cur.offerType, outcomeType: cur.outcomeType, programType: cur.programType || "CREDIT_CARD", issuer: ctx.bankName }), p) : mergeSpec(cur, p);
       setActiveSpec(session, next);
       session.updatedAt = new Date().toISOString();
       return specView(activeOffer(session));

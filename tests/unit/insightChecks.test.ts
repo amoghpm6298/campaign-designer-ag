@@ -104,7 +104,8 @@ describe('logs and prompt', () => {
   it('the prompt optimises for the outcome, for a hard-to-move audience, and stays honest', () => {
     const p = systemPrompt(true, true);
     expect(p).toMatch(/What you are optimising for/);
-    expect(p).toMatch(/Indian cardholders, who are sharp and hard to move/);
+    // bank-wide since 2026-12-02: cardholders and account holders
+    expect(p).toMatch(/Indian bank customers \(cardholders and account holders\), who are sharp and hard to move/);
     expect(p).toMatch(/A pattern that is the same in every group explains none of them/);
     expect(p).toMatch(/WHY THIS BUCKET, AND OUR BET[\s\S]*WHAT WE'LL TRACK/);
   });

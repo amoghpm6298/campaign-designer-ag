@@ -26,7 +26,7 @@ import { bucketContext, currentEntries } from '../../src/designer/v2/contextView
 import { gradeInsights, graderSendBack, insightProblems, insightReviewOn, logInsightEvent, MAX_INSIGHT_SENDBACKS } from './insightChecks';
 import { citationProblems } from './citations';
 import { funnelProblems } from './funnelChecks';
-import { intentBlock, isIntent } from './intent';
+import { intentBlock, isIntent, productLineBlock } from './intent';
 import { isKind, kindOf } from '../../src/designer/v2/kind';
 import { logosFor, parseScope, scopeBlock } from '../logos';
 import { approvalsLine, summarise, syncApprovals } from '../approvals';
@@ -269,7 +269,7 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
       role: 'user',
       content: [
         { type: 'text', text: String(last.content) },
-        { type: 'text', text: [statusBlock(state, bankLinks, delivery.smsFallback), intentBlock(state.campaign, tenant), scopeBlock(state.campaign, tenant), benefitsBlock(state.campaign, tenant, todayIST()), approvalsBlock(req.sessionId, state, tenant), focusSection(state, req.focus)].filter(Boolean).join('\n\n') },
+        { type: 'text', text: [statusBlock(state, bankLinks, delivery.smsFallback), intentBlock(state.campaign, tenant), productLineBlock(state.campaign), scopeBlock(state.campaign, tenant), benefitsBlock(state.campaign, tenant, todayIST()), approvalsBlock(req.sessionId, state, tenant), focusSection(state, req.focus)].filter(Boolean).join('\n\n') },
       ],
     };
   }

@@ -9,7 +9,10 @@ import type { Offer } from '../OffersView';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Spec = Record<string, any>;
 
-const LANE: Record<string, string> = { TRANSACTION: 'Transaction offer', MILESTONE: 'Milestone offer' };
+const LANE: Record<string, string> = { TRANSACTION: 'Transaction offer', MILESTONE: 'Milestone offer', BALANCE_BUILDER: 'Balance Builder', EVENT_BASED: 'Event offer' };
+const ACTION_WORDS: Record<string, string> = { spend: 'Spend', first_spend: 'A first spend', emi_conversion: 'Converting a purchase to EMI', deposit: 'Growing the balance', balance_maintained: 'Keeping a balance', first_funding: 'Funding a new account', salary_credit: 'A salary credit', mandate_setup: 'Setting up autopay', reactivation: 'A transaction from a quiet account', debit_activation: 'Activating the debit card and a first purchase', debit_spend: 'Debit card spend' };
+const MEASURE: Record<string, string> = { AMB: 'Average monthly balance', EOD_HELD: 'End-of-day balance, kept every day', NET_INFLOW: 'Net money in' };
+const EVENT: Record<string, string> = { SALARY_CREDIT: 'Salary credited', FIRST_FUNDING: 'New account funded', MANDATE_SETUP: 'Autopay set up', FIRST_UPI: 'First UPI payment', REACTIVATION: 'A transaction from a quiet account', DEBIT_ACTIVATION: 'Debit card activated and first purchase' };
 const OUTCOME: Record<string, string> = { REWARDS: 'Reward points', CASHBACK: 'Cashback', ACCELERATED_REWARDS: 'Accelerated rewards' };
 const PERIOD: Record<string, string> = { DAY: 'Day', WEEK: 'Week', CALENDAR_MONTH: 'Calendar month', BILLING_MONTH: 'Billing month', MONTH: 'Month', BILLING_CYCLE: 'Billing cycle', QUARTER: 'Quarter', CALENDAR_YEAR: 'Calendar year', ANNIVERSARY_YEAR: 'Card anniversary year', ANNUAL: 'Year', LIFETIME: 'Lifetime', ACCOUNT_CREATION_DATE: 'From card issue', CUSTOMER_WINDOW: "The customer's own window" };
 
@@ -30,6 +33,9 @@ function calcText(s: Spec): string {
   const unit = s.outcomeType === 'CASHBACK' ? 'cashback' : s.rewardCurrency || 'points';
   const money = (n: unknown) => (s.outcomeType === 'CASHBACK' ? inr(n) : `${n} ${unit}`);
   if (s.milestone && c.type === 'FLAT') return `Give ${money(c.points)} once per cycle when the milestone is reached.`;
+  if (s.balance && c.type === 'FLAT') return `Give ${money(c.points)} once per cycle when the balance target is met.`;
+  if (s.balance) return `Give ${c.percent}% of the growth${s.outcomeType === 'CASHBACK' ? '' : ` as ${unit}`}${c.maxPoints ? `, up to ${money(c.maxPoints)}` : ''}, once per cycle.`;
+  if (s.event && c.type === 'FLAT') return `Give ${money(c.points)} once for the event.`;
   switch (c.type) {
     case 'FLAT':
       return `Give ${money(c.points)} on each eligible transaction.`;
@@ -161,7 +167,7 @@ export function OfferDetail(props: {
             <code>{o.id}</code>
           </Field>
           <Field label="Issuer">{props.bankName}</Field>
-          <Field label="Card logos">
+          <Field label={!o.line || o.line === 'credit_card' ? 'Card logos' : o.line === 'savings' ? 'Savings accounts' : 'Debit cards'}>
             <span className="od-chips">
               {props.cards.map((c) => (
                 <span key={c} className="of-logo">
@@ -172,7 +178,7 @@ export function OfferDetail(props: {
           </Field>
           <Field label="Outcome">{s ? OUTCOME[s.outcomeType] ?? s.outcomeType : o.mechanic}</Field>
           <Field label="Eligibility level">{s ? (s.eligibilityLevel === 'CUSTOMER' ? 'Customer level' : 'Account level') : 'Account level'}</Field>
-          <Field label="Program type">Credit card</Field>
+          <Field label="Program type">{o.line === 'savings' ? 'Savings account' : o.line === 'debit_card' ? 'Debit card' : 'Credit card'}</Field>
           <Field label="Offer starts on">{dt(s?.startAt ?? o.validFrom)}</Field>
           <Field label="Offer ends on">{dt(s?.endAt ?? o.validTo)}</Field>
           {(o.startsOn === 'opt_in' || o.startsOn === 'given') && (
@@ -189,7 +195,7 @@ export function OfferDetail(props: {
       <section className="od-sec">
         <h2>Eligibility criteria</h2>
         <h3>Customer eligibility</h3>
-        <p>{props.cards[0] === 'All cards' ? 'Every cardholder.' : `Holders of ${props.cards.join(', ')}.`}</p>
+        <p>{props.cards[0] === 'All cards' ? 'Every cardholder.' : props.cards[0] === 'All savings accounts' ? 'Every savings account holder.' : props.cards[0] === 'All debit cards' ? 'Every debit cardholder.' : `Holders of ${props.cards.join(', ')}.`}</p>
         {s?.milestone && (
           <>
             <h3>Milestone eligibility</h3>
@@ -203,8 +209,31 @@ export function OfferDetail(props: {
             </dl>
           </>
         )}
-        <h3>Transaction eligibility</h3>
-        {s ? (
+        {s?.balance && (
+          <>
+            <h3>Balance target</h3>
+            <dl className="od-grid">
+              <Field label="Measured on">{MEASURE[s.balance.measure] ?? s.balance.measure}</Field>
+              <Field label="Target">
+                {s.balance.measure === 'NET_INFLOW' ? `Net money in of ${inr(s.balance.threshold)} or more` : s.balance.basis === 'GROWTH' ? `Grow it by ${inr(s.balance.threshold)} or more over the starting balance` : `${inr(s.balance.threshold)} or more`}
+                {s.balance.measure === 'EOD_HELD' ? `, every day for ${s.balance.holdDays} days` : ''}
+              </Field>
+              <Field label="Cycle period">{PERIOD[s.balance.period] ?? s.balance.period}</Field>
+              <Field label="Number of cycles">{s.balance.cycles ?? 1}</Field>
+            </dl>
+          </>
+        )}
+        {s?.event && (
+          <>
+            <h3>Event</h3>
+            <p>
+              {EVENT[s.event.type] ?? s.event.type}
+              {s.event.minAmount ? `, of ${inr(s.event.minAmount)} or more` : ''}.
+            </p>
+          </>
+        )}
+        {!(s?.balance || s?.event) && <h3>Transaction eligibility</h3>}
+        {s?.balance || s?.event ? null : s ? (
           groups.length ? (
             <ul className="od-list">
               {groups.map((g, i) => (
@@ -215,7 +244,7 @@ export function OfferDetail(props: {
             <p>Every transaction on these cards.</p>
           )
         ) : (
-          <p>{o.trigger ? `${o.trigger.action === 'first_spend' ? 'A first spend' : o.trigger.action === 'emi_conversion' ? 'Converting a purchase to EMI' : 'Spend'}${o.trigger.minAmount ? ` of ${inr(o.trigger.minAmount)} or more` : ''}${o.trigger.category ? ` on ${o.trigger.category}` : ''}, within ${o.trigger.withinDays} days.` : '—'}</p>
+          <p>{o.trigger ? `${ACTION_WORDS[o.trigger.action] ?? 'Spend'}${o.trigger.minAmount ? ` of ${inr(o.trigger.minAmount)} or more` : ''}${o.trigger.category ? ` on ${o.trigger.category}` : ''}, within ${o.trigger.withinDays} days.` : '—'}</p>
         )}
         {(o.eligibility.length > 0 || o.requires.length > 0) && <p className="od-muted">Also checked: {[...o.requires, ...o.eligibility].map(props.ruleText).join('; ')}</p>}
       </section>

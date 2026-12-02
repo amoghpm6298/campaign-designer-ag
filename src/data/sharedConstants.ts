@@ -86,6 +86,10 @@ export const EVENT_CATEGORIES: Record<string, EventCategoryMeta> = {
   // Proposed: the bank's feed saying a customer signed up for a product
   // (Smart Engage 2.0 product campaigns). Which product is on the campaign.
   'Product Events': { events: ['Product Signed Up'], isNew: true },
+  // Proposed (bank-wide since 2026-12-02): savings account and debit card outcomes, from the bank's core banking feed.
+  // Balance Reached is judged on the average monthly balance, never one day's balance.
+  'Account Events': { events: ['Deposit Made', 'Balance Reached', 'Salary Credited', 'Account Reactivated', 'Mandate Set Up', 'FD/RD Opened'], isNew: true },
+  'Debit Card Events': { events: ['Debit Card Activated', 'Debit Card Transaction'], isNew: true },
 };
 
 // Which flow a customer completed a triggering action through.

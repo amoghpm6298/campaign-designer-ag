@@ -46,6 +46,9 @@ function inapplicable(spec, offerType, outcomeType) {
   const out = [];
   if (offerType !== "MILESTONE" && spec.milestone) out.push("milestone");
   if (offerType === "MILESTONE" && (spec.usageLimits || []).length) out.push("usageLimits");
+  if (offerType !== "BALANCE_BUILDER" && spec.balance) out.push("balance");
+  if (offerType !== "EVENT_BASED" && spec.event) out.push("event");
+  if ((offerType === "BALANCE_BUILDER" || offerType === "EVENT_BASED") && (spec.transactionEligibility?.groups || []).length) out.push("transactionEligibility");
   if (outcomeType !== "ACCELERATED_REWARDS" && spec.baseOffer) out.push("baseOffer");
   if (outcomeType !== "CASHBACK" && spec.fundingAccount) out.push("fundingAccount");
   if (outcomeType === "CASHBACK" && spec.rewardCurrency) out.push("rewardCurrency");

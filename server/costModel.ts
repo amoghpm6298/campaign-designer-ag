@@ -139,6 +139,12 @@ function averageReward(i: Incentive, bank: string | null, groupSql: string | und
     case 'pctOfSpend': {
       const cap = c.capPerCustomer ?? i.maxCostPerCustomer;
       const rate = (c.ratePct ?? 0) / 100;
+      if (i.trigger.action === 'debit_spend') {
+        // Debit card spend: shop and online purchases from the savings account's transactions.
+        const dspend = bank ? one(bank, `SELECT AVG(s) FROM (SELECT customer_id, SUM(amount) AS s FROM account_txns WHERE channel IN ('POS','ECOM') AND direction = 'debit' AND txn_date >= date(${ASOF}, '-${i.trigger.withinDays} day') GROUP BY customer_id)`) : null;
+        if (dspend == null) return { avg: cap, max: cap, source: 'no data: assumed the cap' };
+        return { avg: Math.min(cap, rate * dspend), max: cap, source: `data: ${i.cost.ratePct}% of the typical ${i.trigger.withinDays}-day debit card spend of customers who use it (${inr(dspend)}), capped at ${inr(cap)}` };
+      }
       // Someone who redeems is spending: use what customers who spend typically spend in the offer's window.
       const spend = bank ? one(bank, `SELECT AVG(s) FROM (SELECT customer_id, SUM(amount) AS s FROM transactions WHERE transaction_date >= date(${ASOF}, '-${i.trigger.withinDays} day') GROUP BY customer_id)`) : null;
       if (spend == null) return { avg: cap, max: cap, source: 'no data: assumed the cap' };
@@ -152,6 +158,24 @@ function averageReward(i: Incentive, bank: string | null, groupSql: string | und
       // Interest on a reducing balance averages about 55% of the starting amount over the tenure.
       const cost = Math.min(i.maxCostPerCustomer, amount * disc * (tenure / 12) * 0.55);
       return { avg: cost, max: i.maxCostPerCustomer, source: `data: typical EMI ${inr(amount)} over ${Math.round(tenure)} months × ${c.interestDiscountPctPa}% p.a. (reducing balance), capped at ${inr(i.maxCostPerCustomer)}` };
+    }
+    case 'pctOfBalanceGrowth': {
+      // A balance build pays a share of the growth in average monthly balance: the typical growth among accounts that grew
+      // over a span like the offer's window (whole months, from the last full month back).
+      const cap = c.capPerCustomer ?? i.maxCostPerCustomer;
+      const rate = (c.ratePct ?? 0) / 100;
+      const span = Math.max(1, Math.min(12, Math.round(i.trigger.withinDays / 30)));
+      const growth = bank ? one(bank, `WITH m AS (SELECT DISTINCT month FROM balances_monthly WHERE month < substr(${ASOF}, 1, 7) ORDER BY month DESC LIMIT ${span + 1}), e AS (SELECT MAX(month) AS hi, MIN(month) AS lo FROM m) SELECT AVG(g) FROM (SELECT b1.amb - b0.amb AS g FROM balances_monthly b1 JOIN balances_monthly b0 ON b0.account_id = b1.account_id, e WHERE b1.month = e.hi AND b0.month = e.lo AND b1.amb > b0.amb)`) : null;
+      if (growth == null) return { avg: cap, max: cap, source: 'no data: assumed the cap' };
+      return { avg: Math.min(cap, rate * growth), max: cap, source: `data: ${c.ratePct}% of the typical ${span}-month growth in average balance among accounts that grew (${inr(growth)}), capped at ${inr(cap)}` };
+    }
+    case 'rateBonus': {
+      // Extra interest: the bonus rate on the typical average balance, for the offer's window.
+      const cap = c.capPerCustomer ?? i.maxCostPerCustomer;
+      const bps = c.bonusBps ?? 0;
+      const amb = bank ? one(bank, `SELECT AVG(amb) FROM balances_monthly WHERE month = (SELECT MAX(month) FROM balances_monthly WHERE month < substr(${ASOF}, 1, 7))`) : null;
+      if (amb == null) return { avg: cap, max: cap, source: 'no data: assumed the cap' };
+      return { avg: Math.min(cap, (amb * bps) / 10000 * (i.trigger.withinDays / 365)), max: cap, source: `data: ${bps} basis points a year on the typical average balance (${inr(amb)}) for ${i.trigger.withinDays} days, capped at ${inr(cap)}` };
     }
     case 'cardFee': {
       // The fee waived is each customer's own card's annual fee, from the card catalogue (logos.annual_fee): a

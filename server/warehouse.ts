@@ -219,6 +219,15 @@ const TABLE_WORDS: Record<string, string> = {
   fraud_list: 'customers flagged for fraud cases',
   complaint_list: 'customer complaints and their status',
   cooling_off_list: 'customers in a cooling-off period (closure or downgrade requests)',
+  logos: "the bank's credit card logos (card products): tier, network, fees, rewards",
+  cards: 'every credit card a customer holds: its logo, when it was issued, whether it was activated',
+  account_products: "the bank's savings account and debit card variants: minimum balance, interest rate, fees, benefits",
+  accounts: 'savings accounts: variant, opening date, whether inoperative (2+ years without a customer transaction), salary credits, KYC due',
+  balances_monthly: "each savings account's month by month average balance (AMB), month-end and lowest balance",
+  account_txns: 'savings account transactions, the last 92 days: salary and other credits, UPI, ATM, bill pay, autopay, transfers, and debit card purchases (shop or online, with a category)',
+  debit_cards: 'debit cards: variant, account, when issued, whether activated',
+  mandates: 'autopay mandates on savings accounts (UPI AutoPay, NACH, standing instructions): what they pay, whether active, and why any were revoked',
+  term_deposits: 'fixed and recurring deposits: amount, rate, opening and maturity dates',
 };
 
 /** The bank's data in plain words: what exists, how much, and the date it runs to. No columns, no SQL. */

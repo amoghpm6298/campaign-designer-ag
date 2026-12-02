@@ -33,7 +33,7 @@ const tenantLabel = (t: Tenant) => `${t.displayName} (Data access: ${t.warehouse
 
 // 'flows' (always on) is the first page; 'designer' is Campaigns (one-time). Both list items and open one on the canvas.
 const OPS: [Page, string, typeof Megaphone][] = [
-  ['logos', 'Card logos', CreditCard],
+  ['logos', 'Accounts & cards', CreditCard],
   ['products', 'Offerings', Package],
   ['links', 'Links', Link2],
   ['knowledge', 'Knowledge Base', Library],

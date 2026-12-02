@@ -340,3 +340,34 @@ bucket", "warmer copy", "WhatsApp only").
 `tests/unit/canvasModel.test.ts` (canvas layout and change diff),
 `tests/unit/campaignFiles.test.ts` (the two stores, migration, context rules, each tool on its own store, write-through), and
 `npm run agent:test` (validators and hard constraints).
+
+## Bank-wide: savings accounts and debit cards (2026-12-02)
+
+Smart Engage covers the liability side next to credit cards. No switch and no team split: the product type is part of
+each item. Three types (`server/productLines.ts`): credit_card, savings, debit_card (a debit variant is linked to its
+savings variant). Current accounts not yet.
+
+- **Catalogue and data (stage 1).** `server/logos.json` holds, per bank, 4 savings and 3 debit variants beside the card
+  logos (the "Accounts & cards" page). Scope keeps its shape, with ids of any type; `holdersSql` unions cardholders,
+  account holders and debit cardholders by the type of each id, and `{all}` stays cardholders only. Demo data:
+  `node scripts/add-casa.mjs <bank> <db>` (seeded, re-runnable) adds accounts, balances_monthly, account_txns,
+  debit_cards, mandates, term_deposits. 20 savings and debit signals, offered only for the item's product types.
+  Knowledge seeds: "Savings accounts" and "Debit cards" (RBI inoperative rules, AMB, autopay, low balances).
+- **Flows and campaigns (stage 2).** Intents: deposits, salary, reactivate, autopay, term_deposit, debit_activation,
+  debit_usage (`INTENT_LINE` gives each its type). Goals: Account Events and Debit Card Events. The fixed prompt
+  only widened its opening; savings and debit guidance goes in the APP STATUS (`productLineBlock`) for an item of
+  that type, so a credit card item reads exactly as before.
+- **Offers (stages 2-3).** An offer has a product type (`Incentive.line`, else from its trigger). Triggers add deposit,
+  balance_maintained, first_funding, salary_credit, mandate_setup, reactivation, debit_activation, debit_spend; cost
+  types add pctOfBalanceGrowth and rateBonus, costed from balances_monthly and account_txns. `coversScope` refuses an
+  offer of another type (`fitsLines`). A saved menu gets the savings and debit examples added once (`casaLibrary`).
+- **Offer agent (stage 3).** programType CREDIT_CARD | DEBIT_CARD | SAVINGS_ACCOUNT, each with its lanes
+  (`offerAgent/casa.js`). BALANCE_BUILDER (AMB / end-of-day held / net inflow, growth or level, month / quarter /
+  customer window) and EVENT_BASED (salary credit, first funding, autopay, first UPI, reactivation, debit activation)
+  are live; debit spend uses TRANSACTION / MILESTONE. Programs come from `list_programs` by type.
+- **Regression check.** Every card campaign's cost and offer checks, every card signal and the card list were
+  snapshotted before and after: identical for both banks.
+- **Page agents' draft tool is written per page** (`draftToolFor` in `analyst/agent.ts`): it names only that page's
+  kind; runTool still refuses any other kind.
+- **Stage 4 (not built):** savings Offerings (FD, RD, sweep, tier upgrade, salary conversion), savings Links, page
+  agent lenses, MCP, copy sweep.
