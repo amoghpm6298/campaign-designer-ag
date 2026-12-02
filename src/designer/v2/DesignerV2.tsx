@@ -14,7 +14,7 @@ import { StrategyPanel, type StrategyNote } from './StrategyPanel';
 import { currentEntries as currentNotes } from './contextView';
 import { FileText, FlaskConical, Route, ShieldCheck, Users } from 'lucide-react';
 import type { ApprovalRecordView } from '../CommApprovalsView';
-import { directEdit, fetchProblems, fetchStores, getVersion, listVersions, restoreVersion, runAgentStream, withdrawCampaign, copyCampaign, convertToFlowApi, type ConversionView, submitCampaignApi, runBucketSizing, fetchOffers, fetchCost, fetchFields, fetchLogos, fetchTrend, scopeNames, type LogoView, type TrendView, type CostReportView, type FieldSampleView, type Offer, type Stores, type Submission, type Withdrawal } from './api';
+import { directEdit, fetchProblems, fetchStores, getVersion, listVersions, restoreVersion, runAgentStream, withdrawCampaign, copyCampaign, convertToFlowApi, submitCampaignApi, runBucketSizing, fetchOffers, fetchCost, fetchFields, fetchLogos, fetchTrend, scopeNames, type LogoView, type TrendView, type CostReportView, type FieldSampleView, type Offer, type Stores, type Submission, type Withdrawal } from './api';
 import { fetchLinks, type BankLink } from '../LinksSection';
 import { EditPopover, breadcrumb, type DirectOp } from './EditPopover';
 import { VersionMenu } from './VersionMenu';
@@ -98,8 +98,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
   const [stores, setStores] = useState<Stores>({ campaign: null, context: null });
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [, setLastWithdrawal] = useState<Withdrawal | null>(null);
-  // The flows this campaign became (Convert to flow), and the Convert box: its name and the note for the designer.
-  const [conversions, setConversions] = useState<ConversionView[]>([]);
+  // The Convert box: its name and the note for the designer. (What a campaign became isn't shown: independent items.)
   const [converting, setConverting] = useState<'ask' | 'busy' | string | null>(null);
   // Why a roll-out didn't start, shown under the header until dismissed.
   const [rolloutError, setRolloutError] = useState<string | null>(null);
@@ -130,7 +129,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
         if (!live) return;
         setSubmission(sub);
         setLastWithdrawal(lw);
-        setConversions(cv);
+        void cv;
         setStores((cur) => (cur.campaign || cur.context ? cur : st));
       })
       .catch(() => {
@@ -242,8 +241,6 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
   // Opened from a signed view link (?view=…): this one campaign, read-only.
   const viewOnly = useMemo(() => new URLSearchParams(location.search).has('view'), []);
   const locked = !!submission || viewOnly;
-  /** Another flow or campaign of this bank, in the same tab. */
-  const itemHref = (id: string) => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/designer.html?c=${encodeURIComponent(id)}&bank=${encodeURIComponent(tenant.tenantId)}`;
   // The password page, then back to this same campaign, editable.
   const loginToEdit = useMemo(() => {
     const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -574,16 +571,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
                 </button>
               </span>
             )}
-            {stores.campaign?.origin && (
-              <a className="cv-lineage" href={itemHref(stores.campaign.origin.fromId)} title={stores.campaign.origin.note ? `Note: ${stores.campaign.origin.note}` : 'The campaign this journey was converted from'}>
-                <Route size={12} aria-hidden="true" /> Converted from {stores.campaign.origin.fromName}
-              </a>
-            )}
-            {conversions.map((cv) => (
-              <a key={cv.toId} className="cv-lineage" href={itemHref(cv.toId)} title={cv.note ? `Note: ${cv.note}` : 'A journey made from this campaign'}>
-                <Route size={12} aria-hidden="true" /> Now a journey: {cv.toName}
-              </a>
-            ))}
+            {/* No lineage in the header (Nimit, 2026-12-02): journeys and campaigns are independent items. */}
           </span>
         </div>
         <span className="cv-top-gap" />

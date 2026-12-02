@@ -3,7 +3,8 @@
 // component, filtered by kind. Opening a card loads its campaign and its chat from the
 // server, exactly as it was left.
 import { useEffect, useState } from 'react';
-import { FlaskConical, Plus, Repeat, Route, X } from 'lucide-react';
+import { FlaskConical, Plus, Repeat, X } from 'lucide-react';
+import { ProductPicker } from '../ProductPicker';
 import { apiUrl } from '../api';
 import { fetchLogos, scopeNames, type LogoView } from './api';
 import type { KnowledgeBase, Tenant } from '../types';
@@ -121,23 +122,26 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
     .filter((c) => !intentFilter || (c.intent ?? 'other') === intentFilter)
     // A logo filter keeps items scoped to that logo, and those for all cards.
     .filter((c) => !logoFilter || !c.scope || 'all' in c.scope || c.scope.logos.includes(logoFilter));
-  // The chosen use case and product, each a chip with × to clear it.
-  const pills = (logoFilter || intentFilter) && (
-    <span className="cv-filter-group">
-            {logoFilter && (
-              <button className="cv-intent-filter" onClick={() => setLogoFilter(null)} title="Show every card" aria-label={`Showing ${scopeNames({ logos: [logoFilter] }, logos)?.[0]} only. Clear.`}>
-                {scopeNames({ logos: [logoFilter] }, logos)?.[0]} <X size={13} aria-hidden="true" />
-              </button>
-            )}
-            {intentFilter && (() => {
-              const { Icon } = LOOK[intentFilter];
-              return (
-                <button className="cv-intent-filter" onClick={() => setIntentFilter(null)} title="Show every intent" aria-label={`Showing ${intentLabel(intentFilter, kind)} only. Clear.`}>
-                  <Icon size={13} aria-hidden="true" /> {intentLabel(intentFilter, kind)} <X size={13} aria-hidden="true" />
-                </button>
-              );
-            })()}
-    </span>
+  // The use case being filtered on, as a chip with × (only while it is on). The product is the dropdown.
+  const pills = intentFilter && (() => {
+    const { Icon } = LOOK[intentFilter];
+    return (
+      <button className="fb-chip" onClick={() => setIntentFilter(null)} title="Show every use case" aria-label={`Showing ${intentLabel(intentFilter, kind)} only. Clear.`}>
+        <Icon size={12} aria-hidden="true" /> {intentLabel(intentFilter, kind)} <X size={12} aria-hidden="true" />
+      </button>
+    );
+  })();
+  // One Product dropdown, products grouped by type (the same as Benefits and Offers).
+  const LINE_NAMES: [string, string][] = [['credit_card', 'Credit cards'], ['savings', 'Savings accounts'], ['debit_card', 'Debit cards']];
+  const productSelect = (
+    <ProductPicker
+      value={logoFilter ?? 'all'}
+      onChange={(v) => setLogoFilter(v === 'all' ? null : v)}
+      groups={LINE_NAMES.filter(([l]) => logos.some((x) => (x.line ?? 'credit_card') === l)).map(([l, title]) => ({
+        title,
+        items: logos.filter((x) => (x.line ?? 'credit_card') === l && x.status !== 'retired').map((x) => ({ id: x.logo_id, label: scopeNames({ logos: [x.logo_id] }, logos)?.[0] ?? x.name })),
+      }))}
+    />
   );
   const filtering = !!(intentFilter || logoFilter);
   return (
@@ -201,19 +205,33 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
           const capped = !all && filter === 'all' && !filtering && shown.length > 6;
           return (
             <>
-              <div className="cv-states" role="tablist">
-                <button role="tab" aria-selected={filter === 'all'} className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
-                  All <span>{inIntent.length}</span>
-                </button>
-                {states.map((st) => (
-                  <button key={st.key} role="tab" title={st.hint} aria-selected={filter === st.key} className={`st-${st.key}${filter === st.key ? ' on' : ''}`} onClick={() => setFilter((f) => (f === st.key ? 'all' : st.key))}>
-                    {st.label} <span>{inIntent.filter((c) => c.state === st.key).length}</span>
+              {/* One filter bar, the same on Benefits, Offers, Journeys and Campaigns (Nimit, 2026-12-02): status on the
+                  left (a status with nothing in it is left out unless selected; tapping a selected one resets to All),
+                  the use-case chip and the Product dropdown on the right. */}
+              <div className="fb-bar">
+                <div className="cv-states fb-states" role="tablist">
+                  <button role="tab" aria-selected={filter === 'all'} className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
+                    All <span>{inIntent.length}</span>
                   </button>
-                ))}
-                <button role="tab" title="In experiment mode: a control group or an A/B test" aria-selected={filter === 'testing'} className={`st-testing${filter === 'testing' ? ' on' : ''}`} onClick={() => setFilter((f) => (f === 'testing' ? 'all' : 'testing'))}>
-                  <FlaskConical size={13} aria-hidden="true" /> Testing <span>{inIntent.filter((c) => c.testing).length}</span>
-                </button>
-                {pills}
+                  {states.map((st) => {
+                    const n = inIntent.filter((c) => c.state === st.key).length;
+                    if (!n && filter !== st.key) return null;
+                    return (
+                      <button key={st.key} role="tab" title={st.hint} aria-selected={filter === st.key} className={`st-${st.key}${filter === st.key ? ' on' : ''}`} onClick={() => setFilter((f) => (f === st.key ? 'all' : st.key))}>
+                        {st.label} <span>{n}</span>
+                      </button>
+                    );
+                  })}
+                  {(inIntent.some((c) => c.testing) || filter === 'testing') && (
+                    <button role="tab" title="In experiment mode: a control group or an A/B test" aria-selected={filter === 'testing'} className={`st-testing${filter === 'testing' ? ' on' : ''}`} onClick={() => setFilter((f) => (f === 'testing' ? 'all' : 'testing'))}>
+                      <FlaskConical size={13} aria-hidden="true" /> Testing <span>{inIntent.filter((c) => c.testing).length}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="fb-right">
+                  {pills}
+                  {productSelect}
+                </div>
               </div>
               <div className="cv-grid cc-grid">
                 {(capped ? shown.slice(0, 6) : shown).map((c) => (
@@ -301,12 +319,7 @@ function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logo
         <span className={`cv-camp-status st-${c.state}`}>{STATES_BY_KIND[kind].find((x) => x.key === c.state)?.label ?? c.state}</span>
       </span>
       {c.ask && <span className="cc-line">{c.ask}</span>}
-      {/* Where a flow came from (a campaign that graduated). Campaign cards don't say what they became. */}
-      {c.origin && (
-        <span className="cc-lineage">
-          <Route size={12} aria-hidden="true" /> From the campaign {c.origin.fromName}
-        </span>
-      )}
+      {/* No lineage on cards (Nimit, 2026-12-02): journeys and campaigns are independent items. */}
       <span className="cc-chips">
         {c.scope &&
           ('all' in c.scope ? (

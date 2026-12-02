@@ -4,7 +4,7 @@
 // and pausing an offer takes it off the menu at once. Every save is checked
 // by the server (server/incentives.ts checkIncentive).
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, Plus } from 'lucide-react';
+import { ChevronLeft, Plus, X } from 'lucide-react';
 import { apiUrl } from './api';
 import type { Tenant } from './types';
 import { fetchLogos, scopeNames, shortLogoName, type LogoView } from './v2/api';
@@ -12,7 +12,7 @@ import { OfferChatModal } from './offers/OfferChat';
 import { DashboardsSection } from './analyst/Dashboards';
 import { OfferDetail, laneOf } from './offers/OfferDetail';
 import { OfferTypeModal } from './offers/OfferTypeModal';
-import { AllCardsThumb, CardThumb } from './offers/CardThumb';
+import { ProductPicker } from './ProductPicker';
 import './links.css';
 import './offers.css';
 
@@ -98,6 +98,22 @@ const ACTION_GROUPS: [string, Action[]][] = [
 ];
 const COST: Record<CostType, string> = { flat: 'A fixed amount', pctOfSpend: 'A share of spend', interest: 'An interest discount', cardFee: 'A card fee waived', pctOfBalanceGrowth: 'A share of the balance growth', rateBonus: 'Extra interest on the balance' };
 const STATUS: Record<Offer['status'], string> = { live: 'Live', paused: 'Paused', draft: 'Draft' };
+/** The status shown and filtered on: a live offer before its start date is Scheduled, after its end date Ended. */
+type ShownStatus = 'draft' | 'scheduled' | 'live' | 'paused' | 'ended';
+const SHOWN_STATUSES: { key: ShownStatus; label: string; hint: string }[] = [
+  { key: 'draft', label: 'Draft', hint: 'Waiting for approval' },
+  { key: 'scheduled', label: 'Scheduled', hint: 'Approved, before its start date' },
+  { key: 'live', label: 'Live', hint: 'Approved and within its dates' },
+  { key: 'paused', label: 'Paused', hint: 'Stopped by hand; can go live again' },
+  { key: 'ended', label: 'Ended', hint: 'Past its end date' },
+];
+const todayIso = () => new Date().toISOString().slice(0, 10);
+function statusOf(o: { status: 'live' | 'paused' | 'draft'; validFrom?: string; validTo?: string }): ShownStatus {
+  if (o.status !== 'live') return o.status;
+  if (o.validFrom && o.validFrom > todayIso()) return 'scheduled';
+  if (o.validTo && o.validTo < todayIso()) return 'ended';
+  return 'live';
+}
 const inr = (n: number | undefined) => (n == null || !Number.isFinite(n) ? '—' : `₹${Math.round(n).toLocaleString('en-IN')}`);
 
 async function getJson<T>(path: string): Promise<T | null> {
@@ -138,7 +154,10 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
   const [picking, setPicking] = useState(false);
   /** The page shows the latest 6; "See all" shows every one. */
   const [all, setAll] = useState(false);
-  const [moreCards, setMoreCards] = useState(false);
+  /** One filter bar, the same on Benefits, Offers, Journeys and Campaigns (Nimit, 2026-12-02): status on the left, one
+   *  Product dropdown on the right, and a type chip with × only while a card's type is being filtered on. */
+  const [statusF, setStatusF] = useState<'all' | ShownStatus>('all');
+  const [typeF, setTypeF] = useState<string | null>(null);
   const tenantId = tenant?.tenantId ?? '';
 
   const reload = async () => {
@@ -187,12 +206,10 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
   // This tab's items only: Benefits / CVP or Offers.
   const mineAll = offers.filter((o) => (o.kind === 'cvp' ? 'cvp' : 'offer') === kind);
   const mine = mineAll.filter(forLine);
-  const shown = mine.filter(forCard);
-  const order: Offer['status'][] = ['live', 'paused'];
-  const drafts = shown.filter((o) => o.status === 'draft');
-  const rest = shown.filter((o) => o.status !== 'draft').sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.maxCostPerCustomer - b.maxCostPerCustomer);
-  const latest = [...shown].sort((a, b) => String(b.updatedAt ?? b.approvedAt ?? '').localeCompare(String(a.updatedAt ?? a.approvedAt ?? ''))).slice(0, 6);
-  const countFor = (id: string) => mine.filter((o) => (id === 'any' || (id === 'all' ? !o.scope || 'all' in o.scope : !o.scope || 'all' in o.scope || o.scope.logos.includes(id)))).length;
+  // Product and type first; the status filters count within them.
+  const inScope = mine.filter(forCard).filter((o) => !typeF || laneOf(o) === typeF);
+  const shown = inScope.filter((o) => statusF === 'all' || statusOf(o) === statusF);
+  const byRecent = [...shown].sort((a, b) => String(b.updatedAt ?? b.approvedAt ?? '').localeCompare(String(a.updatedAt ?? a.approvedAt ?? '')));
 
   const open = (offer: Offer, isNew: boolean) => {
     setProblems([]);
@@ -288,7 +305,23 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
       </span>
       <span className="og-line">{o.offerLine}</span>
       <span className="og-chips">
-        {laneOf(o) && <span className="of-type">{laneOf(o)}</span>}
+        {laneOf(o) && (
+          <span
+            className={`of-type tap${typeF === laneOf(o) ? ' on' : ''}`}
+            role="button"
+            tabIndex={0}
+            title={typeF === laneOf(o) ? 'Show every type' : `Show only ${laneOf(o)}`}
+            onClick={(e) => (e.stopPropagation(), setTypeF((t) => (t === laneOf(o) ? null : laneOf(o)!)))}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              e.preventDefault();
+              e.stopPropagation();
+              setTypeF((t) => (t === laneOf(o) ? null : laneOf(o)!));
+            }}
+          >
+            {laneOf(o)}
+          </span>
+        )}
         {windowLabel(o) && <span className="of-type">{windowLabel(o)}</span>}
         {/* The first product and "+N more", named on hover (2026-12-02: same as Journeys and Campaigns cards). */}
         {cardsOf(o).slice(0, 1).map((c) => (
@@ -333,84 +366,67 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
       {editForm}
 
       {tenant.incentiveMenu && (
-        <div className="of-filters">
-          {/* The product type as a dropdown (Nimit, 2026-12-02); once a type is chosen, its products appear as chips. */}
-          <label className="of-linesel">
-            <span className="sr-only">Product type</span>
-            <select value={lineF} onChange={(e) => (setLineF(e.target.value as 'all' | Line), setCardF('any'))}>
-              {(['all', ...LINES] as const).map((l) => (
-                <option key={l} value={l}>
-                  {l === 'all' ? 'All products' : LINE_TITLE[l]} ({l === 'all' ? mineAll.length : mineAll.filter((o) => lineOfOffer(o) === l).length})
-                </option>
-              ))}
-            </select>
-          </label>
-          {lineF !== 'all' && <div className="of-cardf" role="group" aria-label="Product">
-            {(() => {
-              // Any, each product of the type (cards drawn), all of them only. The first 5, then "+N more"; the chosen one always shows.
-              const ofType = logos.filter((l) => (l.line ?? 'credit_card') === lineF);
-              const all = [{ id: 'any', name: 'All' }, ...ofType.map((l) => ({ id: l.logo_id, name: shortLogoName(l.name), l })), { id: 'all', name: `${ALL_OF[lineF]} only` }];
-              const shownChips = moreCards ? all : all.filter((c, i) => i < 5 || c.id === cardF);
+        <div className="fb-bar">
+          <div className="cv-states fb-states" role="tablist" aria-label="Status">
+            <button role="tab" aria-selected={statusF === 'all'} className={statusF === 'all' ? 'on' : ''} onClick={() => setStatusF('all')}>
+              All <span>{inScope.length}</span>
+            </button>
+            {SHOWN_STATUSES.map((st) => {
+              const n = inScope.filter((o) => statusOf(o) === st.key).length;
+              // A status with nothing in it is left out (less noise); the selected one always shows.
+              if (!n && statusF !== st.key) return null;
               return (
-                <>
-                  {shownChips.map((c) => (
-                    <button key={c.id} aria-pressed={cardF === c.id} onClick={() => setCardF(c.id)}>
-                      {'l' in c && c.l && (c.l.line ?? 'credit_card') !== 'savings' ? <CardThumb logoId={c.l.logo_id} tier={c.l.tier} network={c.l.network} /> : c.id === 'all' ? <AllCardsThumb /> : null}
-                      {c.name} <span>{countFor(c.id)}</span>
-                    </button>
-                  ))}
-                  {all.length > 5 && (
-                    <button className="of-more" aria-expanded={moreCards} onClick={() => setMoreCards((v) => !v)}>
-                      {moreCards ? 'Show less' : `+${all.length - shownChips.length} more`}
-                    </button>
-                  )}
-                </>
+                <button key={st.key} role="tab" title={st.hint} aria-selected={statusF === st.key} className={`${statusF === st.key ? 'on' : ''}${n ? '' : ' zero'}`} onClick={() => setStatusF((f) => (f === st.key ? 'all' : st.key))}>
+                  {st.label} <span>{n}</span>
+                </button>
               );
-            })()}
-          </div>}
+            })}
+          </div>
+          <div className="fb-right">
+            {typeF && (
+              <button className="fb-chip" onClick={() => setTypeF(null)} aria-label={`Showing ${typeF} only. Clear.`} title="Show every type">
+                {typeF} <X size={12} aria-hidden="true" />
+              </button>
+            )}
+            {/* One Product dropdown, drawn by the page (shows on a shared screen): products grouped by type. */}
+            <ProductPicker
+              value={cardF !== 'any' && cardF !== 'all' ? cardF : lineF === 'all' ? 'all' : `line:${lineF}`}
+              onChange={(v) => {
+                if (v === 'all') return (setLineF('all'), setCardF('any'));
+                if (v.startsWith('line:')) return (setLineF(v.slice(5) as Line), setCardF('any'));
+                const l = logos.find((x) => x.logo_id === v);
+                setLineF((l?.line ?? 'credit_card') as Line);
+                setCardF(v);
+              }}
+              groups={LINES.filter((l) => logos.some((x) => (x.line ?? 'credit_card') === l)).map((l) => ({
+                title: LINE_TITLE[l],
+                all: { id: `line:${l}`, label: `All ${LINE_TITLE[l].toLowerCase()}` },
+                items: logos.filter((x) => (x.line ?? 'credit_card') === l && x.status !== 'retired').map((x) => ({ id: x.logo_id, label: shortLogoName(x.name) })),
+              }))}
+            />
+          </div>
         </div>
       )}
 
       {tenant.incentiveMenu && loading && <div className="of-empty">Loading…</div>}
       {tenant.incentiveMenu && !loading && !shown.length && <div className="of-empty">Nothing here yet. Create {isBenefit ? 'a benefit' : 'an offer'}, or ask the agent on the right to draft one.</div>}
 
-      {/* The latest 6 first, then dashboards. "See all" opens the full list (drafts first, then live and paused). */}
-      {all ? (
-        <>
-          <div className="pg-see-all">
-            <button onClick={() => setAll(false)}>
-              <ChevronLeft size={15} aria-hidden="true" /> Back to latest
-            </button>
-          </div>
-          {drafts.length > 0 && (
-            <section className="og-sec">
-              <h2>
-                Drafts waiting for approval <span>{drafts.length}</span>
-              </h2>
-              <div className="og-grid">{drafts.map(card)}</div>
-            </section>
-          )}
-          {rest.length > 0 && (
-            <section className="og-sec">
-              {drafts.length > 0 && <h2>Live and paused</h2>}
-              <div className="og-grid">{rest.map(card)}</div>
-            </section>
-          )}
-        </>
-      ) : (
-        latest.length > 0 && (
-          <section className="og-sec">
-            <h2>
-              Latest <span>{shown.length}</span>
-            </h2>
-            <div className="og-grid">{latest.map(card)}</div>
-            {shown.length > latest.length && (
-              <div className="pg-see-all">
+      {/* Just the cards: the latest 6, then "See all N" (no sections; the status filters do that job). */}
+      {shown.length > 0 && (
+        <section className="og-sec">
+          <div className="og-grid">{(all ? byRecent : byRecent.slice(0, 6)).map(card)}</div>
+          {shown.length > 6 && (
+            <div className="pg-see-all">
+              {all ? (
+                <button onClick={() => setAll(false)}>
+                  <ChevronLeft size={15} aria-hidden="true" /> Show the latest 6
+                </button>
+              ) : (
                 <button onClick={() => setAll(true)}>See all {shown.length}</button>
-              </div>
-            )}
-          </section>
-        )
+              )}
+            </div>
+          )}
+        </section>
       )}
 
       {tenant.incentiveMenu && !all && tenant.warehouseAccess && <DashboardsSection tenantId={tenantId} tab={isBenefit ? 'benefits' : 'offers'} />}
