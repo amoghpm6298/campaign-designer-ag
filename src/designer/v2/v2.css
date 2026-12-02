@@ -1243,3 +1243,7 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .cc-sec-h { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--text, #101828); margin: 6px 0 10px; }
 .cc-sec-h svg { color: #3e5f9e; }
 .cc-sec-h span { font-size: 11.5px; font-weight: 600; color: var(--text-faint, #98a2b3); }
+/* Section headers in blue, so they stand apart from the cards' black titles (Nimit, 2026-12-02). */
+.cc-sec-h { color: var(--accent, #0a66f0); font-size: 13.5px; }
+.cc-sec-h svg { color: var(--accent, #0a66f0); }
+.cc-sec-h span { color: #7ea6e6; }
