@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { RefreshCw, Sparkles, X } from 'lucide-react';
-import { BarChart, LineChart } from './Charts';
+import { BarChart, LineChart, seriesName } from './Charts';
 import { apiUrl } from '../api';
 
 export type ChartType = 'line' | 'bar' | 'funnel' | 'number';
@@ -21,6 +21,8 @@ export interface ChartSpec {
   unit?: '%' | 'count' | '₹';
   bucketId?: string;
   why?: string;
+  /** What the value axis measures, in a few words. */
+  yLabel?: string;
 }
 export interface ChartResult {
   rows: Record<string, unknown>[];
@@ -32,6 +34,8 @@ export interface AnalyticsView {
   ranAt?: string;
   dataAsOf?: string | null;
   error?: string;
+  /** One line per chart saying what it shows, by chart id. */
+  insights?: Record<string, string>;
 }
 
 export async function fetchAnalytics(sessionId: string, tenantId: string, refresh = false): Promise<AnalyticsView> {
@@ -96,17 +100,17 @@ export function AnalyticsPanel({ sessionId, tenantId, kind, busy, onAsk }: { ses
           <RefreshCw size={13} /> {refreshing ? 'Running…' : 'Refresh'}
         </button>
       </div>
-      <KpiTile spec={kpi} res={data.results[kpi.id]} />
+      <KpiTile spec={kpi} res={data.results[kpi.id]} insight={data.insights?.[kpi.id]} />
       <div className="an-grid">
         {charts.map((c) => (
-          <ChartCard key={c.id} spec={c} res={data.results[c.id]} />
+          <ChartCard key={c.id} spec={c} res={data.results[c.id]} insight={data.insights?.[c.id]} />
         ))}
       </div>
     </div>
   );
 }
 
-function KpiTile({ spec, res }: { spec: ChartSpec & { definition?: string; target?: number | null }; res?: ChartResult }) {
+function KpiTile({ spec, res, insight }: { spec: ChartSpec & { definition?: string; target?: number | null }; res?: ChartResult; insight?: string }) {
   const rows = res?.rows ?? [];
   const last = rows[rows.length - 1];
   return (
@@ -115,6 +119,7 @@ function KpiTile({ spec, res }: { spec: ChartSpec & { definition?: string; targe
         <span className="an-kpi-h">Key result</span>
         <b className="an-kpi-title">{spec.title}</b>
         {spec.definition && <p className="an-kpi-def">{spec.definition}</p>}
+        {insight && <Insight text={insight} />}
         {res?.error ? (
           <p className="an-err">{res.error}</p>
         ) : (
@@ -125,32 +130,45 @@ function KpiTile({ spec, res }: { spec: ChartSpec & { definition?: string; targe
           </div>
         )}
       </div>
-      {!res?.error && rows.length > 1 && <LineChart rows={rows} unit={spec.unit} target={spec.target ?? null} height={210} />}
+      {!res?.error && rows.length > 1 && <LineChart rows={rows} unit={spec.unit} target={spec.target ?? null} height={210} yLabel={spec.yLabel} />}
       <Behind spec={spec} rows={res?.error ? [] : rows} />
     </section>
   );
 }
 
-/** One chart. `compact`: a preview inside a clickable card, so no buttons of its own. */
-/** One chart. `compact`: a preview inside a clickable card, so no buttons of its own. */
-export function ChartCard({ spec, res, compact = false }: { spec: ChartSpec; res?: ChartResult; compact?: boolean }) {
-  const rows = res?.rows ?? [];
+/** What a chart shows, in one checked sentence, above it. */
+function Insight({ text }: { text: string }) {
   return (
-    <article className="an-card">
+    <p className="an-insight">
+      <span>Insight</span>
+      {text}
+    </p>
+  );
+}
+
+/** One chart. `compact`: a preview inside a clickable card, so no buttons of its own. */
+/** One chart. `compact`: a preview inside a clickable card, so no buttons of its own. */
+export function ChartCard({ spec, res, compact = false, insight }: { spec: ChartSpec; res?: ChartResult; compact?: boolean; insight?: string }) {
+  const rows = res?.rows ?? [];
+  // A long list of bars needs the room: it takes a whole row, so the cards beside it stay their own size.
+  const tall = !res?.error && (spec.type === 'bar' || spec.type === 'funnel') && rows.length > 6;
+  return (
+    <article className={`an-card${tall ? ' tall' : ''}`}>
       <header>
         <b>{spec.title}</b>
         <span className="an-q">{spec.question}</span>
       </header>
+      {insight && !compact && <Insight text={insight} />}
       {res?.error ? (
         <p className="an-err">{res.error}</p>
       ) : !rows.length ? (
         <p className="an-muted">No data for this yet.</p>
       ) : spec.type === 'line' ? (
-        <LineChart rows={rows} unit={spec.unit} />
+        <LineChart rows={rows} unit={spec.unit} yLabel={spec.yLabel} />
       ) : spec.type === 'number' ? (
         <div className="an-number">{fmt(rows[0]?.value, spec.unit)}</div>
       ) : (
-        <BarChart rows={rows} unit={spec.unit} labelKey={spec.type === 'funnel' ? 'step' : 'label'} valueKey={spec.type === 'funnel' ? 'count' : 'value'} />
+        <BarChart rows={rows} unit={spec.unit} labelKey={spec.type === 'funnel' ? 'step' : 'label'} valueKey={spec.type === 'funnel' ? 'count' : undefined} yLabel={spec.yLabel} />
       )}
       {!compact && (
         <footer>
@@ -236,11 +254,11 @@ function DataTable({ rows, unit }: { rows: Record<string, unknown>[]; unit?: str
     <div className="cv-sql-table">
       <table>
         <thead>
-          <tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr>
+          <tr>{cols.map((c) => <th key={c}>{seriesName(c)}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i}>{cols.map((c) => <td key={c}>{c === 'value' || c === 'count' ? fmt(r[c], unit) : String(r[c] ?? '')}</td>)}</tr>
+            <tr key={i}>{cols.map((c) => <td key={c}>{c === 'week' || c === 'label' || c === 'step' ? String(r[c] ?? '') : fmt(r[c], unit)}</td>)}</tr>
           ))}
         </tbody>
       </table>

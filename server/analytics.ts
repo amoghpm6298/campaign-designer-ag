@@ -25,6 +25,8 @@ export interface ChartSpec {
   unit?: '%' | 'count' | '₹';
   bucketId?: string;
   why?: string;
+  /** What the value axis measures, in a few words ("First-spend conversion (%)"). */
+  yLabel?: string;
 }
 export interface AnalyticsSpec {
   kpi: ChartSpec & { definition?: string; target?: number | null };
@@ -33,6 +35,32 @@ export interface AnalyticsSpec {
 export interface ChartResult {
   rows: Record<string, unknown>[];
   error?: string;
+}
+
+/**
+ * A query's rows in the shape its chart draws. Line and bar charts take their axis column (week / label) and 1 to 3
+ * value columns: "value", or one column per group named in plain words ("messaged", "control"), drawn as one line or
+ * bar each with a legend (Nimit, 2026-12-02: comparisons on one chart). Funnel and number are fixed.
+ */
+export const MAX_SERIES = 3;
+export function shapeRows(type: ChartType, columns: string[], raw: Record<string, unknown>[]): { rows: Record<string, unknown>[] } | { error: string } {
+  const shape = SHAPE[type];
+  if (raw.length > shape.max) return { error: `returned ${raw.length} rows; a ${type} chart shows at most ${shape.max}` };
+  if (type === 'line' || type === 'bar') {
+    const axis = type === 'line' ? 'week' : 'label';
+    if (!columns.includes(axis)) return { error: `returned columns ${columns.join(', ') || 'none'}; a ${type} chart needs ${axis} and 1 to ${MAX_SERIES} value columns ("value", or one per group, e.g. messaged, control)` };
+    const series = columns.filter((c) => c !== axis);
+    if (!series.length || series.length > MAX_SERIES) return { error: `returned ${series.length} value columns (${series.join(', ') || 'none'}); a ${type} chart takes 1 to ${MAX_SERIES}` };
+    const bad = series.filter((c) => raw.some((r) => r[c] != null && r[c] !== '' && !Number.isFinite(Number(r[c]))));
+    if (bad.length) return { error: `column ${bad.join(', ')} isn't a number; every column except ${axis} is drawn as a value` };
+    const rows = raw.map((r) => Object.fromEntries([axis, ...series].map((k) => [k, r[k]])));
+    // A line reads left to right in time, whatever order the query gave: oldest week first, the latest last (and labelled).
+    if (type === 'line') rows.sort((a, b) => String(a.week).localeCompare(String(b.week)));
+    return { rows };
+  }
+  const missing = shape.cols.filter((x) => !columns.includes(x));
+  if (missing.length) return { error: `returned columns ${columns.join(', ') || 'none'}; a ${type} chart needs ${shape.cols.join(', ')}` };
+  return { rows: raw.map((row) => Object.fromEntries(shape.cols.map((k) => [k, row[k]]))) };
 }
 
 /** The columns each chart type must return, and how many rows it may have. */
@@ -63,6 +91,7 @@ export function parseAnalytics(input: unknown): { value: AnalyticsSpec } | { err
       ...(UNITS.includes(unit) ? { unit: unit as ChartSpec['unit'] } : {}),
       ...(str(c.bucketId) ? { bucketId: str(c.bucketId) } : {}),
       ...(str(c.why) ? { why: str(c.why) } : {}),
+      ...(str(c.yLabel) ? { yLabel: str(c.yLabel).slice(0, 48) } : {}),
     };
   };
   const kpi = chart(o.kpi, 0, true);
@@ -90,16 +119,11 @@ export function resolveAnalyticsSql(sql: string, scope: Scope | null | undefined
 export function runChart(bank: string, c: ChartSpec, scope: Scope | null | undefined): ChartResult {
   const ro = checkReadOnly(c.sql);
   if (ro) return { rows: [], error: `"${c.title}": ${ro}` };
-  const shape = SHAPE[c.type];
   try {
     const r = runWarehouseQuery(bank, resolveAnalyticsSql(c.sql, scope));
-    const missing = shape.cols.filter((x) => !r.columns.includes(x));
-    if (missing.length) return { rows: [], error: `"${c.title}" returned columns ${r.columns.join(', ') || 'none'}; a ${c.type} needs ${shape.cols.join(', ')}.` };
-    if (r.rows.length > shape.max) return { rows: [], error: `"${c.title}" returned ${r.rows.length} rows; a ${c.type} shows at most ${shape.max}.` };
-    const rows = r.rows.map((row) => Object.fromEntries(shape.cols.map((k) => [k, row[k]])));
-    // A line reads left to right in time, whatever order the query gave: oldest week first, the latest last (and labelled).
-    if (c.type === 'line') rows.sort((a, b) => String(a.week).localeCompare(String(b.week)));
-    return { rows };
+    const s = shapeRows(c.type, r.columns, r.rows);
+    if ('error' in s) return { rows: [], error: `"${c.title}" ${s.error}.` };
+    return { rows: s.rows };
   } catch (e) {
     return { rows: [], error: `"${c.title}": the query failed (${(e as Error).message.split('\n')[0]}).` };
   }
@@ -111,6 +135,8 @@ export interface AnalyticsView {
   ranAt?: string;
   dataAsOf?: string | null;
   error?: string;
+  /** One line per chart saying what it shows (checked against its rows), by chart id. */
+  insights?: Record<string, string>;
 }
 
 /** The analytics for the Analytics tab: the spec and its results, from the cache unless something changed (or `force`). */
@@ -126,7 +152,7 @@ export function analyticsFor(sessionId: string, tenantId: string, force = false)
   if (!force && existsSync(file)) {
     try {
       const cached = JSON.parse(readFileSync(file, 'utf8')) as AnalyticsView & { key?: string };
-      if (cached.key === key) return { spec, results: cached.results, ranAt: cached.ranAt, dataAsOf };
+      if (cached.key === key) return { spec, results: cached.results, ranAt: cached.ranAt, dataAsOf, ...(cached.insights ? { insights: cached.insights } : {}) };
     } catch {
       /* rerun */
     }
@@ -136,4 +162,24 @@ export function analyticsFor(sessionId: string, tenantId: string, force = false)
   const ranAt = new Date().toISOString();
   writeFileSync(file, JSON.stringify({ key, results, ranAt }, null, 1));
   return { spec, results, ranAt, dataAsOf };
+}
+
+/**
+ * The Analytics tab with each chart's insight line. Written once per spec, scope and data (the same key as the
+ * results) and kept with them, so opening the tab again costs nothing.
+ */
+export async function analyticsWithInsights(sessionId: string, tenantId: string, force = false): Promise<AnalyticsView> {
+  const view = analyticsFor(sessionId, tenantId, force);
+  if (!view.spec || view.error || view.insights) return view;
+  const { chartInsights } = await import('./dashboards');
+  const charts = [view.spec.kpi, ...view.spec.charts];
+  const { insights } = await chartInsights({ title: view.spec.kpi.title, charts }, view.results);
+  const file = join(sessionFolder(sessionId), 'analytics.json');
+  try {
+    const cached = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    writeFileSync(file, JSON.stringify({ ...cached, insights }, null, 1));
+  } catch {
+    /* shown now, written next time */
+  }
+  return { ...view, insights };
 }

@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { analyticsFor, parseAnalytics, resolveAnalyticsSql, runChart } from '../../server/analytics';
+import { analyticsFor, parseAnalytics, resolveAnalyticsSql, runChart, shapeRows } from '../../server/analytics';
 import { saveCampaignObject } from '../../server/campaignFiles';
 import { warehousePath } from '../../server/warehouse';
 import { systemPrompt } from '../../server/agent/prompt';
@@ -62,8 +62,16 @@ describe.runIf(hasData)('running the charts', () => {
     expect(Number(ace.rows[0].value)).toBeLessThan(Number(all.rows[0].value));
   });
 
+  it('a comparison is one chart: week plus a column per group (up to 3), each a number', () => {
+    expect(shapeRows('line', ['week', 'messaged', 'control'], [{ week: '2026-02-16', messaged: 7.1, control: 2 }, { week: '2026-02-09', messaged: 9.8, control: 0 }])).toEqual({ rows: [{ week: '2026-02-09', messaged: 9.8, control: 0 }, { week: '2026-02-16', messaged: 7.1, control: 2 }] });
+    expect(shapeRows('bar', ['label', 'a', 'b', 'c', 'd'], [{ label: 'x', a: 1, b: 2, c: 3, d: 4 }])).toMatchObject({ error: expect.stringMatching(/4 value columns/) });
+    expect(shapeRows('bar', ['label', 'value', 'note'], [{ label: 'x', value: 1, note: 'hi' }])).toMatchObject({ error: expect.stringMatching(/note isn't a number/) });
+    expect(shapeRows('funnel', ['step', 'count', 'extra'], [{ step: 's', count: 1, extra: 2 }])).toEqual({ rows: [{ step: 's', count: 1 }] });
+  });
+
   it('refuses the wrong columns, too many rows, and anything that is not a read', () => {
-    expect(runChart('yesbank', { id: 'x', title: 'Bad', question: 'q', type: 'line', sql: 'SELECT 1 AS a, 2 AS b' }, null).error).toMatch(/returned columns a, b; a line needs week, value/);
+    // a line needs week and 1-3 value columns (since 2026-12-02 one per group when comparing)
+    expect(runChart('yesbank', { id: 'x', title: 'Bad', question: 'q', type: 'line', sql: 'SELECT 1 AS a, 2 AS b' }, null).error).toMatch(/returned columns a, b; a line chart needs week and 1 to 3 value columns/);
     expect(runChart('yesbank', { id: 'x', title: 'Big', question: 'q', type: 'number', sql: 'SELECT customer_id AS value FROM customers LIMIT 5' }, null).error).toMatch(/at most 1/);
     expect(runChart('yesbank', { id: 'x', title: 'Del', question: 'q', type: 'number', sql: 'DELETE FROM customers' }, null).error).toBeTruthy();
   });

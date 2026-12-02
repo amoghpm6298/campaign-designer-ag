@@ -269,7 +269,7 @@
 .dbv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
 .dbv-grid .an-card { margin: 0; }
 /* Nimit, 2026-12-02: on a dashboard a chart's title is enough. */
-.dbv-grid .an-q, .db-mini .an-q { display: none; }
+.db-mini .an-q { display: none; }
 
 /* ---------- the agent as a full page (expand), back to the side panel with collapse or Esc ---------- */
 .ag-panel.full { position: fixed; inset: 0; z-index: 55; width: auto; border-left: 0; box-shadow: none; }

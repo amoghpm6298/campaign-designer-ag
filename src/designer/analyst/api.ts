@@ -67,7 +67,7 @@ export interface Dashboard {
   description: string;
   charts: TabChart[];
   updatedAt: string;
-  lastRun?: { at: string; results: Record<string, ChartResult>; summary?: string };
+  lastRun?: { at: string; results: Record<string, ChartResult>; summary?: string; insights?: Record<string, string> };
 }
 
 /** The page tab for a sidebar page. */

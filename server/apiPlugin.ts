@@ -346,7 +346,7 @@ export function agentApiPlugin(): Plugin {
             const an = await load('analytics.ts');
             const q = new URL(req.url ?? '', 'http://x').searchParams;
             try {
-              return send(res, 200, (an.analyticsFor as (s: string, t: string, f: boolean) => object)(q.get('sessionId') ?? '', q.get('tenantId') ?? '', q.get('refresh') === '1'));
+              return send(res, 200, await (an.analyticsWithInsights as (s: string, t: string, f: boolean) => Promise<object>)(q.get('sessionId') ?? '', q.get('tenantId') ?? '', q.get('refresh') === '1'));
             } catch (e) {
               return send(res, 200, { spec: null, results: {}, error: (e as Error).message });
             }

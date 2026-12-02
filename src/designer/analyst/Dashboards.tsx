@@ -185,7 +185,7 @@ function DashboardView({ tenantId, tab, id, onClose, onDeleted }: { tenantId: st
         {d && (
           <div className="dbv-grid">
             {d.charts.map((c) => (
-              <ChartCard key={c.id} spec={c} res={d.lastRun?.results[c.id]} />
+              <ChartCard key={c.id} spec={c} res={d.lastRun?.results[c.id]} insight={d.lastRun?.insights?.[c.id]} />
             ))}
           </div>
         )}

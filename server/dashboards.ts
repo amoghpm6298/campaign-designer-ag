@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { randomBytes } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SHAPE, type ChartResult, type ChartType } from './analytics';
+import { SHAPE, type ChartResult, type ChartType, shapeRows } from './analytics';
 import { checkReadOnly, runWithResults } from './warehouse';
 import { ensureResults } from './results/simulate';
 import { resolveTenant } from './tenants';
@@ -23,6 +23,8 @@ export interface TabChart {
   type: ChartType;
   sql: string;
   unit?: '%' | 'count' | '₹';
+  /** What the value axis measures, in a few words. */
+  yLabel?: string;
 }
 export interface Dashboard {
   id: string;
@@ -34,7 +36,7 @@ export interface Dashboard {
   createdAt: string;
   updatedAt: string;
   /** The last run: each chart's rows, and a short summary written from them (rewritten on every run, so it never goes stale). */
-  lastRun?: { at: string; results: Record<string, ChartResult>; summary?: string };
+  lastRun?: { at: string; results: Record<string, ChartResult>; summary?: string; insights?: Record<string, string> };
 }
 
 const UNITS = ['%', 'count', '₹'];
@@ -47,7 +49,7 @@ export function parseChart(input: unknown, fallbackId: string): TabChart | strin
   if (!SHAPE[type]) return 'type must be line, bar, funnel or number';
   for (const k of ['title', 'sql']) if (!str(c[k])) return `the chart needs ${k}`;
   const unit = str(c.unit);
-  return { id: str(c.id) || fallbackId, title: str(c.title), question: str(c.question), type, sql: str(c.sql), ...(UNITS.includes(unit) ? { unit: unit as TabChart['unit'] } : {}) };
+  return { id: str(c.id) || fallbackId, title: str(c.title), question: str(c.question), type, sql: str(c.sql), ...(UNITS.includes(unit) ? { unit: unit as TabChart['unit'] } : {}), ...(str(c.yLabel) ? { yLabel: str(c.yLabel).slice(0, 48) } : {}) };
 }
 
 /** Runs one chart on the bank's data and the results tables: read-only, and the right columns for its type. */
@@ -56,15 +58,11 @@ export function runTabChart(tenantId: string, c: TabChart): ChartResult {
   if (!bank) return { rows: [], error: "This bank's data isn't connected." };
   const ro = checkReadOnly(c.sql);
   if (ro) return { rows: [], error: ro };
-  const shape = SHAPE[c.type];
   try {
     const r = runWithResults(bank, c.sql, ensureResults(tenantId));
-    const missing = shape.cols.filter((x) => !r.columns.includes(x));
-    if (missing.length) return { rows: [], error: `It returned columns ${r.columns.join(', ') || 'none'}; a ${c.type} chart needs ${shape.cols.join(', ')}.` };
-    if (r.rows.length > shape.max) return { rows: [], error: `It returned ${r.rows.length} rows; a ${c.type} chart shows at most ${shape.max}.` };
-    const rows = r.rows.map((row) => Object.fromEntries(shape.cols.map((k) => [k, row[k]])));
-    if (c.type === 'line') rows.sort((a, b) => String(a.week).localeCompare(String(b.week)));
-    return { rows };
+    const s = shapeRows(c.type, r.columns, r.rows);
+    if ('error' in s) return { rows: [], error: `It ${s.error}.` };
+    return { rows: s.rows };
   } catch (e) {
     return { rows: [], error: `The query failed (${(e as Error).message.split('\n')[0]}).` };
   }
@@ -108,18 +106,19 @@ export function getDashboard(tenantId: string, tab: Tab, id: string): Dashboard 
 
 // ---------- the written summary ----------
 type SummaryCall = (system: string, user: string) => Promise<string>;
-let summaryCall: SummaryCall = async (system, user) => (await callClaude({ system, messages: [{ role: 'user', content: user }], maxTokens: 600, timeoutMs: 45_000, outputConfig: { effort: 'low' } })).text;
+let summaryCall: SummaryCall = async (system, user) => (await callClaude({ system, messages: [{ role: 'user', content: user }], maxTokens: 1200, timeoutMs: 45_000, outputConfig: { effort: 'low' } })).text;
 /** Tests replace the model. */
 export const setSummaryCall = (fn: SummaryCall | null) => {
-  summaryCall = fn ?? (async (system, user) => (await callClaude({ system, messages: [{ role: 'user', content: user }], maxTokens: 600, timeoutMs: 45_000, outputConfig: { effort: 'low' } })).text);
+  summaryCall = fn ?? (async (system, user) => (await callClaude({ system, messages: [{ role: 'user', content: user }], maxTokens: 1200, timeoutMs: 45_000, outputConfig: { effort: 'low' } })).text);
 };
 
-const SUMMARY_SYSTEM = `You write the short summary at the top of a dashboard, for a bank's card team. You get the dashboard's title and each chart's title with its latest rows.
-- Two or three short sentences: what stands out now (the biggest, the smallest, a clear trend or gap).
-- Every number you write must appear in the rows exactly (you may round to a whole number or one decimal, or write lakh/crore). Never calculate a new number: no sums, differences or percentages that aren't in the rows.
-- Plain words: never table or column names, never "rows" or "query". Indian money format (₹1,23,456; ₹4.5 lakh).
-- If every chart is empty or zero, say in one sentence that there is no activity yet.
-- Reply with the summary only, no heading.`;
+const SUMMARY_SYSTEM = `You write the summary at the top of a dashboard and one insight line under each chart, for a bank's team. You get the dashboard's title and each chart's id, title, the question it answers and its latest rows.
+- summary: two or three short sentences on what stands out now across the charts (the biggest, the smallest, a clear trend or gap).
+- charts: for each chart id, ONE sentence (at most 30 words) that tells a manager what the chart shows, so they understand it without reading the axes: the latest value and how it compares (with the other group on the chart, with earlier weeks, or between the bars).
+- Every number you write must appear in that chart's rows exactly (you may round to a whole number or one decimal, or write lakh/crore). Never calculate a new number: no sums, differences or percentages that aren't in the rows.
+- Plain words: never table or column names, never "rows" or "query". Indian money format (₹1,23,456; ₹4.5 lakh). Weeks as "the week of 20 Apr".
+- A chart with no data or only zeros: say so plainly ("No first spends in the control group yet").
+- Reply with JSON only: {"summary": "...", "charts": {"<chart id>": "..."}}`;
 
 /**
  * Numbers written in a summary ("₹4.5 lakh", "1,318", "36.7%"), each with how far it may be from the true value given
@@ -153,34 +152,63 @@ export function unbackedNumbers(text: string, results: Record<string, ChartResul
 }
 
 /**
- * A short summary of what the charts show now, written from their latest rows. Every number in it is checked against
- * the rows; one that isn't there gets one more try with the reason, and if it still isn't, no summary is shown
- * (better none than a wrong one). Empty if it can't be written.
+ * What the charts show now, written from their latest rows: a short summary for the top of a dashboard, and one insight
+ * line per chart (Nimit, 2026-12-02: a chart must say what it shows). Every number is checked against the rows (an
+ * insight against its own chart's rows); a text that fails gets one more try with the reason, and if it still fails it
+ * is left out (better none than a wrong one). Empty when nothing can be written.
  */
-export async function summarise(d: Pick<Dashboard, 'title' | 'charts'>, results: Record<string, ChartResult>): Promise<string> {
-  const parts = d.charts
-    .filter((c) => !results[c.id]?.error)
-    .map((c) => `## ${c.title}${c.unit ? ` (${c.unit})` : ''}\n${JSON.stringify((results[c.id]?.rows ?? []).slice(0, 26))}`);
-  if (!parts.length) return '';
+export async function chartInsights(d: Pick<Dashboard, 'title' | 'charts'>, results: Record<string, ChartResult>): Promise<{ summary: string; insights: Record<string, string> }> {
+  const charts = d.charts.filter((c) => !results[c.id]?.error);
+  const parts = charts.map((c) => `## [${c.id}] ${c.title}${c.unit ? ` (${c.unit})` : ''}${c.question ? `\nQuestion: ${c.question}` : ''}\n${JSON.stringify((results[c.id]?.rows ?? []).slice(0, 26))}`);
+  if (!parts.length) return { summary: '', insights: {} };
   const user = `# ${d.title}\n\n${parts.join('\n\n')}`;
-  try {
-    let text = (await summaryCall(SUMMARY_SYSTEM, user)).trim();
-    let bad = unbackedNumbers(text, results);
-    if (bad.length) {
-      text = (await summaryCall(SUMMARY_SYSTEM, `${user}\n\nYour last summary had numbers that are not in the rows: ${bad.join(', ')}. Write it again using only numbers that appear in the rows.`)).trim();
-      bad = unbackedNumbers(text, results);
+  const read = (text: string): { summary: string; charts: Record<string, string> } => {
+    const t = text.trim();
+    const j = t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
+    try {
+      const o = JSON.parse(j) as { summary?: unknown; charts?: Record<string, unknown> };
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(o.charts ?? {})) if (typeof v === 'string' && v.trim() && charts.some((c) => c.id === k)) out[k] = v.trim();
+      return { summary: typeof o.summary === 'string' ? o.summary.trim() : '', charts: out };
+    } catch {
+      return { summary: t.startsWith('{') ? '' : t, charts: {} }; // a plain-text reply is the summary alone
     }
-    return bad.length ? '' : text;
+  };
+  const problems = (r: { summary: string; charts: Record<string, string> }) => {
+    const bad: string[] = [];
+    const s = unbackedNumbers(r.summary, results);
+    if (s.length) bad.push(`summary: ${s.join(', ')}`);
+    for (const [id, line] of Object.entries(r.charts)) {
+      const b = unbackedNumbers(line, { [id]: results[id] });
+      if (b.length) bad.push(`${id}: ${b.join(', ')}`);
+    }
+    return bad;
+  };
+  try {
+    let r = read(await summaryCall(SUMMARY_SYSTEM, user));
+    let bad = problems(r);
+    if (bad.length) {
+      r = read(await summaryCall(SUMMARY_SYSTEM, `${user}\n\nYour last reply had numbers that are not in the rows (${bad.join('; ')}). Write it again using only numbers that appear in each chart's own rows.`));
+      bad = problems(r);
+    }
+    const summary = unbackedNumbers(r.summary, results).length ? '' : r.summary;
+    const insights = Object.fromEntries(Object.entries(r.charts).filter(([id, line]) => !unbackedNumbers(line, { [id]: results[id] }).length));
+    return { summary, insights };
   } catch {
-    return '';
+    return { summary: '', insights: {} };
   }
+}
+
+/** The dashboard's summary alone. */
+export async function summarise(d: Pick<Dashboard, 'title' | 'charts'>, results: Record<string, ChartResult>): Promise<string> {
+  return (await chartInsights(d, results)).summary;
 }
 
 /** Writes the summary onto a dashboard's last run and saves it. */
 export async function withSummary(tenantId: string, d: Dashboard): Promise<Dashboard> {
   if (!d.lastRun) return d;
-  const summary = await summarise(d, d.lastRun.results);
-  const out = { ...d, lastRun: { ...d.lastRun, ...(summary ? { summary } : {}) } };
+  const { summary, insights } = await chartInsights(d, d.lastRun.results);
+  const out = { ...d, lastRun: { ...d.lastRun, ...(summary ? { summary } : {}), insights } };
   write(tenantId, out);
   return out;
 }
@@ -189,8 +217,8 @@ export async function withSummary(tenantId: string, d: Dashboard): Promise<Dashb
 export async function refreshDashboard(tenantId: string, d: Dashboard): Promise<Dashboard> {
   const results: Record<string, ChartResult> = {};
   for (const c of d.charts) results[c.id] = runTabChart(tenantId, c);
-  const summary = await summarise(d, results);
-  const out = { ...d, lastRun: { at: new Date().toISOString(), results, ...(summary ? { summary } : {}) } };
+  const { summary, insights } = await chartInsights(d, results);
+  const out = { ...d, lastRun: { at: new Date().toISOString(), results, ...(summary ? { summary } : {}), insights } };
   write(tenantId, out);
   return out;
 }

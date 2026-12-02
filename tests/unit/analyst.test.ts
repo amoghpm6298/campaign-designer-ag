@@ -12,7 +12,7 @@ import { categoryOf, draw, earnedCost, ensureResults, sendsAlong } from '../../s
 import { itemsFor, isTab, lensPrompt } from '../../server/analyst/lenses';
 import { analystPrompt } from '../../server/analyst/prompt';
 import { analystTurn, ANALYST_TOOLS, loadAnalystChat, setAnalystStream, setDraftImpl } from '../../server/analyst/agent';
-import { createDashboard, editDashboard, getDashboard, listDashboards, numbersIn, refreshDashboard, setSummaryCall, summarise, unbackedNumbers } from '../../server/dashboards';
+import { createDashboard, editDashboard, getDashboard, listDashboards, numbersIn, refreshDashboard, setSummaryCall, summarise, unbackedNumbers, chartInsights } from '../../server/dashboards';
 import { resolveTenant } from '../../server/tenants';
 import type { Incentive } from '../../server/incentives';
 
@@ -165,6 +165,19 @@ describe('the dashboard summary', () => {
     expect(await summarise({ title: 'T', charts }, results)).toBe('KLICK had 1,318 opens.');
     setSummaryCall(async () => 'Together ₹2,46,318.');
     expect(await summarise({ title: 'T', charts }, results)).toBe('');
+  });
+  // Nimit, 2026-12-02: each chart also gets one line saying what it shows, checked against ITS OWN rows.
+  it('each chart gets an insight line; one with a number not in its own chart is retried, then dropped', async () => {
+    const good = JSON.stringify({ summary: 'ACE had ₹2.45 lakh.', charts: { a: 'KLICK had 1,318 opens, ACE far more.', b: 'About 36.7% opened.' } });
+    // b's line borrows a number from chart a: wrong for b, so it is dropped after the retry; a's line and the summary stay
+    const mixed = JSON.stringify({ summary: 'ACE had ₹2.45 lakh.', charts: { a: 'KLICK had 1,318 opens.', b: '1,318 opened.' } });
+    setSummaryCall(async () => good);
+    expect(await chartInsights({ title: 'T', charts }, results)).toEqual({ summary: 'ACE had ₹2.45 lakh.', insights: { a: 'KLICK had 1,318 opens, ACE far more.', b: 'About 36.7% opened.' } });
+    setSummaryCall(async () => mixed);
+    expect(await chartInsights({ title: 'T', charts }, results)).toEqual({ summary: 'ACE had ₹2.45 lakh.', insights: { a: 'KLICK had 1,318 opens.' } });
+    // a line for a chart that isn't there is ignored
+    setSummaryCall(async () => JSON.stringify({ summary: '', charts: { zz: 'Ghost.' } }));
+    expect((await chartInsights({ title: 'T', charts }, results)).insights).toEqual({});
   });
   it.skipIf(!HAS_DATA)('a refresh runs the charts again and rewrites the summary from them', async () => {
     setSummaryCall(async (_s, user) => (user.includes('"label":"yes_klick"') ? 'KLICK has the most cards.' : 'No data.'));

@@ -158,10 +158,10 @@ export const ANALYST_TOOLS = [
   },
   {
     name: 'show_chart',
-    description: 'Show a chart in the chat. type line needs columns week, value (≤26 rows); bar: label, value (≤20); funnel: step, count (≤10, in order); number: value (1 row).',
+    description: 'Show a chart in the chat. type line needs columns week, value (≤26 rows); bar: label, value (≤20); funnel: step, count (≤10, in order); number: value (1 row). To compare groups (messaged vs control, one bucket vs another), put them in ONE chart: a line returns week plus one column per group named in plain words (e.g. messaged, control), a bar returns label plus one column per group; up to 3 value columns, drawn with a legend. Never split a comparison into separate charts. yLabel: what the value axis measures, in a few words ("First-spend conversion (%)"). question: what it shows, in a line.',
     input_schema: {
       type: 'object',
-      properties: { title: { type: 'string' }, question: { type: 'string', description: 'The question it answers, in a line.' }, type: { type: 'string', enum: ['line', 'bar', 'funnel', 'number'] }, unit: { type: 'string', enum: ['%', 'count', '₹'] }, sql: { type: 'string' } },
+      properties: { title: { type: 'string' }, question: { type: 'string', description: 'The question it answers, in a line.' }, type: { type: 'string', enum: ['line', 'bar', 'funnel', 'number'] }, unit: { type: 'string', enum: ['%', 'count', '₹'] }, yLabel: { type: 'string', description: 'What the value axis measures, in a few words.' }, sql: { type: 'string' } },
       required: ['title', 'type', 'sql'],
     },
   },
@@ -174,7 +174,7 @@ export const ANALYST_TOOLS = [
       properties: {
         title: { type: 'string' },
         description: { type: 'string' },
-        charts: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, question: { type: 'string' }, type: { type: 'string', enum: ['line', 'bar', 'funnel', 'number'] }, unit: { type: 'string', enum: ['%', 'count', '₹'] }, sql: { type: 'string' } }, required: ['title', 'type', 'sql'] } },
+        charts: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, question: { type: 'string' }, type: { type: 'string', enum: ['line', 'bar', 'funnel', 'number'] }, unit: { type: 'string', enum: ['%', 'count', '₹'] }, yLabel: { type: 'string' }, sql: { type: 'string' } }, required: ['title', 'type', 'sql'] } },
       },
       required: ['title', 'charts'],
     },
@@ -186,7 +186,7 @@ export const ANALYST_TOOLS = [
       type: 'object',
       properties: {
         dashboardId: { type: 'string' },
-        chart: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, question: { type: 'string' }, type: { type: 'string', enum: ['line', 'bar', 'funnel', 'number'] }, unit: { type: 'string', enum: ['%', 'count', '₹'] }, sql: { type: 'string' } } },
+        chart: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, question: { type: 'string' }, type: { type: 'string', enum: ['line', 'bar', 'funnel', 'number'] }, unit: { type: 'string', enum: ['%', 'count', '₹'] }, yLabel: { type: 'string' }, sql: { type: 'string' } } },
         removeChartId: { type: 'string' },
       },
       required: ['dashboardId'],
