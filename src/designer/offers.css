@@ -246,3 +246,11 @@
 .of-linesel select { font: inherit; font-size: 13px; font-weight: 500; color: var(--text); padding: 5px 30px 5px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 11px center; appearance: none; cursor: pointer; }
 .of-linesel select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .of-linesel .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Benefits and Offers cards: the same air as Journeys and Campaigns (Nimit, 2026-12-02). Taller padding, a gap above
+   the chips, and the chips and footer pinned to the bottom of the card whatever its row's height. */
+.og-card { padding: 20px 18px 16px; gap: 10px; }
+.og-line { line-height: 1.55; }
+.og-chips { margin-top: auto; padding-top: 8px; gap: 6px; }
+.og-foot { padding-top: 12px; margin-top: 4px; }
+.of-logo.og-more { border-style: dashed; background: transparent; }

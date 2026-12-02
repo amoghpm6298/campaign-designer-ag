@@ -1185,8 +1185,10 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .cc-card { padding: 20px 18px 16px; gap: 10px; }
 .cc-head + .cc-line { margin-top: 2px; }
 .cc-line { line-height: 1.55; }
-.cc-chips { margin-top: 8px; gap: 6px; }
-.cc-foot { padding-top: 12px; margin-top: 12px; }
+/* The product chips and the footer sit at the bottom of the card, whatever its row's height (the space goes above
+   the chips, never between the chips and the footer). */
+.cc-chips { margin-top: auto; padding-top: 8px; gap: 6px; }
+.cc-foot { padding-top: 12px; margin-top: 4px; }
 .cc-grid { gap: 16px; }
 /* Filters as thin rectangles, like the product chips on the cards (Nimit, 2026-12-02). Journeys, Campaigns, Events. */
 .cv-states { gap: 6px; }
@@ -1195,3 +1197,20 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .lg-tabs.ev-tabs button { border-radius: 6px; padding: 2px 10px; font-size: 12.5px; line-height: 20px; gap: 6px; }
 .lg-tabs.ev-tabs button span { font-size: 11px; padding: 0 5px; }
 .lg-tabs.ev-tabs button svg { width: 13px; height: 13px; }
+
+/* Testing, in purple (Nimit, 2026-12-02): its own colour among the filters, and a flask that bubbles. */
+.cv-states button.st-testing { color: #6d28d9; border-color: #ddd6fe; background: #faf5ff; }
+.cv-states button.st-testing span { color: #8b5cf6; }
+.cv-states button.st-testing:hover { border-color: #a78bfa; }
+.cv-states button.st-testing.on { background: #7c3aed; border-color: #7c3aed; color: #fff; }
+.cv-states button.st-testing.on span { color: #ede9fe; }
+.flask-bubbling { position: relative; display: inline-flex; width: 13px; height: 13px; }
+.flask-bubbling i { position: absolute; left: 50%; top: 1px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: currentColor; opacity: 0; animation: flask-bubble 2.2s ease-in infinite; }
+.flask-bubbling i.b2 { width: 2px; height: 2px; margin-left: 1px; animation-delay: .7s; }
+.flask-bubbling i.b3 { width: 2.5px; height: 2.5px; margin-left: -3px; animation-delay: 1.4s; }
+@keyframes flask-bubble {
+  0% { transform: translateY(0) scale(.6); opacity: 0; }
+  15% { opacity: .9; }
+  100% { transform: translateY(-9px) scale(1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .flask-bubbling i { animation: none; } }

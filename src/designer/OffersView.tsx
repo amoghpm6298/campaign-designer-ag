@@ -290,11 +290,17 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
       <span className="og-chips">
         {laneOf(o) && <span className="of-type">{laneOf(o)}</span>}
         {windowLabel(o) && <span className="of-type">{windowLabel(o)}</span>}
-        {cardsOf(o).map((c) => (
+        {/* The first product and "+N more", named on hover (2026-12-02: same as Journeys and Campaigns cards). */}
+        {cardsOf(o).slice(0, 1).map((c) => (
           <span key={c} className="of-logo">
             {c}
           </span>
         ))}
+        {cardsOf(o).length > 1 && (
+          <span className="of-logo og-more" title={cardsOf(o).slice(1).join(', ')}>
+            +{cardsOf(o).length - 1} more
+          </span>
+        )}
       </span>
       <span className="og-foot">
         <span>Up to {inr(o.maxCostPerCustomer)} a customer</span>
