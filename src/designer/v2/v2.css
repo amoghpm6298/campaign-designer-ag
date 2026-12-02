@@ -1225,3 +1225,5 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .cc-lineage { margin-top: 10px; }
 .cc-head + .cc-line { margin-top: 6px; }
 .cc-chips:empty, .og-chips:empty { display: none; }
+/* Half the space around the separator (Nimit, 2026-12-02): chips → line 7px, line → footer 6px. */
+.cc-foot { margin-top: 7px; padding-top: 6px; }

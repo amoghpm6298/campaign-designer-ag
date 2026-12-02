@@ -211,7 +211,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
                   </button>
                 ))}
                 <button role="tab" title="In experiment mode: a control group or an A/B test" aria-selected={filter === 'testing'} className={`st-testing${filter === 'testing' ? ' on' : ''}`} onClick={() => setFilter((f) => (f === 'testing' ? 'all' : 'testing'))}>
-                  <BubblingFlask /> Testing <span>{inIntent.filter((c) => c.testing).length}</span>
+                  <FlaskConical size={13} aria-hidden="true" /> Testing <span>{inIntent.filter((c) => c.testing).length}</span>
                 </button>
                 {pills}
               </div>
@@ -232,18 +232,6 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
       )}
       {list && tenant.warehouseAccess && <DashboardsSection tenantId={tenant.tenantId} tab={kind === 'flow' ? 'flows' : 'campaigns'} />}
     </div>
-  );
-}
-
-/** The Testing filter's flask, with small bubbles rising out of the tube (Nimit, 2026-12-02). Still under reduced motion. */
-function BubblingFlask() {
-  return (
-    <span className="flask-bubbling" aria-hidden="true">
-      <FlaskConical size={13} />
-      <i className="b1" />
-      <i className="b2" />
-      <i className="b3" />
-    </span>
   );
 }
 

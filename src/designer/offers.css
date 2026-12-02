@@ -262,3 +262,5 @@
 .og-line { margin-top: 6px; }
 .og-chips { margin-top: 14px; padding-top: 0; }
 .og-foot { margin-top: 14px; padding-top: 12px; }
+/* Half the space around the separator (Nimit, 2026-12-02): chips → line 7px, line → footer 6px. */
+.og-foot { margin-top: 7px; padding-top: 6px; }
