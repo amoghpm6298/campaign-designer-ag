@@ -45,7 +45,8 @@ const axisTitle = { fill: 'var(--text-muted, #667085)', fontSize: 11, fontWeight
 const INK = { muted: 'var(--text-muted, #667085)', faint: 'var(--text-faint, #98a2b3)', grid: 'var(--border, #e4e7ec)' };
 const tick = { fill: INK.muted, fontSize: 11 };
 /** Series colours in a fixed order (never cycled): the accent, then a contrasting orange, then teal. */
-const SERIES = ['var(--accent, #0a66f0)', '#d9730d', '#0f766e'];
+// The same order as the Overview's group colours (overviewParts.tsx GROUP_COLORS).
+const SERIES = ['var(--accent, #0a66f0)', '#d9730d', '#0f766e', '#7c3aed', '#c2185b', '#5b7a0f'];
 
 /** The value columns of a chart's rows: every column but the axis one. */
 const seriesOf = (rows: Record<string, unknown>[], axis: string) => Object.keys(rows[0] ?? {}).filter((k) => k !== axis);

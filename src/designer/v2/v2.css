@@ -1247,3 +1247,64 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .cc-sec-h { color: var(--accent, #0a66f0); font-size: 13.5px; }
 .cc-sec-h svg { color: var(--accent, #0a66f0); }
 .cc-sec-h span { color: #7ea6e6; }
+
+/* Overview (2026-12-02): what a journey, campaign, offer or benefit opens on. One column, scrolling. */
+.ov-page { height: 100%; overflow-y: auto; padding: 22px 28px 48px; background: var(--bg, #f7f8fa); }
+.ov-page > * { max-width: 1000px; margin-left: auto; margin-right: auto; }
+.ov-note { font-size: 13.5px; color: var(--text-muted, #667085); padding: 18px 0; }
+.ov-note.bad { color: var(--danger, #b42318); }
+.ov-kicker { margin-bottom: 10px; }
+.ov-pill { display: inline-block; font-size: 12px; font-weight: 600; color: var(--text-muted, #475467); background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 6px; padding: 2px 8px; }
+.ov-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; }
+.ov-tile { background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.ov-tile b { font-size: 22px; letter-spacing: -.01em; color: var(--text, #101828); font-variant-numeric: tabular-nums; }
+.ov-tile b.tone-good { color: #067647; }
+.ov-tile b.tone-bad { color: #b42318; }
+.ov-tile span { font-size: 12.5px; color: var(--text-muted, #667085); }
+.ov-tile i { font-style: normal; font-size: 11.5px; color: var(--text-faint, #98a2b3); }
+.ov-sec { margin-top: 26px; }
+.ov-sec h2 { font-size: 15px; margin: 0 0 2px; color: var(--text, #101828); }
+.ov-sub { font-size: 12.5px; color: var(--text-muted, #667085); margin: 0 0 10px; }
+.ov-funnel { background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 12px; padding: 14px 16px; }
+.ov-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text-muted, #475467); margin-bottom: 10px; }
+.ov-legend span, .ov-legend i { display: inline-flex; align-items: center; }
+.ov-legend i { width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.ov-stage { display: grid; grid-template-columns: 90px 1fr 70px 48px; align-items: center; gap: 10px; padding: 5px 0; font-size: 13px; }
+.ov-stage-name { color: var(--text, #101828); }
+.ov-bar { display: flex; height: 14px; gap: 2px; background: var(--surface-sunken, #f2f4f7); border-radius: 4px; overflow: hidden; }
+.ov-seg { height: 100%; min-width: 2px; }
+.ov-seg:first-child { border-radius: 4px 0 0 4px; }
+.ov-stage-n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text, #101828); }
+.ov-stage-pct { text-align: right; font-size: 12px; color: var(--text-faint, #98a2b3); font-variant-numeric: tabular-nums; }
+.ov-table-wrap { margin-top: 10px; overflow-x: auto; background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 12px; }
+.ov-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ov-table th, .ov-table td { padding: 8px 12px; border-bottom: 1px solid var(--border, #e4e7ec); text-align: left; white-space: nowrap; }
+.ov-table tr:last-child td { border-bottom: 0; }
+.ov-table th { font-size: 11.5px; font-weight: 600; color: var(--text-faint, #98a2b3); text-transform: uppercase; letter-spacing: .04em; }
+.ov-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ov-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
+.ov-trends { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.ov-trend { background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 12px; padding: 12px 14px; }
+.ov-trend > b { display: block; font-size: 13px; margin-bottom: 6px; color: var(--text, #101828); }
+.ov-more { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 14px; font-weight: 600; color: var(--text, #101828); background: none; border: 0; padding: 0; cursor: pointer; }
+.ov-more span { font-weight: 400; font-size: 12.5px; color: var(--text-faint, #98a2b3); margin-left: 6px; }
+.ov-design-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+.ov-link { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent, #0a66f0); background: none; border: 0; cursor: pointer; padding: 0; }
+.ov-design { display: block; width: 100%; height: 300px; padding: 0; border: 1px solid var(--border, #e4e7ec); border-radius: 12px; overflow: hidden; background: var(--surface, #fff); cursor: pointer; position: relative; }
+.ov-design:hover { border-color: var(--accent, #0a66f0); box-shadow: 0 2px 10px rgba(10, 102, 240, .12); }
+.ov-design:focus-visible { outline: 2px solid var(--accent, #0a66f0); outline-offset: 2px; }
+.ov-design .cv-canvas { height: 100%; pointer-events: none; }
+
+/* Offers and Benefits: the Overview inline on the detail page, and the Overview · Setup tabs under the header. */
+.od-tabs { display: inline-flex; margin: 4px 0 14px; }
+.ov-inline .ov-sec:first-of-type { margin-top: 20px; }
+.ov-setup { display: block; padding: 14px 16px; border: 1px solid var(--border, #e4e7ec); border-radius: 12px; background: var(--surface, #fff); cursor: pointer; }
+.ov-setup:hover { border-color: var(--accent, #0a66f0); box-shadow: 0 2px 10px rgba(10, 102, 240, .12); }
+.ov-setup:focus-visible { outline: 2px solid var(--accent, #0a66f0); outline-offset: 2px; }
+.ov-setup-in .od-line { margin: 0 0 6px; }
+.ov-setup-in span { font-size: 12.5px; color: var(--text-muted, #667085); }
+/* At laptop widths (1280 with the chat open): tiles on one row, group names wrap instead of the table scrolling. */
+.ov-tiles { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
+.ov-tile b { font-size: 20px; }
+.ov-table td:first-child { white-space: normal; min-width: 140px; }
+.ov-table th, .ov-table td { padding: 8px 10px; }

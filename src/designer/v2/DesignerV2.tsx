@@ -28,7 +28,7 @@ import { mergeEvent, plainText } from './logic';
 import { SourcesContext, sourcesFromEntries } from './Citations';
 import { submittedStage } from './lifecycle';
 import { KIND_LABEL, ROLLOUT_BRIEF, isKind, kindOf, type CampaignKind } from './kind';
-import { AnalyticsPanel } from './AnalyticsView';
+import { OverviewView } from './OverviewView';
 import { NodeDrawer } from './NodeDrawer';
 import { QuestionOverlay } from './QuestionOverlay';
 import { FLAG_LABELS, FLAG_ORDER, type AgentState, type CampaignContext, type CampaignObject, type AnswerItem, type Focus, type V2Event, type V2Turn, type VersionEntry } from './types';
@@ -110,12 +110,13 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
   const kind: CampaignKind = isKind(stores.campaign?.kind) ? stores.campaign!.kind! : isKind(pendingIntent(sessionId)?.kind) ? pendingIntent(sessionId)!.kind! : kindOf(stores.campaign);
   // What the manager reads: an always-on item is a "journey" on screen (kind 'flow' inside; 2026-12-02).
   const noun = kind === 'flow' ? 'journey' : 'campaign';
-  // Canvas or Analytics (kept in the address as ?panel=analytics; ?view= means a view-only link).
-  const [tab, setTabState] = useState<'canvas' | 'analytics'>(() => (new URLSearchParams(location.search).get('panel') === 'analytics' ? 'analytics' : 'canvas'));
-  const setTab = (v: 'canvas' | 'analytics') => {
+  // Overview or Canvas (Nimit, 2026-12-02: open on how it is doing; the design is one tap away). ?panel=canvas opens the
+  // canvas; the old ?panel=analytics opens the Overview. An item still being designed shows the canvas (see showTab).
+  const [tab, setTabState] = useState<'overview' | 'canvas'>(() => (new URLSearchParams(location.search).get('panel') === 'canvas' ? 'canvas' : 'overview'));
+  const setTab = (v: 'overview' | 'canvas') => {
     setTabState(v);
     const u = new URL(location.href);
-    if (v === 'analytics') u.searchParams.set('panel', 'analytics');
+    if (v === 'canvas') u.searchParams.set('panel', 'canvas');
     else u.searchParams.delete('panel');
     history.replaceState(null, '', u);
   };
@@ -269,6 +270,8 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
 
   const send = (text: string, opts: { answers?: Record<string, string>; skipped?: string[]; answerSet?: AnswerItem[]; focus?: Focus; focusLabel?: string; repair?: boolean } = {}) => {
     if (busy || !text.trim() || viewing || locked) return;
+    // A change through chat is watched on the canvas, where its changed steps light up.
+    if (tab !== 'canvas') setTab('canvas');
     const before = stores.campaign;
     const next: V2Turn[] = [
       ...turns,
@@ -513,6 +516,10 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
   const drawerNode = drawerId ? model.nodes.find((n) => n.id === drawerId) : null;
   const drawerBucket = drawerNode ? plan?.buckets.find((b) => b.id === drawerNode.data.lane)?.name ?? 'Everyone else' : '';
   const hasCanvas = model.nodes.length > 0;
+  // Overview exists once it has been submitted (a draft shows only its design, no stats: Nimit, 2026-12-02). The tab
+  // shown is what was chosen, Overview by default, and the canvas while the designer is asking questions over it.
+  const hasOverview = !!submission && !!stores.campaign?.buckets.length && hasCanvas;
+  const showTab: 'overview' | 'canvas' = hasOverview && tab === 'overview' && !formQuestions.length ? 'overview' : 'canvas';
   // The designer's campaign strategy note (its working plan); older campaigns have it as separate notes.
   const strategy: StrategyNote | null = (() => {
     const entries = stores.context?.entries ?? [];
@@ -545,13 +552,13 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
         <div className="cv-title">
           <b title={KIND_LABEL[kind] + ((stores.campaign as { intent?: string } | null)?.intent ? ' · ' + intentLabel((stores.campaign as { intent?: string }).intent, kind) : '')}>{plan?.name || `New ${noun}`}</b>
           <span className="cv-title-tags">
-            {!!stores.campaign?.buckets.length && (
+            {hasOverview && (
               <span className="cv-tabs" role="tablist" aria-label="View">
-                <button role="tab" aria-selected={tab === 'canvas'} className={tab === 'canvas' ? 'on' : ''} onClick={() => setTab('canvas')}>
-                  Canvas
+                <button role="tab" aria-selected={showTab === 'overview'} className={showTab === 'overview' ? 'on' : ''} onClick={() => setTab('overview')}>
+                  Overview
                 </button>
-                <button role="tab" aria-selected={tab === 'analytics'} className={tab === 'analytics' ? 'on' : ''} onClick={() => setTab('analytics')}>
-                  Analytics
+                <button role="tab" aria-selected={showTab === 'canvas'} className={showTab === 'canvas' ? 'on' : ''} onClick={() => setTab('canvas')}>
+                  Canvas
                 </button>
               </span>
             )}
@@ -824,9 +831,21 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
       <SourcesContext.Provider value={sources}>
       <div className="cv-main">
         <section className="cv-stage">
-          {/* Analytics: the designer's KPI and charts, run on the bank's data (the canvas stays one click away). */}
-          {tab === 'analytics' ? (
-            <AnalyticsPanel sessionId={sessionId} tenantId={tenant.tenantId} kind={kind} busy={busy} onAsk={() => send(`Write the analytics for this ${noun}: the KPI and the charts that show whether it works.`)} />
+          {/* Overview: how it is doing (funnel by group, against control, trends), and a picture of the design. */}
+          {showTab === 'overview' ? (
+            <OverviewView
+              sessionId={sessionId}
+              tenantId={tenant.tenantId}
+              kind={kind}
+              busy={busy}
+              onAsk={() => send(`Write the analytics for this ${noun}: the KPI and the charts that show whether it works.`)}
+              onOpenDesign={() => setTab('canvas')}
+              design={
+                hasCanvas ? (
+                  <CampaignCanvas preview tenantId={tenant.tenantId} campaign={plan} context={shown.context} changed={new Set<string>()} focus={null} bankName={(tenant.issuer || tenant.displayName).replace(/\s*\(.*?\)\s*/g, '').trim()} links={links} logos={logos} trend={trend} offers={offers} products={products} fields={fields} smsFallback={smsFallback} />
+                ) : null
+              }
+            />
           ) : (
           <>
           {/* Nothing floats over the canvas: the offer spend is on the entry card (and opens the full working); Strategy is in the header. */}

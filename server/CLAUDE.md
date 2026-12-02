@@ -397,3 +397,14 @@ savings variant). Current accounts not yet.
   (⋯ menu, `server/rollout.ts`, `ROLLOUT_BRIEF` in `src/designer/v2/kind.ts`): the designer removes control groups,
   keeps each test's winner, changes nothing else; a live item goes through a changed copy. The flag clears.
 - Tested with real models across 12 scenarios (both ways in, both kinds, roll-out, the Events and Journeys agents).
+
+## Overview first (2026-12-02)
+A submitted journey or campaign opens on **Overview** (tabs Overview · Canvas): headline numbers, a funnel
+(Joined → Reached → Opened → Clicked → Converted) split by bucket, each bucket against its control group, two trend
+lines (a journey: joiners a week and each week's conversion rate; a campaign: conversions building up against
+control), the designer's own charts under "More charts", and a small read-only canvas (`CampaignCanvas preview`)
+that opens the full canvas. A live offer or benefit opens on Overview · Setup the same way (offer: given → opted in →
+earned, split by the item that gave it; benefit: holders → earned, split by card, whole months only). Fixed code from
+the results tables, no model call: `server/itemOverview.ts`, `server/incentiveOverview.ts`, shared pieces in
+`src/designer/v2/overviewParts.tsx`. A draft shows only its setup, no stats (by request). Sending a chat message
+switches to the canvas.

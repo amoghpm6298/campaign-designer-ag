@@ -267,6 +267,7 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
         {editForm && <div className="cd-page od-edit">{editForm}</div>}
         <OfferDetail
           offer={current}
+          tenantId={tenantId}
           bankName={tenant.displayName}
           cards={cardsOf(current)}
           costText={costText(current)}

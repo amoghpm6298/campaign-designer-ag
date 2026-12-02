@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { ChevronLeft, MessageSquare } from 'lucide-react';
 import { fmtDate } from '../time';
+import { IncentiveOverview } from './IncentiveOverview';
 import type { Offer } from '../OffersView';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -74,6 +75,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 export function OfferDetail(props: {
   offer: Offer;
+  /** The bank, for the Overview's results. */
+  tenantId: string;
   bankName: string;
   cards: string[];
   costText: string;
@@ -91,6 +94,10 @@ export function OfferDetail(props: {
   const o = props.offer;
   const s = (o.spec ?? null) as Spec | null;
   const [approving, setApproving] = useState(false);
+  // Overview (how it is doing) or Setup (its terms). A draft has only its setup: no stats (Nimit, 2026-12-02).
+  const hasOverview = o.status !== 'draft';
+  const [tab, setTab] = useState<'overview' | 'setup'>('overview');
+  const showSetup = !hasOverview || tab === 'setup';
   const [err, setErr] = useState<string | null>(null);
   const lane = laneOf(o);
   const groups: any[][] = s?.transactionEligibility?.groups ?? [];
@@ -160,6 +167,35 @@ export function OfferDetail(props: {
         {err && <div className="oa-error">{err}</div>}
       </div>
 
+      {hasOverview && (
+        <div className="cv-tabs od-tabs" role="tablist" aria-label="View">
+          <button role="tab" aria-selected={!showSetup} className={!showSetup ? 'on' : ''} onClick={() => setTab('overview')}>
+            Overview
+          </button>
+          <button role="tab" aria-selected={showSetup} className={showSetup ? 'on' : ''} onClick={() => setTab('setup')}>
+            Setup
+          </button>
+        </div>
+      )}
+
+      {!showSetup && (
+        <IncentiveOverview
+          id={o.id}
+          tenantId={props.tenantId}
+          onOpenSetup={() => setTab('setup')}
+          setup={
+            <div className="ov-setup-in">
+              <p className="od-line">“{o.offerLine}”</p>
+              <span>
+                {props.costText} · {props.cards.join(', ') || 'All cards'} · {fmtDate(o.validFrom)} to {fmtDate(o.validTo)}
+              </span>
+            </div>
+          }
+        />
+      )}
+
+      {showSetup && (
+        <>
       <section className="od-sec">
         <h2>Basic details</h2>
         <dl className="od-grid">
@@ -192,7 +228,7 @@ export function OfferDetail(props: {
         </dl>
       </section>
 
-      <section className="od-sec">
+        <section className="od-sec">
         <h2>Eligibility criteria</h2>
         <h3>Customer eligibility</h3>
         <p>{props.cards[0] === 'All cards' ? 'Every cardholder.' : props.cards[0] === 'All savings accounts' ? 'Every savings account holder.' : props.cards[0] === 'All debit cards' ? 'Every debit cardholder.' : `Holders of ${props.cards.join(', ')}.`}</p>
@@ -249,7 +285,7 @@ export function OfferDetail(props: {
         {(o.eligibility.length > 0 || o.requires.length > 0) && <p className="od-muted">Also checked: {[...o.requires, ...o.eligibility].map(props.ruleText).join('; ')}</p>}
       </section>
 
-      <section className="od-sec">
+        <section className="od-sec">
         <h2>Offer calculation</h2>
         <p>{s ? calcText(s) : o.mechanic}</p>
         {s?.usageLimits?.length > 0 && (
@@ -263,13 +299,13 @@ export function OfferDetail(props: {
         {s?.posting && <p className="od-muted">{s.posting.enabled === false ? 'Shown to the customer only; nothing is credited.' : s.posting.mode === 'IMMEDIATELY' ? 'Credited immediately.' : `Credited ${s.posting.daysAfter} days after the ${String(s.posting.trigger ?? '').toLowerCase().replace('_', ' ')}${s.posting.expiryDays ? `; points expire after ${s.posting.expiryDays} days` : ''}.`}</p>}
       </section>
 
-      <section className="od-sec">
+        <section className="od-sec">
         <h2>Cost to the bank</h2>
         <p>{props.costText}</p>
         <p className="od-muted">At most {inr(o.maxCostPerCustomer)} for one customer. Each journey and campaign that uses it works out its own spend.</p>
       </section>
 
-      <section className="od-sec">
+        <section className="od-sec">
         <h2>Used in</h2>
         {props.usedIn.length ? (
           <ul className="od-used">
@@ -287,7 +323,7 @@ export function OfferDetail(props: {
         )}
       </section>
 
-      <section className="od-sec">
+        <section className="od-sec">
         <h2>Full terms</h2>
         <p>{o.terms}</p>
         {o.updatedAt && (
@@ -297,6 +333,8 @@ export function OfferDetail(props: {
           </p>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

@@ -51,6 +51,8 @@ function CvEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, target
 const cvEdgeTypes = { cv: CvEdge };
 
 interface Props {
+  /** A small read-only picture of the design (the Overview's "The design"): fitted whole, no controls, no panning. */
+  preview?: boolean;
   /** The bank, for the trigger event's counts on the entry card. */
   tenantId?: string;
   campaign: CampaignObject | null | undefined;
@@ -87,7 +89,7 @@ interface Props {
   smsFallback?: boolean;
 }
 
-function Inner({ campaign, context, changed, focus, onOpenNode, edit, onPaneClick, bankName, links, offers, products, fields, smsFallback, cost }: Props) {
+function Inner({ campaign, context, changed, focus, onOpenNode, edit, onPaneClick, bankName, links, offers, products, fields, smsFallback, cost, preview }: Props) {
   const measured = useRef<Record<string, number>>({});
   const [tick, setTick] = useState(0);
   const model = useMemo(() => buildCanvasModel(campaign, context, changed, measured.current),
@@ -186,7 +188,7 @@ function Inner({ campaign, context, changed, focus, onOpenNode, edit, onPaneClic
     }
     if (shape && shape !== lastShape.current) {
       lastShape.current = shape;
-      requestAnimationFrame(openTop);
+      requestAnimationFrame(preview ? () => rf.fitView({ padding: 0.06, maxZoom: 0.7 }) : openTop);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, nodes, shape, rf]);
@@ -223,15 +225,16 @@ function Inner({ campaign, context, changed, focus, onOpenNode, edit, onPaneClic
       edgeTypes={cvEdgeTypes}
       nodesDraggable={false}
       nodesConnectable={false}
-      minZoom={0.15}
+      minZoom={preview ? 0.02 : 0.15}
       maxZoom={1.6}
-      onNodeClick={(_, n) => !edit?.editingId && (n.data as CdNodeData).kind === 'send' && onOpenNode?.(n.id)}
+      onNodeClick={(_, n) => !preview && !edit?.editingId && (n.data as CdNodeData).kind === 'send' && onOpenNode?.(n.id)}
       onPaneClick={onPaneClick}
       proOptions={{ hideAttribution: true }}
+      {...(preview ? { panOnDrag: false, zoomOnScroll: false, zoomOnPinch: false, zoomOnDoubleClick: false, preventScrolling: false, elementsSelectable: false } : {})}
     >
       <Background gap={16} size={1} />
-      <Controls showInteractive={false} position="bottom-left" />
-      <MiniMap
+      {!preview && <Controls showInteractive={false} position="bottom-left" />}
+      {!preview && <MiniMap
         pannable
         zoomable
         position="bottom-right"
@@ -239,7 +242,7 @@ function Inner({ campaign, context, changed, focus, onOpenNode, edit, onPaneClic
         nodeColor={(n) => ((n.data as CdNodeData).changed ? '#027a48' : (MINI[(n.data as CdNodeData).kind] ?? '#d0d5dd'))}
         nodeStrokeWidth={0}
         maskColor="rgba(228, 231, 236, 0.55)"
-      />
+      />}
     </ReactFlow>
   );
 }

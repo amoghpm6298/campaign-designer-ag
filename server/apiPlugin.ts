@@ -449,6 +449,26 @@ export function agentApiPlugin(): Plugin {
             }
           }
           // What the campaign's offers may cost, worked out by code (never stored).
+          // The Overview of an offer or benefit (server/incentiveOverview.ts).
+          if (url === '/api/incentives/overview' && req.method === 'GET') {
+            const O = await load('incentiveOverview.ts');
+            const q = new URL(req.url ?? '', 'http://x').searchParams;
+            try {
+              return send(res, 200, (O.incentiveOverview as (i: string, t: string) => unknown)(q.get('id') ?? '', q.get('tenantId') ?? ''));
+            } catch (e) {
+              return send(res, 400, { error: (e as Error).message });
+            }
+          }
+          // The Overview of a journey or campaign: funnel by bucket, against control, trends (server/itemOverview.ts).
+          if (url === '/api/campaign/overview' && req.method === 'GET') {
+            const O = await load('itemOverview.ts');
+            const q = new URL(req.url ?? '', 'http://x').searchParams;
+            try {
+              return send(res, 200, (O.itemOverview as (s: string, t: string) => unknown)(q.get('sessionId') ?? '', q.get('tenantId') ?? ''));
+            } catch (e) {
+              return send(res, 400, { error: (e as Error).message });
+            }
+          }
           if (url === '/api/campaign/cost' && req.method === 'GET') {
             const files = await load('campaignFiles.ts');
             const C = await load('costModel.ts');
