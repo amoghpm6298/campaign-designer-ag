@@ -4,7 +4,7 @@ import type { Capabilities, KnowledgeBase, Tenant } from './types';
 
 /**
  * '/api/x' under the app's base path. Base is '/' locally and
- * '/smartengagev2/' when hosted under a sub-path (`vite --base`).
+ * '/smartengage/v2/' when hosted under a sub-path (`vite --base`).
  */
 export const apiUrl = (path: string) => import.meta.env.BASE_URL.replace(/\/$/, '') + path;
 
