@@ -288,3 +288,4 @@
 .pp-opt.active { background: var(--surface-sunken, #f2f4f7); }
 .pp-opt.on { color: var(--accent, #0a66f0); font-weight: 600; }
 .pp-check { width: 14px; display: inline-flex; flex: none; }
+.pp-count { color: var(--text-faint, #98a2b3); font-weight: 400; font-variant-numeric: tabular-nums; }

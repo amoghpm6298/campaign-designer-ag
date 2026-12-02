@@ -1224,6 +1224,22 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .cc-foot { margin-top: 14px; padding-top: 12px; }
 .cc-lineage { margin-top: 10px; }
 .cc-head + .cc-line { margin-top: 6px; }
-.cc-chips:empty, .og-chips:empty { display: none; }
 /* Half the space around the separator (Nimit, 2026-12-02): chips → line 7px, line → footer 6px. */
 .cc-foot { margin-top: 7px; padding-top: 6px; }
+
+/* Cards of even height (Nimit, 2026-12-02): the name on one line with "…", the brief always two lines tall. */
+.cc-head { align-items: center; }
+.cc-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cc-head .cc-flask { flex: none; margin-left: -6px; }
+.cc-line { min-height: calc(2 * 1.55em); }
+.cc-chips, .og-chips { min-height: 22px; }
+
+/* Group by use case (2026-12-02): a quiet toggle in the filter bar; sections headed by the use case. No tab on cards. */
+.fb-toggle { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12.5px; line-height: 20px; color: var(--text-muted, #667085); background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 6px; padding: 2px 9px; cursor: pointer; white-space: nowrap; }
+.fb-toggle:hover { border-color: var(--border-strong, #d0d5dd); color: var(--text, #101828); }
+.fb-toggle.on { border-color: #a9bfe9; background: #f3f7ff; color: #3e5f9e; }
+.cc-card { margin-top: 0; }
+.cc-sec { margin-bottom: 22px; }
+.cc-sec-h { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--text, #101828); margin: 6px 0 10px; }
+.cc-sec-h svg { color: #3e5f9e; }
+.cc-sec-h span { font-size: 11.5px; font-weight: 600; color: var(--text-faint, #98a2b3); }

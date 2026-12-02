@@ -300,7 +300,9 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
     <button key={o.id} className={`og-card ${o.status}`} onClick={() => setOpenId(o.id)}>
       {/* Name and status on one line; the type and the cards together below the line customers read. */}
       <span className="og-head">
-        <b className="og-name">{o.label}</b>
+        <b className="og-name" title={o.label}>
+          {o.label}
+        </b>
         <span className={`og-status ${o.status}`}>{STATUS[o.status]}</span>
       </span>
       <span className="og-line">{o.offerLine}</span>
@@ -310,7 +312,7 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
             className={`of-type tap${typeF === laneOf(o) ? ' on' : ''}`}
             role="button"
             tabIndex={0}
-            title={typeF === laneOf(o) ? 'Show every type' : `Show only ${laneOf(o)}`}
+            title={`${windowLabel(o) ? `${windowLabel(o)}. ` : ''}${typeF === laneOf(o) ? 'Tap to show every type' : `Tap to show only ${laneOf(o)}`}`}
             onClick={(e) => (e.stopPropagation(), setTypeF((t) => (t === laneOf(o) ? null : laneOf(o)!)))}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -322,7 +324,7 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
             {laneOf(o)}
           </span>
         )}
-        {windowLabel(o) && <span className="of-type">{windowLabel(o)}</span>}
+        {/* The timing ("Opt-in · 7 days each") is on the type chip's hover: one row of chips, cards of even height. */}
         {/* The first product and "+N more", named on hover (2026-12-02: same as Journeys and Campaigns cards). */}
         {cardsOf(o).slice(0, 1).map((c) => (
           <span key={c} className="of-logo">
@@ -398,11 +400,18 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
                 setLineF((l?.line ?? 'credit_card') as Line);
                 setCardF(v);
               }}
-              groups={LINES.filter((l) => logos.some((x) => (x.line ?? 'credit_card') === l)).map((l) => ({
-                title: LINE_TITLE[l],
-                all: { id: `line:${l}`, label: `All ${LINE_TITLE[l].toLowerCase()}` },
-                items: logos.filter((x) => (x.line ?? 'credit_card') === l && x.status !== 'retired').map((x) => ({ id: x.logo_id, label: shortLogoName(x.name) })),
-              }))}
+              allCount={mineAll.length}
+              groups={LINES.filter((l) => logos.some((x) => (x.line ?? 'credit_card') === l)).map((l) => {
+                const ofLine = mineAll.filter((o) => lineOfOffer(o) === l);
+                return {
+                  title: LINE_TITLE[l],
+                  all: { id: `line:${l}`, label: `All ${LINE_TITLE[l].toLowerCase()}`, count: ofLine.length },
+                  // An offer for all of a type counts under each of its products, as the filter shows it.
+                  items: logos
+                    .filter((x) => (x.line ?? 'credit_card') === l && x.status !== 'retired')
+                    .map((x) => ({ id: x.logo_id, label: shortLogoName(x.name), count: ofLine.filter((o) => !o.scope || 'all' in o.scope || o.scope.logos.includes(x.logo_id)).length })),
+                };
+              })}
             />
           </div>
         </div>

@@ -189,7 +189,7 @@
 .ag-send:disabled { opacity: 0.4; cursor: default; }
 
 /* ---------- a page's sections: the latest items, then dashboards ---------- */
-.pg-see-all { display: flex; justify-content: flex-start; margin-top: 12px; }
+.pg-see-all { display: flex; justify-content: center; margin-top: 16px; }
 .pg-see-all button, .db-ask {
   display: inline-flex;
   align-items: center;

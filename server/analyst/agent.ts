@@ -623,10 +623,18 @@ const defaultRequest: RequestFn = async ({ tenant }, id, name, kind, change) => 
   return { kind, id: target, name: copyName, state: 'building', ...(target !== id ? { copyOf: id } : {}) };
 };
 
-/** Words that report a change as made. */
-export const CLAIMS_CHANGE = /\b(done|undone|undid|restored|renamed|changed|updated|added|created|removed|retired|deleted|reverted|reverts|is now|are now|back to)\b/i;
+/**
+ * A reply that says it made a change: "I've updated…", "Done.", "…has been removed", "…is now live". Not a mention of a
+ * past change in what it reports ("a value your team has changed from the default"): that misfire (2026-12-02) threw
+ * away a correct read-only answer and made the agent open with "Nothing was changed".
+ */
+export const CLAIMS_CHANGE = /(\bI(?:'ve| have)?(?: now| just)? (?:changed|updated|added|created|removed|retired|deleted|renamed|restored|undone|undid|reverted|edited|set)\b|^\s*(?:done|undone)\b|\b(?:is|are) now (?:live|retired|back in use|removed)\b|\b(?:has|have) been (?:changed|updated|added|created|removed|retired|deleted|renamed|restored|undone|reverted|edited)\b)/im;
 /** A reply that says plainly nothing was done (a refusal, "I can't retire it"): it claims no change, whatever words it uses. */
 export const SAYS_NOTHING_DONE = /\b(can't|cannot|can not|couldn't|could not|isn't something|not something I|won't|didn't|did not|haven't|hasn't|have not|has not|wasn't|was not|not (been )?added|isn't an event|not an event|unable to|nothing (was|has been|is) (changed|done)|not (changed|removed|retired|deleted|done))\b/i;
+/** The person asked for a change (an instruction), not a question: only then can a reply wrongly claim one. */
+export const ASKS_FOR_CHANGE = (text: string) =>
+  !/^\s*(what|which|how|why|who|when|where|is|are|was|were|do|does|did|can i see|show|list|tell me|explain|any)\b/i.test(text) &&
+  /\b(add|change|edit|update|remove|delete|retire|unretire|undo|restore|rename|set|make|fix|replace|put back|revert|correct|create)\b/i.test(text);
 
 // ---------- the turn ----------
 let streamImpl: typeof streamClaude = streamClaude;
@@ -704,9 +712,9 @@ export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | 
         if (!uses.length) {
           // On the Ops tabs a change is live, so saying "done" without making it is the worst failure: it happened
           // (a rename and an undo were reported done with no tool call). Send the agent back once to make it, or say it didn't.
-          if (isOpsTab(tab) && !claimChecked && !triedChange && !answer.changes!.length && CLAIMS_CHANGE.test(answer.text) && !SAYS_NOTHING_DONE.test(answer.text)) {
+          if (isOpsTab(tab) && ASKS_FOR_CHANGE(text) && !claimChecked && !triedChange && !answer.changes!.length && CLAIMS_CHANGE.test(answer.text) && !SAYS_NOTHING_DONE.test(answer.text)) {
             claimChecked = true;
-            messages.push({ role: 'user', content: 'You said something was changed, undone or restored, but no change was made in this turn: nothing is saved yet. Call the tool now (make_change, undo_change or restore_version), then answer. If you did not mean to change anything, give your answer again in plain words for the person, saying nothing was changed and why. Never mention tools, tool names or this check: the person never sees them.' });
+            messages.push({ role: 'user', content: 'You said something was changed, undone or restored, but no change was made in this turn: nothing is saved yet. Call the tool now (make_change, undo_change or restore_version), then answer. If you did not mean to change anything, give the same answer again, word for word as you would have, and do not comment on whether anything was changed. Never mention tools, tool names or this check: the person never sees them.' });
             answer.text = '';
             // A step clears the words already streamed, so the screen doesn't keep the unbacked "done".
             yield { type: 'step', label: 'Making sure the change is saved' };

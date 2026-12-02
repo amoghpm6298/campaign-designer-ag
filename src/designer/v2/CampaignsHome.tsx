@@ -3,7 +3,7 @@
 // component, filtered by kind. Opening a card loads its campaign and its chat from the
 // server, exactly as it was left.
 import { useEffect, useState } from 'react';
-import { FlaskConical, Plus, Repeat, X } from 'lucide-react';
+import { FlaskConical, LayoutList, Plus, Repeat, X } from 'lucide-react';
 import { ProductPicker } from '../ProductPicker';
 import { apiUrl } from '../api';
 import { fetchLogos, scopeNames, type LogoView } from './api';
@@ -13,7 +13,7 @@ import { IntentModal, LOOK } from './IntentModal';
 import { DashboardsSection } from '../analyst/Dashboards';
 import '../offers.css';
 
-import { intentLabel, type CampaignIntent, type IntentChoice } from './intent';
+import { INTENTS, intentLabel, type CampaignIntent, type IntentChoice } from './intent';
 import { KIND_LABEL, KIND_PLURAL, type CampaignKind } from './kind';
 import './v2.css';
 
@@ -92,6 +92,25 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
   // Tapping a card's scope chip shows only that card logo; tapping it again shows all.
   const [logoFilter, setLogoFilter] = useState<string | null>(null);
   const [logos, setLogos] = useState<LogoView[]>([]);
+  // Group by use case (Nimit, 2026-12-02): off by default, so no use-case label on any card; on, the cards fall into
+  // sections headed by their use case. Remembered in this browser.
+  const groupKey = `cd.groupByUseCase.${kind}`;
+  const [grouped, setGrouped] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(groupKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleGrouped = () =>
+    setGrouped((g) => {
+      try {
+        localStorage.setItem(groupKey, g ? '0' : '1');
+      } catch {
+        /* private window: still works for this visit */
+      }
+      return !g;
+    });
   /** The page shows the latest 6; "See all" shows every one, with the filters. */
   const [all, setAll] = useState(false);
   const [reloads, setReloads] = useState(0);
@@ -105,7 +124,6 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
     fetchLogos(tenant.tenantId).then(setLogos).catch(() => setLogos([]));
   }, [tenant.tenantId]);
   const toggleLogo = (id: string) => setLogoFilter((cur) => (cur === id ? null : id));
-  const toggleIntent = (k: CampaignIntent) => setIntentFilter((cur) => (cur === k ? null : k));
   useEffect(() => {
     let live = true;
     setList(null);
@@ -118,8 +136,9 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
     };
   }, [tenant.tenantId, kind, reloads]);
 
-  const inIntent = (list ?? [])
-    .filter((c) => !intentFilter || (c.intent ?? 'other') === intentFilter)
+  // Every item with the use-case filter applied (the Product dropdown counts within it).
+  const byIntent = (list ?? []).filter((c) => !intentFilter || (c.intent ?? 'other') === intentFilter);
+  const inIntent = byIntent
     // A logo filter keeps items scoped to that logo, and those for all cards.
     .filter((c) => !logoFilter || !c.scope || 'all' in c.scope || c.scope.logos.includes(logoFilter));
   // The use case being filtered on, as a chip with × (only while it is on). The product is the dropdown.
@@ -137,9 +156,13 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
     <ProductPicker
       value={logoFilter ?? 'all'}
       onChange={(v) => setLogoFilter(v === 'all' ? null : v)}
+      allCount={byIntent.length}
       groups={LINE_NAMES.filter(([l]) => logos.some((x) => (x.line ?? 'credit_card') === l)).map(([l, title]) => ({
         title,
-        items: logos.filter((x) => (x.line ?? 'credit_card') === l && x.status !== 'retired').map((x) => ({ id: x.logo_id, label: scopeNames({ logos: [x.logo_id] }, logos)?.[0] ?? x.name })),
+        // Counted the way the filter works: items for that product, plus those for all products.
+        items: logos
+          .filter((x) => (x.line ?? 'credit_card') === l && x.status !== 'retired')
+          .map((x) => ({ id: x.logo_id, label: scopeNames({ logos: [x.logo_id] }, logos)?.[0] ?? x.name, count: byIntent.filter((c) => !c.scope || 'all' in c.scope || c.scope.logos.includes(x.logo_id)).length })),
       }))}
     />
   );
@@ -230,16 +253,42 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
                 </div>
                 <div className="fb-right">
                   {pills}
+                  <button className={`fb-toggle${grouped ? ' on' : ''}`} aria-pressed={grouped} onClick={toggleGrouped} title={grouped ? 'Show one list' : 'Split the list into sections by use case'}>
+                    <LayoutList size={13} aria-hidden="true" /> Group by use case
+                  </button>
                   {productSelect}
                 </div>
               </div>
-              <div className="cv-grid cc-grid">
-                {(capped ? shown.slice(0, 6) : shown).map((c) => (
-                  <CampaignCard key={c.sessionId} c={c} kind={kind} onOpen={onOpen} onIntent={toggleIntent} intentOn={!!intentFilter} logos={logos} onLogo={toggleLogo} logoOn={logoFilter} />
-                ))}
-              </div>
+              {grouped ? (
+                // One section per use case, in the order the new-item popup lists them, Custom last; all items, no "See all".
+                // "Custom" (other) last: it is the catch-all.
+                [...INTENTS.map((x) => x.key).filter((k) => k !== 'other'), 'other' as CampaignIntent]
+                  .map((k) => {
+                    const items = shown.filter((c) => ((c.intent ?? 'other') as CampaignIntent) === k);
+                    if (!items.length) return null;
+                    const { Icon } = LOOK[k] ?? LOOK.other;
+                    return (
+                      <section key={k} className="cc-sec">
+                        <h2 className="cc-sec-h">
+                          <Icon size={15} aria-hidden="true" /> {intentLabel(k, kind)} <span>{items.length}</span>
+                        </h2>
+                        <div className="cv-grid cc-grid">
+                          {items.map((c) => (
+                            <CampaignCard key={c.sessionId} c={c} kind={kind} onOpen={onOpen} logos={logos} onLogo={toggleLogo} logoOn={logoFilter} />
+                          ))}
+                        </div>
+                      </section>
+                    );
+                  })
+              ) : (
+                <div className="cv-grid cc-grid">
+                  {(capped ? shown.slice(0, 6) : shown).map((c) => (
+                    <CampaignCard key={c.sessionId} c={c} kind={kind} onOpen={onOpen} logos={logos} onLogo={toggleLogo} logoOn={logoFilter} />
+                  ))}
+                </div>
+              )}
               {!shown.length && <div className="cv-home-empty small">No {noun}s here.</div>}
-              {capped && (
+              {capped && !grouped && (
                 <div className="pg-see-all">
                   <button onClick={() => setAll(true)}>See all {shown.length}</button>
                 </div>
@@ -273,9 +322,7 @@ export function CampaignView({ knowledge, tenant, sessionId, onBack }: { knowled
  * line, the brief in two lines, the products as small chips (each taps to filter), then dates and the last edit in a
  * footer. The use case is a tab on the card's top edge, at the left.
  */
-function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logoOn }: { c: CampaignSummary; kind: CampaignKind; onOpen: (id: string) => void; onIntent: (k: CampaignIntent) => void; intentOn: boolean; logos: LogoView[]; onLogo: (id: string) => void; logoOn: string | null }) {
-  const key = (c.intent ?? 'other') as CampaignIntent;
-  const { Icon } = LOOK[key] ?? LOOK.other;
+function CampaignCard({ c, kind, onOpen, logos, onLogo, logoOn }: { c: CampaignSummary; kind: CampaignKind; onOpen: (id: string) => void; logos: LogoView[]; onLogo: (id: string) => void; logoOn: string | null }) {
   // A chip inside the card's button: a filter of its own, so it stops the card opening.
   const tap = (fn: () => void) => ({
     role: 'button' as const,
@@ -301,24 +348,22 @@ function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logo
         : 'Dates not set';
   return (
     <button className={`cc-card st-${c.state}`} onClick={() => onOpen(c.sessionId)}>
-      {/* The use case sits on the card's top edge, at the left: a tab of its own, not squeezed in with the products. */}
-      <span className={`cc-intent${intentOn ? ' on' : ''}`} title={intentOn ? 'Show every use case' : `Show only ${intentLabel(key, kind)}`} {...tap(() => onIntent(key))}>
-        <Icon size={12} aria-hidden="true" />
-        {intentLabel(key, kind)}
-      </span>
+      {/* No use-case label on the card (Nimit, 2026-12-02): "Group by use case" makes it a section header instead. */}
       <span className="cc-head">
-        <b className="cc-name">
+        {/* One line, "…" when long, the full name on hover (Nimit, 2026-12-02: cards of even height). */}
+        <b className="cc-name" title={c.name}>
           {c.name}
-          {/* In experiment mode: just the flask, named on hover (Nimit, 2026-12-02). */}
-          {c.testing && (
-            <span className="cc-flask" title="Testing: a control group or an A/B test. Roll it out to everyone from its menu once it has proved itself." aria-label="Testing" role="img">
-              <FlaskConical size={14} aria-hidden="true" />
-            </span>
-          )}
         </b>
+        {/* In experiment mode: just the flask, named on hover; outside the name so a long one can't cut it off. */}
+        {c.testing && (
+          <span className="cc-flask" title="Testing: a control group or an A/B test. Roll it out to everyone from its menu once it has proved itself." aria-label="Testing" role="img">
+            <FlaskConical size={14} aria-hidden="true" />
+          </span>
+        )}
         <span className={`cv-camp-status st-${c.state}`}>{STATES_BY_KIND[kind].find((x) => x.key === c.state)?.label ?? c.state}</span>
       </span>
-      {c.ask && <span className="cc-line">{c.ask}</span>}
+      {/* Always there (two lines), so every card in a row is the same height. */}
+      <span className="cc-line">{c.ask}</span>
       {/* No lineage on cards (Nimit, 2026-12-02): journeys and campaigns are independent items. */}
       <span className="cc-chips">
         {c.scope &&

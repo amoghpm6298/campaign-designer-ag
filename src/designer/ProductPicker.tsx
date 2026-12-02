@@ -7,15 +7,15 @@ import { Check, ChevronDown } from 'lucide-react';
 export interface PickerGroup {
   title: string;
   /** "All credit cards", when the page filters by a whole type (Benefits and Offers). */
-  all?: { id: string; label: string };
-  items: { id: string; label: string }[];
+  all?: { id: string; label: string; count?: number };
+  items: { id: string; label: string; count?: number }[];
 }
 
-export function ProductPicker({ value, groups, onChange, allLabel = 'All products' }: { value: string; groups: PickerGroup[]; onChange: (id: string) => void; allLabel?: string }) {
+export function ProductPicker({ value, groups, onChange, allLabel = 'All products', allCount }: { value: string; groups: PickerGroup[]; onChange: (id: string) => void; allLabel?: string; allCount?: number }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const box = useRef<HTMLDivElement>(null);
-  const flat = [{ id: 'all', label: allLabel }, ...groups.flatMap((g) => [...(g.all ? [g.all] : []), ...g.items])];
+  const flat: { id: string; label: string; count?: number }[] = [{ id: 'all', label: allLabel, count: allCount }, ...groups.flatMap((g) => [...(g.all ? [g.all] : []), ...g.items])];
   const label = flat.find((o) => o.id === value)?.label ?? allLabel;
 
   useEffect(() => {
@@ -44,7 +44,7 @@ export function ProductPicker({ value, groups, onChange, allLabel = 'All product
   };
 
   let i = 0;
-  const row = (o: { id: string; label: string }, sub = false) => {
+  const row = (o: { id: string; label: string; count?: number }, sub = false) => {
     const n = i++;
     return (
       <button
@@ -59,6 +59,7 @@ export function ProductPicker({ value, groups, onChange, allLabel = 'All product
       >
         <span className="pp-check">{o.id === value && <Check size={13} aria-hidden="true" />}</span>
         {o.label}
+        {o.count !== undefined && <span className="pp-count">({o.count})</span>}
       </button>
     );
   };

@@ -280,3 +280,9 @@
 .fb-bar { gap: 8px; }
 .fb-bar .fb-product select { max-width: 160px; text-overflow: ellipsis; }
 .fb-right { gap: 6px; }
+
+.og-head { align-items: center; }
+.og-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.og-line { min-height: calc(2 * 1.55em); }
+.og-chips { flex-wrap: nowrap; overflow: hidden; }
+.og-chips > * { flex: none; }

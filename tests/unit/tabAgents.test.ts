@@ -236,3 +236,18 @@ describe('extras', () => {
     expect(Array.isArray(r.campaigns)).toBe(true);
   });
 });
+
+describe('a read-only answer is never treated as a claimed change (2026-12-02)', () => {
+  it('reporting a past change by the team is not a claim; a question never triggers the check', async () => {
+    const { ASKS_FOR_CHANGE } = await import('../../server/analyst/agent');
+    const answer = "Here's what's set for WhatsApp preferences: … Quiet hours: 22:00–08:00, a value your team has changed from the original default.";
+    expect(CLAIMS_CHANGE.test(answer)).toBe(false);
+    expect(ASKS_FOR_CHANGE('What are my whsapp preferences?')).toBe(false);
+    expect(ASKS_FOR_CHANGE('What did the team change recently?')).toBe(false);
+    expect(ASKS_FOR_CHANGE('Change quiet hours to 21:00–09:00')).toBe(true);
+    expect(ASKS_FOR_CHANGE('Add a link to the EMI conversion page')).toBe(true);
+    // real claims still count
+    expect(CLAIMS_CHANGE.test("I've updated quiet hours to 21:00–09:00.")).toBe(true);
+    expect(CLAIMS_CHANGE.test('The entry has been removed.')).toBe(true);
+  });
+});
