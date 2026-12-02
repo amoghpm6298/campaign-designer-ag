@@ -116,7 +116,7 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
             campaigns pitch them, and other campaigns can cross-sell them when you ask. Each one links to its page from Links.
           </p>
         </div>
-        <button className="of-create" onClick={() => open(blank(), true)}>
+        <button className="of-create hf-cta" onClick={() => open(blank(), true)}>
           Add offering
         </button>
       </div>

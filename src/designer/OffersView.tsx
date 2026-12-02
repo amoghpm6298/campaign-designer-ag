@@ -316,7 +316,7 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
         </div>
         {tenant.incentiveMenu && (
           <div className="of-create-wrap">
-            <button className="of-create-btn" onClick={() => setPicking(true)}>
+            <button className="of-create-btn hf-cta" onClick={() => setPicking(true)}>
               <Plus aria-hidden="true" /> {isBenefit ? 'Create benefit' : 'Create offer'}
             </button>
           </div>

@@ -392,7 +392,7 @@ export function KnowledgeBaseView({ knowledge, seed, overrides, capabilities, on
               and your bank context, and yours to correct.
             </p>
           </div>
-          <button className="cd-btn" onClick={() => startAdd('')}>
+          <button className="cd-btn hf-cta" onClick={() => startAdd('')}>
             Add entry
           </button>
         </div>
@@ -531,7 +531,7 @@ export function KnowledgeBaseView({ knowledge, seed, overrides, capabilities, on
             <h2 className="hf-h2">Your documents</h2>
           </div>
           {visible.length > 0 && (
-            <button className="cd-btn" onClick={() => fileInput.current?.click()} disabled={busy}>
+            <button className="cd-btn hf-cta" onClick={() => fileInput.current?.click()} disabled={busy}>
               {busy ? 'Uploading…' : 'Upload documents'}
             </button>
           )}
@@ -543,7 +543,7 @@ export function KnowledgeBaseView({ knowledge, seed, overrides, capabilities, on
               campaigns, and the agent will use them alongside everything above.
             </p>
             <div className="cd-upload-choice">
-              <button className="cd-btn pri" onClick={() => fileInput.current?.click()}>
+              <button className="cd-btn pri hf-cta" onClick={() => fileInput.current?.click()}>
                 Upload documents
               </button>
               <p className="cd-upload-hint">

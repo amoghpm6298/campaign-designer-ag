@@ -161,7 +161,7 @@
 .of-page > * { flex-shrink: 0; }
 .cv-home { display: flex; flex-direction: column; padding-bottom: 0; }
 .cv-home > * { flex-shrink: 0; }
-.cv-home .cv-btn.cv-home-new { background: #fff; border: 1px solid var(--border, #d0d5dd); color: var(--text, #344054); font-weight: 600; }
+/* "New journey" / "New campaign" are filled blue like every page's create button (2026-12-02): .hf-cta in shell.css. */
 .im-idea { margin: 0 0 4px; font-size: 13.5px; color: var(--text); background: var(--accent-wash); border-radius: 10px; padding: 10px 12px; line-height: 1.5; }
 /* CVP & Offers: the mild create button, and its coming-soon note */
 .of-create-wrap { position: relative; flex: none; }

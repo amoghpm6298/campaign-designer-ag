@@ -89,7 +89,7 @@ export function LinksSection({ tenant }: { tenant: Tenant | null }) {
             change here reaches every campaign. SMS needs a short link from the bank's own whitelisted shortener.
           </p>
         </div>
-        <button className="cd-btn" onClick={() => { setError(null); setEditing({ link: blank(), isNew: true }); }}>
+        <button className="cd-btn hf-cta" onClick={() => { setError(null); setEditing({ link: blank(), isNew: true }); }}>
           Add link
         </button>
       </div>

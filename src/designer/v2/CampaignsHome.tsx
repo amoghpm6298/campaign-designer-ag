@@ -174,7 +174,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
             {list ? ` · ${list.length} ${noun}${list.length === 1 ? '' : 's'}` : ''}
           </p>
         </div>
-        <button className="cv-btn cv-home-new" onClick={() => setChoosing({})}>
+        <button className="cv-btn cv-home-new hf-cta" onClick={() => setChoosing({})}>
           <Plus size={15} /> New {noun}
         </button>
       </header>
@@ -189,7 +189,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
               ? 'A journey runs all the time: say who should join and what they should do, and the designer builds it.'
               : 'A campaign is a one-time push between two dates: say what you want customers to do, and the designer builds it.'}
           </p>
-          <button className="cv-btn cv-home-new" onClick={() => setChoosing({})}>
+          <button className="cv-btn cv-home-new hf-cta" onClick={() => setChoosing({})}>
             <Plus size={15} /> Create your first {noun}
           </button>
         </div>
