@@ -21,7 +21,8 @@ describe('the product list', () => {
   it.runIf(hasYes)('starts with card-focused products whose pages are in Links, and each passes its own checks', () => {
     const refs = listLinks('TEN-YES').map((l) => l.ref);
     const list = productsFor(YES, dir());
-    expect(list.map((p) => p.product_id)).toEqual(['premium_upgrade', 'addon_card', 'loan_on_card', 'balance_transfer', 'card_protection', 'travel_card']);
+    // the card offerings, then (a bank with savings accounts, 2026-12-02) what to sell savings customers
+    expect(list.map((p) => p.product_id)).toEqual(['premium_upgrade', 'addon_card', 'loan_on_card', 'balance_transfer', 'card_protection', 'travel_card', 'fixed_deposit', 'fd_renewal', 'recurring_deposit', 'auto_sweep', 'account_upgrade', 'salary_account']);
     for (const p of list) expect(refs).toContain(p.link);
     for (const p of list) expect(checkProduct(p, signalsFor(YES), refs).problems).toEqual([]);
   });

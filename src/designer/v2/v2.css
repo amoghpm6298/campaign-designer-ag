@@ -1104,7 +1104,10 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .cc-intent { position: absolute; top: -11px; left: 14px; max-width: calc(100% - 28px); display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; line-height: 1.6; padding: 1px 9px; border-radius: 999px; background: #fff; border: 1px solid #dbe4f5; color: #4f6ea8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc-intent svg { flex: none; color: #7d95c4; }
 .cc-product { font-size: 11.5px; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--border, #e4e7ec); color: var(--text-muted, #667085); background: var(--surface, #fff); }
-.cc-intent:hover, .cc-product.tap:hover { filter: brightness(0.96); }
+/* Hover: they're filters, so they light up in the accent blue (not a grey tint). */
+.cc-intent, .cc-product.tap { cursor: pointer; transition: color .12s, border-color .12s, background .12s; }
+.cc-intent:hover, .cc-product.tap:hover { color: var(--accent, #0a66f0); border-color: var(--accent, #0a66f0); background: var(--accent-wash, #eef4ff); }
+.cc-intent:hover svg { color: var(--accent, #0a66f0); }
 .cc-intent.on { border-color: #a9bfe9; background: #f3f7ff; }
 .cc-product.on { border-color: #a9bfe9; background: #f3f7ff; color: #3e5f9e; }
 .cc-intent:focus-visible, .cc-product:focus-visible { outline: 2px solid var(--accent, #0a66f0); outline-offset: 1px; }

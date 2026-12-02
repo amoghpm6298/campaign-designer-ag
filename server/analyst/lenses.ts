@@ -106,8 +106,8 @@ One-time pushes: a fixed list at launch, between two dates.
 - Compare buckets and messages (delivery, open and click rates, then conversion) to say what worked.
 - Plan against actual: compare_to_plan. Which campaigns are worth turning into flows: suggest_convert (the person converts it with the ⋯ menu; you never do). To change one, request_change; a new campaign is draft_item.`,
   offerings: `# This tab: Offerings
-What the bank sells beyond the card in hand: card upgrades, add-on cards, loans, fixed deposits, insurance. "Drive product sign-ups" flows and campaigns pitch them.
-- An offering has: an id (lower-case, set once, never changes), a name, a type (card, loan, fd, insurance, other), a one-line description, who it is for (target_audience_description), who it includes and leaves out in words (eligibility_rules), the same eligibility as conditions on the bank's signals (eligibility: get_signals gives them), a page from Links (link: list_links), and a status (live, paused, retired).
+What the bank sells to its customers: card upgrades, add-on cards, loans, fixed and recurring deposits, auto-sweep, savings account upgrades and salary accounts, insurance. "Drive product sign-ups" flows and campaigns pitch them.
+- An offering has: an id (lower-case, set once, never changes), a name, a type (card, loan, fd, rd, sweep, account, insurance, other), a one-line description, who it is for (target_audience_description), who it includes and leaves out in words (eligibility_rules), the same eligibility as conditions on the bank's signals (eligibility: get_signals gives them), a page from Links (link: list_links), and a status (live, paused, retired).
 - Write eligibility in signals wherever a signal can say it; a rule no signal can say goes in the words only, and is checked by the bank. Size a rule with size_eligibility before saving it.
 - Every offering needs a live page link. If none fits, say which page is needed and that it must be added on the Links tab first.`,
   links: `# This tab: Links
@@ -132,11 +132,11 @@ export const lensPrompt = (tab: Tab) => LENS[tab];
 
 /** Starter prompts for the empty chat: two to analyse, one to create. */
 export const STARTERS: Record<Tab, string[]> = {
-  benefits: ['What does each benefit cost us per month, by card?', 'What would 10X on dining cost on KLICK?', 'Draft a fuel benefit for ACE holders'],
-  offers: ['Which offer has the best take-up per rupee?', 'Which offer suits KLICK holders who stopped spending?', 'Draft a ₹200 cashback for quiet KLICK users'],
-  flows: ['How are my live flows doing against control?', 'How did my flows do against their plan?', 'Draft a flow to welcome new ACE cardholders'],
-  campaigns: ['Which campaign converted best?', 'Which campaigns should become flows?', 'Draft a Diwali campaign for dormant cardholders'],
-  offerings: ['Add a travel insurance offering for frequent travellers', 'How many customers qualify for card protection?', 'What changed on this tab this week?'],
+  benefits: ['What does each benefit cost us per month, by card?', 'What does the debit card 1% back cost us a month?', 'Draft a fuel benefit for ACE holders'],
+  offers: ['Which offer has the best take-up per rupee?', 'Which savings customers suit the balance build reward?', 'Draft a ₹200 cashback for quiet KLICK users'],
+  flows: ['How are my live flows doing?', 'How many savings customers have over ₹1 lakh idle and no FD?', 'Draft a flow to welcome new ACE cardholders'],
+  campaigns: ['Which campaign converted best?', 'Which campaigns should become flows?', 'Draft a campaign to wake up inoperative savings accounts'],
+  offerings: ['Add a travel insurance offering for frequent travellers', 'How many customers qualify for the fixed deposit?', 'What changed on this tab this week?'],
   links: ['Which links would block a send?', 'Which links get the most clicks?', 'Add a link to the EMI conversion page'],
   catalogue: ['Which products have the most customers?', 'Add a Family savings account with a ₹25,000 minimum balance', 'What changed on this tab recently?'],
   knowledge: ['Are any entries contradicting each other?', 'What does the designer know about quiet hours?', 'What did the team change recently?'],

@@ -354,8 +354,8 @@ export function DesignerShell() {
                 {k === 'logos' && logoCount > 0 && (
                   <span
                     className={railOpen ? 'ml-auto inline-flex items-center h-5 px-1.5 rounded-full bg-[#f2f4f7] text-[11px] font-medium tabular-nums text-[#475467]' : 'absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary'}
-                    aria-label={`${logoCount} card logos`}
-                    title={`${logoCount} card logo${logoCount === 1 ? '' : 's'}`}
+                    aria-label={`${logoCount} products`}
+                    title={`${logoCount} product${logoCount === 1 ? '' : 's'}`}
                   >
                     {railOpen ? logoCount : ''}
                   </span>

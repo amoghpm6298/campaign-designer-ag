@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { resolveTenant, type TenantConfig } from '../tenants';
 import { warehousePath, runWithResults } from '../warehouse';
 import { ensureResults, resultsWindow, categoryOf, WINDOW_DAYS } from '../results/simulate';
-import { incentivesFor, kindOfIncentive, qualifyingShare, type Incentive } from '../incentives';
+import { incentivesFor, kindOfIncentive, qualifyingShare, type Incentive, lineOfIncentive } from '../incentives';
 import { canonicalCondition, signalsFor, type SignalCondition } from '../signals';
 import { eligibleShare, productsFor, type Product } from '../products';
 import { linkProblem, listLinks } from '../links';
@@ -33,16 +33,22 @@ export function estimateChange(tenantId: string, benefitId: string, change: { ra
   const db = new DatabaseSync(warehousePath(bank), { readOnly: true });
   const logos = logosFor(t);
   const name = (id: string) => shortLogoName(logos.find((l) => l.logo_id === id)?.name ?? id);
+  // A debit card benefit earns on debit card purchases (shop and online, from the savings account); UPI and ATM are not
+  // card spend (2026-12-02). A credit card benefit earns on card transactions, as before.
+  const debit = lineOfIncentive(b) === 'debit_card';
   const run = (rate: number, cap: number, cat: string | null, cards: string[] | null) => {
     const lit = (v: string) => `'${v.replace(/'/g, "''")}'`;
-    const rows = db
-      .prepare(
-        `SELECT logo, month, COUNT(*) AS earners, SUM(MIN(s * ? / 100.0, ?)) AS cost FROM (
-           SELECT t.customer_id, c.logo_id AS logo, substr(t.transaction_date, 1, 7) AS month, SUM(t.amount) AS s
+    const spend = debit
+      ? `SELECT t.customer_id, dc.product_id AS logo, substr(t.txn_date, 1, 7) AS month, SUM(t.amount) AS s
+           FROM account_txns t JOIN debit_cards dc ON dc.debit_card_id = t.debit_card_id
+           WHERE t.channel IN ('POS', 'ECOM') AND t.direction = 'debit' AND t.txn_date BETWEEN ? AND ?${cat ? ` AND t.category = ${lit(cat)}` : ''}${cards?.length ? ` AND dc.product_id IN (${cards.map(lit).join(',')})` : ''}
+           GROUP BY 1, 2, 3`
+      : `SELECT t.customer_id, c.logo_id AS logo, substr(t.transaction_date, 1, 7) AS month, SUM(t.amount) AS s
            FROM transactions t JOIN cards c ON c.card_id = t.card_id
            WHERE t.transaction_date BETWEEN ? AND ?${cat ? ` AND t.category = ${lit(cat)}` : ''}${cards?.length ? ` AND c.logo_id IN (${cards.map(lit).join(',')})` : ''}
-           GROUP BY 1, 2, 3) GROUP BY 1, 2`,
-      )
+           GROUP BY 1, 2, 3`;
+    const rows = db
+      .prepare(`SELECT logo, month, COUNT(*) AS earners, SUM(MIN(s * ? / 100.0, ?)) AS cost FROM (${spend}) GROUP BY 1, 2`)
       .all(rate, cap, win.from, win.to) as { logo: string; month: string; earners: number; cost: number }[];
     const byCard = new Map<string, number>();
     for (const r of rows) byCard.set(r.logo, (byCard.get(r.logo) ?? 0) + Number(r.cost));
@@ -60,8 +66,8 @@ export function estimateChange(tenantId: string, benefitId: string, change: { ra
     return {
       benefit: b.label,
       period: `a month (30 days), from the 12 weeks ${win.from} to ${win.to}`,
-      now: { ratePct: cur.rate, monthlyCapPerCustomer: cur.cap, category: cur.cat ?? 'all spend', cards: cur.cards?.map(name) ?? 'all cards', ...now },
-      withChange: { ratePct: next.rate, monthlyCapPerCustomer: next.cap, category: next.cat ?? 'all spend', cards: next.cards?.map(name) ?? 'all cards', ...after },
+      now: { ratePct: cur.rate, monthlyCapPerCustomer: cur.cap, category: cur.cat ?? 'all spend', cards: cur.cards?.map(name) ?? (debit ? 'all debit cards' : 'all cards'), ...now },
+      withChange: { ratePct: next.rate, monthlyCapPerCustomer: next.cap, category: next.cat ?? 'all spend', cards: next.cards?.map(name) ?? (debit ? 'all debit cards' : 'all cards'), ...after },
       differencePerMonth: after.perMonth - now.perMonth,
       note: 'On past spend, assuming customers spend the same after the change (a richer benefit usually lifts spend, so the real cost can be higher).',
     };
@@ -181,16 +187,16 @@ export function suggestConvert(tenantId: string) {
   return { campaigns: out, note: 'Clearly ahead = the gap is too big to be chance (95% confidence).' };
 }
 
-/** How many customers an offering's rule picks (all cardholders as the population). */
+/** How many customers an offering's rule picks, out of all the bank's customers (cardholders and account holders alike since 2026-12-02). */
 export function sizeEligibility(tenantId: string, conditions: unknown[]) {
   const t = resolveTenant(tenantId);
   const bank = t?.warehouse?.bank;
   if (!t || !bank) return { error: "This bank's data isn't connected." };
   const signals = signalsFor(t);
   const eligibility = (conditions ?? []).map((c) => canonicalCondition(signals, c as SignalCondition));
-  const r = eligibleShare(bank, signals, 'SELECT DISTINCT customer_id FROM cards', { eligibility } as unknown as Product);
+  const r = eligibleShare(bank, signals, 'SELECT DISTINCT customer_id FROM customers', { eligibility } as unknown as Product);
   if ('error' in r) return r;
-  return { cardholders: r.size, qualify: r.eligible, qualifyPct: pct(r.eligible, r.size) };
+  return { customers: r.size, qualify: r.eligible, qualifyPct: pct(r.eligible, r.size) };
 }
 
 /** Links that would block a send: used where they can't be (no short link for SMS, retired, wrong channel). */

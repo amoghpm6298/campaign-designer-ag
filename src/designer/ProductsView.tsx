@@ -13,7 +13,7 @@ import type { Tenant } from './types';
 import './links.css';
 import './offers.css';
 
-type ProductType = 'card' | 'loan' | 'fd' | 'insurance' | 'other';
+type ProductType = 'card' | 'loan' | 'fd' | 'rd' | 'sweep' | 'account' | 'insurance' | 'other';
 interface Cond {
   attribute?: string;
   operator?: string;
@@ -39,7 +39,7 @@ interface SignalInfo {
   operators: string[];
 }
 
-const TYPE: Record<ProductType, string> = { card: 'Card', loan: 'Loan', fd: 'Fixed deposit', insurance: 'Insurance', other: 'Other' };
+const TYPE: Record<ProductType, string> = { card: 'Card', loan: 'Loan', fd: 'Fixed deposit', rd: 'Recurring deposit', sweep: 'Auto-sweep', account: 'Savings account', insurance: 'Insurance', other: 'Other' };
 const blank = (): Product => ({ product_id: '', product_name: '', product_type: 'card', description: '', target_audience_description: '', eligibility_rules: { include: [], exclude: [] }, eligibility: [], link: '', status: 'live' });
 
 async function post(path: string, body: unknown): Promise<{ ok: boolean; error?: string; problems?: string[] }> {
@@ -112,7 +112,7 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
         <div>
           <h1>Offerings</h1>
           <p className="cd-lede">
-            Everything {tenant.displayName} wants to sell beyond the card in hand: upgrades, add-on cards, loans on the card, insurance, and more. Product
+            Everything {tenant.displayName} wants to sell to its customers: card upgrades and add-on cards, loans, deposits and sweep, account upgrades, insurance, and more. Product
             campaigns pitch them, and other campaigns can cross-sell them when you ask. Each one links to its page from Links.
           </p>
         </div>
@@ -196,7 +196,7 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
                         Checked: {condText(c)}
                       </span>
                     ))}
-                    {!p.eligibility.length && !p.eligibility_rules.include.length && 'Any cardholder'}
+                    {!p.eligibility.length && !p.eligibility_rules.include.length && 'Any customer'}
                   </dd>
                 </div>
               </dl>

@@ -8,6 +8,7 @@ import { resolveTenant } from '../tenants';
 import { productsFor } from '../products';
 import { approvalProblem, summarise as summariseApprovals, syncApprovals } from '../approvals';
 import { isIntent } from '../agent/intent';
+import { CAMPAIGN_INTENTS } from '../agent/types';
 import { isKind, kindOf } from '../../src/designer/v2/kind';
 import { logoForAgent, logosFor, parseScope, scopeText } from '../logos';
 import { toEngineCampaign } from '../engineExport';
@@ -72,8 +73,8 @@ export const MCP_TOOLS = [
         },
         intent: {
           type: 'string',
-          enum: ['usage', 'activation', 'adoption', 'churn', 'other'],
-          description: 'What the campaign is for: usage (more card use), activation (first use), adoption (product sign-ups: sell a product, give productId), churn (keep at-risk cardholders), other (anything else; the default). It points the designer at the right goal, data and levers.',
+          enum: [...CAMPAIGN_INTENTS],
+          description: 'What the campaign is for. Credit cards: usage (more card use), activation (first use), churn (keep at-risk cardholders). Savings accounts: deposits (grow balances), salary (bring salary in), reactivate (wake up inoperative accounts), autopay (set up autopay), term_deposit (move idle money to FDs and RDs). Debit cards: debit_activation, debit_usage (more debit card spend). Any product: adoption (sign-ups: sell an offering, give productId), other (anything else; the default). It points the designer at the right goal, data and levers.',
         },
         productId: { type: 'string', description: 'For intent "adoption": the product to sell, an id from list_products.' },
         kind: {
@@ -84,7 +85,7 @@ export const MCP_TOOLS = [
         scope: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Which of the bank\'s card logos it is for (list_logos): one or more logo names or ids, or ["all"] for every card. Optional: without it the designer takes the cards from the brief, or asks your human as its first question.',
+          description: 'Which of the bank\'s products it is for (list_logos: credit cards, savings accounts, debit cards): one or more names or ids, or ["all"] for every product. Optional: without it the designer takes the products from the brief, or asks your human as its first question.',
         },
       },
       required: ['brief', 'kind'],
@@ -169,12 +170,12 @@ export const MCP_TOOLS = [
   },
   {
     name: 'list_logos',
-    description: "The bank's credit card logos (card products), each with its name, tier, fees, rewards and benefits. Every flow or campaign is for one or more of them, or all cards: pass names as scope to create_campaign.",
+    description: "The bank's products: credit card logos, savings account variants and debit card variants (each with its type, name, tier and benefits; fees, minimum balances and rates are indicative). Every flow or campaign is for one or more of them, or all: pass names as scope to create_campaign. Retired products can't be chosen for anything new.",
     inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'list_products',
-    description: "The bank's products to sell (card upgrades, add-on cards, loans on the card, insurance…), each with its id, what it is and who it is for. Use an id as productId for an \"adoption\" campaign.",
+    description: "The bank's products to sell (card upgrades, add-on cards, loans, deposits, sweep, savings account upgrades, insurance…), each with its id, what it is and who it is for. Use an id as productId for an \"adoption\" campaign.",
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -350,7 +351,7 @@ export async function callTool(caller: Caller, name: string, args: Record<string
       // Which cards: names or ids, or ["all"]. Checked now, so a wrong name comes straight back.
       let scopeArg: unknown = null;
       if (Array.isArray(args.scope) && args.scope.length) {
-        const parsed = parseScope(args.scope.map(String).some((x) => /^all( cards)?$/i.test(x)) ? { all: true } : { logos: args.scope }, logosFor(resolveTenant(caller.tenantId)));
+        const parsed = parseScope(args.scope.map(String).some((x) => /^all( cards| products)?$/i.test(x)) ? { all: true } : { logos: args.scope }, logosFor(resolveTenant(caller.tenantId)).filter((l) => l.status !== 'retired'));
         if ('error' in parsed) throw new ToolError(parsed.error);
         scopeArg = parsed.value;
       }
@@ -502,7 +503,7 @@ export async function callTool(caller: Caller, name: string, args: Record<string
     }
 
     case 'list_logos':
-      return { logos: logosFor(resolveTenant(caller.tenantId)).map((l) => ({ ...logoForAgent(l), note: undefined, feesNote: 'indicative, from public sources' })) };
+      return { logos: logosFor(resolveTenant(caller.tenantId)).filter((l) => l.status !== 'retired').map((l) => ({ ...logoForAgent(l), note: undefined, feesNote: 'indicative, from public sources' })) };
     case 'list_products':
       return {
         products: productsFor(resolveTenant(caller.tenantId))

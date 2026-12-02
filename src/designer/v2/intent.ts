@@ -41,7 +41,7 @@ export const BRIEF_SUGGESTIONS: Record<CampaignKind, Record<CampaignIntent, Sugg
     adoption: [
       { title: 'Newly eligible customers', brief: 'An always-on flow selling {product}: customers join as soon as they become eligible for it. Success is a sign-up within 30 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
       { title: 'After a trigger moment', brief: 'An always-on flow selling {product} to customers right after the moment they are most likely to need it (for example a large purchase). Success is a sign-up within 14 days of joining. At most 2 messages each, helpful in tone.' },
-      { title: 'Steady cross-sell', brief: 'An always-on flow selling {product} to active cardholders who spend regularly, as they reach 6 months on the card. Success is a sign-up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'Steady cross-sell', brief: 'An always-on flow selling {product} to active customers who use their card or account regularly, as they reach 6 months with the bank. Success is a sign-up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
     ],
     other: [
       { title: 'Big purchase to EMI', brief: 'An always-on flow: cardholders join right after a purchase of ₹10,000 or more. Success is converting it into an EMI within 14 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
@@ -90,9 +90,9 @@ export const BRIEF_SUGGESTIONS: Record<CampaignKind, Record<CampaignIntent, Sugg
       { title: 'Spend recovery push', brief: 'A one-time 6-week campaign for cardholders whose monthly spend has dropped by half or more. Success is total recovered spend by the end date. WhatsApp first, SMS as backup, at most 4 messages each.' },
     ],
     adoption: [
-      { title: 'Launch push', brief: 'A one-time 6-week launch campaign selling {product} to the cardholders most likely to need it. Success is the number of sign-ups by the end date. WhatsApp first, SMS as backup, at most 3 messages each.' },
-      { title: 'Limited-time offer', brief: 'A one-time 4-week campaign selling {product} to active cardholders, with an offer from our menu that ends with the campaign. Success is sign-ups by the end date. WhatsApp first, at most 3 messages each.' },
-      { title: 'A short, focused push', brief: 'A one-time two-week push to sell {product} to the best-fit cardholders. Success is sign-ups by the end date. At most 2 messages each, WhatsApp first.' },
+      { title: 'Launch push', brief: 'A one-time 6-week launch campaign selling {product} to the customers most likely to need it. Success is the number of sign-ups by the end date. WhatsApp first, SMS as backup, at most 3 messages each.' },
+      { title: 'Limited-time offer', brief: 'A one-time 4-week campaign selling {product} to active customers, with an offer from our menu that ends with the campaign. Success is sign-ups by the end date. WhatsApp first, at most 3 messages each.' },
+      { title: 'A short, focused push', brief: 'A one-time two-week push to sell {product} to the best-fit customers. Success is sign-ups by the end date. At most 2 messages each, WhatsApp first.' },
     ],
     other: [
       { title: 'Diwali campaign', brief: 'A Diwali campaign for our cardholders over the festive weeks: more card spend, using offers from our menu where they help. Success is total extra card spend by the end date. WhatsApp first, SMS as backup, at most 4 messages each.' },

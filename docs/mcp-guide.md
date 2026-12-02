@@ -4,7 +4,7 @@ You are reading this because a Hyperface teammate asked you to connect them to *
 
 ## What it is
 
-Smart Engage 2.0 is Hyperface's own campaign agent. From a brief, anything from one line ("get dormant cardholders spending again before Diwali") to a full document, it designs a full card campaign for a bank: **buckets** of customers with different reasons for not acting, and a **message journey** for each (WhatsApp, SMS, email; waits; checks; endings). It is reached through an MCP server.
+Smart Engage 2.0 is Hyperface's own campaign agent. From a brief, anything from one line ("get dormant cardholders spending again before Diwali") to a full document, it designs a full campaign or always-on flow for a bank's credit cards, savings accounts or debit cards ("grow savings balances this quarter", "get new debit cards activated"): **buckets** of customers with different reasons for not acting, and a **message journey** for each (WhatsApp, SMS, email; waits; checks; endings). It is reached through an MCP server.
 
 **You do not design campaigns yourself.** You pass your user's brief to the designer, relay its questions and your user's changes, tell your user what was built, and submit only when they say so.
 

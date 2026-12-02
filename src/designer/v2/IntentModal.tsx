@@ -45,6 +45,9 @@ const PRODUCT_LOOK: Record<string, { Icon: LucideIcon; tone: string }> = {
   card: { Icon: CreditCard, tone: 'blue' },
   loan: { Icon: Banknote, tone: 'blue' },
   fd: { Icon: Landmark, tone: 'blue' },
+  rd: { Icon: PiggyBank, tone: 'blue' },
+  sweep: { Icon: RefreshCw, tone: 'blue' },
+  account: { Icon: Wallet, tone: 'blue' },
   insurance: { Icon: ShieldCheck, tone: 'blue' },
   other: { Icon: Package, tone: 'blue' },
 };

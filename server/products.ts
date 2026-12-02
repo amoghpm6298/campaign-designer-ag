@@ -18,8 +18,11 @@ import type { TenantConfig } from './tenants';
 import { canonicalCondition, conditionSql, signalConditionProblem, signalConditionText, signalsFor, type Signal, type SignalCondition } from './signals';
 import { runWarehouseQuery, warehouseAvailable } from './warehouse';
 import { listLinks } from './links';
+import { catalogueKey } from './logos';
+import { bankHasLine } from './productLines';
 
-export type ProductType = 'card' | 'loan' | 'fd' | 'insurance' | 'other';
+/** What an offering is (rd, sweep and account added 2026-12-02 for savings customers: deposits, sweep, account upgrades and salary). */
+export type ProductType = 'card' | 'loan' | 'fd' | 'rd' | 'sweep' | 'account' | 'insurance' | 'other';
 
 export interface Product {
   product_id: string;
@@ -42,7 +45,7 @@ export interface Product {
   updatedBy?: string;
 }
 
-export const PRODUCT_TYPES: ProductType[] = ['card', 'loan', 'fd', 'insurance', 'other'];
+export const PRODUCT_TYPES: ProductType[] = ['card', 'loan', 'fd', 'rd', 'sweep', 'account', 'insurance', 'other'];
 
 export function productsDir(): string {
   return process.env.PRODUCTS_DIR ? resolve(process.env.PRODUCTS_DIR) : resolve(dirname(campaignDir()), 'products');
@@ -123,7 +126,94 @@ function startingList(): Product[] {
   ];
 }
 
+/**
+ * What to sell savings account holders (Nimit, 2026-12-02: stage 4), for a bank with savings accounts: deposits,
+ * sweep, an account upgrade and salary. Eligibility in the savings signals; pages in Links (savings pages).
+ */
+function savingsList(): Product[] {
+  const p = (x: Omit<Product, 'status' | 'mock'>): Product => ({ ...x, status: 'live', mock: true });
+  return [
+    p({
+      product_id: 'fixed_deposit',
+      product_name: 'Fixed deposit',
+      product_type: 'fd',
+      description: 'An FD from the savings balance in a few taps: a higher rate than savings, for a term the customer picks.',
+      target_audience_description: 'Savings customers with money that has stayed put for months and no FD yet.',
+      eligibility_rules: { include: ['Over ₹1 lakh that stayed in the account for the last 3 months', 'No FD with the bank'], exclude: ['Below the minimum balance', 'Flagged NPA or fraud'] },
+      eligibility: [
+        { attribute: 'idle_balance', operator: 'Greater than', value: '100000' },
+        { attribute: 'has_fd', operator: 'Is', value: 'false' },
+        { attribute: 'below_min_balance', operator: 'Is', value: 'false' },
+      ],
+      link: 'open_fd',
+    }),
+    p({
+      product_id: 'fd_renewal',
+      product_name: 'Renew a maturing FD',
+      product_type: 'fd',
+      description: 'Renew an FD that matures soon, at the current rate, before the money moves out.',
+      target_audience_description: 'Customers whose FD matures in the next 30 days.',
+      eligibility_rules: { include: ['An FD maturing in the next 30 days'], exclude: [] },
+      eligibility: [{ attribute: 'fd_maturing_30d', operator: 'Is', value: 'true' }],
+      link: 'open_fd',
+    }),
+    p({
+      product_id: 'recurring_deposit',
+      product_name: 'Recurring deposit',
+      product_type: 'rd',
+      description: 'Save a fixed amount every month, taken from the account after salary, at an FD-like rate.',
+      target_audience_description: 'Salaried customers who could save a little each month.',
+      eligibility_rules: { include: ['Salary credited to the account'], exclude: ['Below the minimum balance'] },
+      eligibility: [
+        { attribute: 'salary_account', operator: 'Is', value: 'true' },
+        { attribute: 'below_min_balance', operator: 'Is', value: 'false' },
+      ],
+      link: 'open_rd',
+    }),
+    p({
+      product_id: 'auto_sweep',
+      product_name: 'Auto-sweep into FD',
+      product_type: 'sweep',
+      description: 'Balance above a chosen amount moves into an FD automatically and comes back when needed: FD interest, savings access.',
+      target_audience_description: 'Customers who keep a high average balance.',
+      eligibility_rules: { include: ['Average monthly balance over ₹50,000 for 3 months'], exclude: [] },
+      eligibility: [{ attribute: 'amb_3m', operator: 'Greater than', value: '50000' }],
+      link: 'turn_on_sweep',
+    }),
+    p({
+      product_id: 'account_upgrade',
+      product_name: 'Savings account upgrade',
+      product_type: 'account',
+      description: 'An upgrade to the higher savings tier: better debit card, more free transactions and benefits, for a higher minimum balance.',
+      target_audience_description: 'Customers whose average balance already meets the higher tier.',
+      eligibility_rules: { include: ['Average monthly balance over ₹50,000 for 3 months'], exclude: ['Already on the top tier'] },
+      eligibility: [{ attribute: 'amb_3m', operator: 'Greater than', value: '50000' }],
+      link: 'upgrade_account',
+    }),
+    p({
+      product_id: 'salary_account',
+      product_name: 'Make this your salary account',
+      product_type: 'account',
+      description: 'Move salary to this account: salary-account benefits, no minimum balance while salary is credited.',
+      target_audience_description: 'Active savings customers whose salary lands elsewhere.',
+      eligibility_rules: { include: ['Used the account in the last 30 days'], exclude: ['Already a salary account'] },
+      eligibility: [
+        { attribute: 'salary_account', operator: 'Is', value: 'false' },
+        { attribute: 'days_since_customer_txn', operator: 'Less than', value: '30' },
+      ],
+      link: 'change_salary_account',
+    }),
+  ];
+}
+
 type BankTenant = Pick<TenantConfig, 'tenantId' | 'warehouse'>;
+
+/** A bank's list with the savings offerings added where it has savings accounts and doesn't have them yet. */
+function withSavings(tenant: BankTenant, list: Product[]): Product[] {
+  if (!bankHasLine(catalogueKey(tenant as never), 'savings')) return list;
+  const have = new Set(list.map((p) => p.product_id));
+  return [...list, ...savingsList().filter((p) => !have.has(p.product_id))];
+}
 
 /** The bank's products, paused ones included. */
 export function productsFor(tenant: BankTenant | null | undefined, dir = productsDir()): Product[] {
@@ -131,12 +221,12 @@ export function productsFor(tenant: BankTenant | null | undefined, dir = product
   const p = fileFor(tenant.tenantId, dir);
   if (existsSync(p)) {
     try {
-      return JSON.parse(readFileSync(p, 'utf8')) as Product[];
+      return withSavings(tenant, JSON.parse(readFileSync(p, 'utf8')) as Product[]);
     } catch {
       /* a broken file falls back to the starting list */
     }
   }
-  return startingList();
+  return withSavings(tenant, startingList());
 }
 
 function write(tenantId: string, list: Product[], dir: string): void {

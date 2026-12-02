@@ -36,7 +36,8 @@ interface ChatView {
 
 /** What the agent is doing, in the manager's words. */
 const DOING: Record<string, string> = {
-  list_card_logos: 'Checking your card logos',
+  list_programs: 'Checking your products',
+  list_card_logos: 'Checking your products',
   list_reward_currencies: 'Checking your reward points',
   list_funding_accounts: 'Checking your cashback account',
   list_existing_offers: 'Looking at your current offers',

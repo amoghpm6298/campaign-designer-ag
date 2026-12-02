@@ -15,6 +15,8 @@ import { campaignDir } from './campaignFiles';
 import { assembleSms } from '../src/designer/v2/smsText';
 import { incentivesFor } from './incentives';
 import { resolveTenant } from './tenants';
+import { catalogueKey } from './logos';
+import { bankHasLine } from './productLines';
 
 export type LinkChannel = 'SMS' | 'WHATSAPP' | 'EMAIL' | 'RCS' | 'PUSH';
 
@@ -98,6 +100,40 @@ function productLinkSeeds(tenantId: string): BankLink[] {
   ];
 }
 
+/**
+ * The savings account and debit card pages (Nimit, 2026-12-02: stage 4 of the bank-wide work), for a bank with savings
+ * accounts: where messages send account holders to act. Examples, like the card pages; the bank swaps in its own.
+ */
+function savingsLinkSeeds(tenantId: string): BankLink[] {
+  const t = resolveTenant(tenantId);
+  if (!t || !bankHasLine(catalogueKey(t), 'savings')) return [];
+  const at = '2026-12-02T00:00:00.000Z';
+  const bank = tenantId === 'TEN-YES' ? { web: 'https://www.yesbank.in/accounts', short: 'https://yesb.in' } : { web: 'https://www.indusind.com/in/en/personal/accounts', short: 'https://indus.in' };
+  const mk = (ref: string, label: string, purpose: string, path: string, code: string): BankLink => ({
+    ref,
+    label,
+    purpose,
+    url: `${bank.web}/${path}`,
+    shortUrl: `${bank.short}/${code}`,
+    channels: ['SMS', 'WHATSAPP', 'EMAIL'],
+    status: 'active',
+    mock: true,
+    updatedAt: at,
+  });
+  return [
+    mk('add_money', 'Add money to your account', 'Opens add money in the app: UPI from another bank, or the account details for a transfer.', 'add-money', 'Am4f2'),
+    mk('set_up_autopay', 'Set up autopay', 'Lists the customer\'s bills and subscriptions and sets up UPI AutoPay or a standing instruction from this account.', 'autopay', 'Ap6t1'),
+    mk('activate_debit_card', 'Activate your debit card', 'Opens debit card activation in the app: set the PIN and turn on shop and online use.', 'debit-card/activate', 'Dc3v8'),
+    mk('debit_card_controls', 'Debit card controls', 'Turns online, contactless and international use on or off, and sets limits, in the app.', 'debit-card/controls', 'Dk5r2'),
+    mk('update_kyc', 'Update your KYC', 'Updates KYC by video call or at any branch. Keeps the account fully usable.', 'kyc', 'Ky7p4'),
+    mk('open_fd', 'Open or renew an FD', 'Opens a fixed deposit from the savings balance in the app, or renews one that is maturing.', 'fixed-deposit', 'Fd2k9'),
+    mk('open_rd', 'Start a recurring deposit', 'Starts a recurring deposit with a monthly amount taken from the account.', 'recurring-deposit', 'Rd8m3'),
+    mk('turn_on_sweep', 'Turn on auto-sweep', 'Moves balance above a chosen amount into an FD automatically, and back when needed.', 'sweep', 'Sw1q7'),
+    mk('upgrade_account', 'Upgrade your account', 'Upgrades the savings account to a higher tier in the app, with its benefits and minimum balance shown first.', 'upgrade', 'Ua9h5'),
+    mk('change_salary_account', 'Make this your salary account', 'Gives the account details and a ready letter to share with the employer, so salary is credited here.', 'salary-account', 'Sa4x6'),
+  ];
+}
+
 export function listLinks(tenantId: string, dir = linksDir()): BankLink[] {
   const p = fileFor(tenantId, dir);
   let links: BankLink[];
@@ -111,7 +147,7 @@ export function listLinks(tenantId: string, dir = linksDir()): BankLink[] {
   }
   // The product pages are there for every bank, unless the bank already has a link with that reference.
   const have = new Set(links.map((l) => l.ref));
-  return [...links, ...productLinkSeeds(tenantId).filter((l) => !have.has(l.ref))];
+  return [...links, ...[...productLinkSeeds(tenantId), ...savingsLinkSeeds(tenantId)].filter((l) => !have.has(l.ref))];
 }
 
 function write(tenantId: string, links: BankLink[], dir: string): void {
