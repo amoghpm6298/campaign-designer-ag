@@ -346,3 +346,6 @@
 .hp-body button:hover:not(:disabled) { border-color: var(--accent-edge); color: var(--accent); }
 .hp-empty, .hp-err { margin: 4px 0; font-size: var(--t-xs); color: var(--text-muted); }
 .hp-err { color: var(--bad); }
+/* A preview is the page's chart scaled down as one picture (ScaledPreview), so its proportions match the page. */
+.db-mini { display: block; position: relative; overflow: hidden; min-width: 0; }
+.db-mini-inner { display: block; transform-origin: top left; }

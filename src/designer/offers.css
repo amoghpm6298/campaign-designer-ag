@@ -59,7 +59,7 @@
 .og-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .og-card { display: flex; flex-direction: column; gap: 8px; text-align: left; font: inherit; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); padding: 14px 16px; cursor: pointer; min-width: 0; transition: border-color .15s, box-shadow .15s; }
 .og-card:hover { border-color: var(--border-strong, #d0d5dd); box-shadow: 0 2px 8px rgba(16, 24, 40, .06); }
-.og-card.draft { border-color: #fedf89; background: #fffcf5; }
+/* Drafts look like every other card (2026-12-02): the Draft label says the state, without extra emphasis. */
 .og-card.paused { background: var(--surface-sunken); }
 .og-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .og-top .of-status { margin-left: auto; }

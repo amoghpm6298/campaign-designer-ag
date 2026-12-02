@@ -285,7 +285,7 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
     links: bankLinks,
     smsFallback: delivery.smsFallback,
   };
-  const tools = toolsFor(!!warehouseBank, rewardsOn(tenant)).map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
+  const tools = toolsFor(!!warehouseBank, rewardsOn(tenant), kindOf(state.campaign)).map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
 
   // Compaction (server/agent/compaction.ts): the turn's opening messages are never touched.
   const baseLen = conversation.length;

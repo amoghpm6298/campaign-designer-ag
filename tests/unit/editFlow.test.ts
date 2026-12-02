@@ -25,7 +25,7 @@ const journey = [
 ];
 
 function built(): AgentState {
-  let s = runToolCall('create_campaign', { scope: { all: true }, name: 'Activation', goal: { eventCategory: 'Card Events', eventType: 'Card Activated' }, entry: { entity: 'Card' }, membership: { type: 'open', refresh: 'daily' }, everyoneElse: { approach: 'none' } }, initialState(), env()).state;
+  let s = runToolCall('create_campaign', { scope: { all: true }, name: 'Activation', goal: { eventCategory: 'Card Events', eventType: 'Card Activated' }, entry: { entity: 'Card' }, membership: { type: 'locked' }, everyoneElse: { approach: 'none' } }, initialState(), env()).state; // a campaign: it uses experiments and holdouts (2026-12-02)
   s = runToolCall('create_bucket', { id: 'fresh', name: 'Fresh', priority: 1, rule: [{ entity: 'Card', conditions: [] }], holdoutPct: 10, journey }, s, env()).state;
   s = runToolCall('create_bucket', { id: 'old', name: 'Old', priority: 2, rule: [{ entity: 'Card', conditions: [] }], journey: [send('Nudge')] }, s, env()).state;
   s = runToolCall('add_context', { entries: [{ kind: 'bucket', bucketId: 'fresh', topic: 'thesis', text: 'Busy, not unwilling', source: 'agent' }] }, s, env()).state;
@@ -93,8 +93,9 @@ describe('versions', () => {
     const d = diffCampaigns(s.campaign, t.campaign);
     expect(d.bucketsRemoved).toEqual(['Old']);
     expect(d.bucketsChanged[0].steps).toEqual({ added: [], changed: ['wait: 2 days → 3 days'], removed: [] });
-    expect(d.settings).toEqual(['refresh: recurring, daily → recurring, weekly']);
-    expect(templateSummary(d)).toMatch(/Refresh: recurring, daily → recurring, weekly; removed bucket "Old"; "Fresh": wait: 2 days → 3 days/);
+    // the setup is a one-time campaign since 2026-12-02 (it uses experiments, which flows can't have)
+    expect(d.settings).toEqual(['refresh: one-time → recurring, weekly']);
+    expect(templateSummary(d)).toMatch(/Refresh: one-time → recurring, weekly; removed bucket "Old"; "Fresh": wait: 2 days → 3 days/);
   });
 
   it('one version per change, none when nothing changed; history is never rewritten', () => {
@@ -117,12 +118,7 @@ describe('direct edits and restore (code only, no model)', () => {
   it('frequency, holdout, split and wait each change only that field and become a version', () => {
     const s = built();
     seed(s);
-    const r1 = directEdit('cd-d1', 'TEN-YES', { op: 'membership', type: 'open', refresh: 'weekly' });
-    expect(r1.ok).toBe(true);
-    expect(r1.campaign!.membership).toEqual({ type: 'open', refresh: 'weekly' });
-    expect(r1.version!.summary).toBe('Refresh: recurring, daily → recurring, weekly');
-    expect(r1.timeline!.note).toMatch(/Changed directly/);
-
+    // holdout and split while it is a one-time campaign (experimenting belongs to campaigns since 2026-12-02)
     expect(directEdit('cd-d1', 'TEN-YES', { op: 'holdout', bucketId: 'fresh', pct: 20 }).campaign!.buckets[0].holdoutPct).toBe(20);
 
     const testId = stepId(s, 0, (j) => j[1]);
@@ -133,10 +129,19 @@ describe('direct edits and restore (code only, no model)', () => {
     const waitId = stepId(s, 0, (j) => j[2]);
     const r4 = directEdit('cd-d1', 'TEN-YES', { op: 'wait', bucketId: 'fresh', stepId: waitId, days: 3 });
     expect((r4.campaign!.buckets[0].journey![2] as { durationHours: number }).durationHours).toBe(72);
+
+    const r1 = directEdit('cd-d1', 'TEN-YES', { op: 'membership', type: 'open', refresh: 'weekly' });
+    expect(r1.ok).toBe(true);
+    expect(r1.campaign!.membership).toEqual({ type: 'open', refresh: 'weekly' });
+    expect(r1.version!.summary).toBe('Refresh: one-time → recurring, weekly');
+    expect(r1.timeline!.note).toMatch(/Changed directly/);
+    // now recurring (a flow): a control group is refused
+    expect(directEdit('cd-d1', 'TEN-YES', { op: 'holdout', bucketId: 'fresh', pct: 10 }).error).toMatch(/a flow has no control group/);
+
     // Only those fields changed; the other bucket is untouched.
-    expect(r4.campaign!.buckets[1]).toEqual(s.campaign.buckets[1]);
+    expect(r1.campaign!.buckets[1]).toEqual(s.campaign.buckets[1]);
     // The ids stay put through direct edits.
-    expect(stepId({ ...s, campaign: r4.campaign! }, 0, (j) => j[1])).toBe(testId);
+    expect(stepId({ ...s, campaign: r1.campaign! }, 0, (j) => j[1])).toBe(testId);
     // A starting version, then one per edit (the refused split made none).
     expect(listVersions('cd-d1').map((v) => v.source)).toEqual(['migration', 'direct', 'direct', 'direct', 'direct']);
     expect(loadStores('cd-d1').context!.entries.filter((e) => e.kind === 'note').length).toBe(4);

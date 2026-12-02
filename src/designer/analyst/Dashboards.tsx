@@ -1,6 +1,6 @@
 // A page's dashboards, the second section under its items: one card each, with its first charts, and the whole
 // dashboard when opened (it runs again on the latest data). The page's agent builds them.
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, LayoutDashboard, RefreshCw, Trash2 } from 'lucide-react';
 import { ChartCard } from '../v2/AnalyticsView';
 import { askAgent, deleteDashboard, fetchDashboard, fetchDashboards, TAB_NOUN, TAB_TITLE, type Dashboard, type Tab } from './api';
@@ -68,9 +68,9 @@ export function DashboardsSection({ tenantId, tab }: { tenantId: string; tab: Ta
               {d.lastRun?.summary ? <span className="db-card-sum">{d.lastRun.summary}</span> : d.description && <span className="db-card-desc">{d.description}</span>}
               <span className="db-card-charts" aria-hidden="true">
                 {d.charts.slice(0, 2).map((c) => (
-                  <span key={c.id} className="db-mini">
+                  <ScaledPreview key={c.id}>
                     <ChartCard spec={c} res={d.lastRun?.results[c.id]} compact />
-                  </span>
+                  </ScaledPreview>
                 ))}
               </span>
             </button>
@@ -192,5 +192,38 @@ function DashboardView({ tenantId, tab, id, onClose, onDeleted }: { tenantId: st
         {d && !d.charts.length && <div className="db-empty">This dashboard has no charts. Ask the agent to add some to your {TAB_NOUN[tab]} dashboard.</div>}
       </div>
     </div>
+  );
+}
+
+/**
+ * A chart preview that looks exactly like the chart on the dashboard page, only smaller (Nimit, 2026-12-02: previews
+ * drawn at the preview's own narrow width came out squashed). It is drawn at the page's card width and scaled down
+ * as one picture to fit, so its proportions never change.
+ */
+const PAGE_CARD_WIDTH = 400;
+function ScaledPreview({ children }: { children: React.ReactNode }) {
+  const outer = useRef<HTMLSpanElement>(null);
+  const inner = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState({ scale: 0.5, height: 0 });
+  useLayoutEffect(() => {
+    const o = outer.current;
+    const i = inner.current;
+    if (!o || !i) return;
+    const measure = () => {
+      const scale = Math.min(1, o.clientWidth / PAGE_CARD_WIDTH);
+      setBox({ scale, height: i.offsetHeight * scale });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(o);
+    ro.observe(i);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <span ref={outer} className="db-mini" style={{ height: box.height || undefined }}>
+      <span ref={inner} className="db-mini-inner" style={{ width: PAGE_CARD_WIDTH, transform: `scale(${box.scale})` }}>
+        {children}
+      </span>
+    </span>
   );
 }

@@ -53,7 +53,8 @@ function twoBuckets(): AgentState {
     scope: { all: true },
     name: 'EMI conversion',
     entry: { entity: 'Customer' },
-    membership: { type: 'open', refresh: 'weekly' },
+    // a one-time campaign: these tests use experiments and holdouts, which a flow can't have (2026-12-02)
+    membership: { type: 'locked' },
     everyoneElse: { approach: 'none', why: 'No clear lever' },
   }).state;
   s = upsertBucket(s, {
@@ -184,7 +185,8 @@ describe('plan → one campaign', () => {
   it('compiles a first-match chain of Audience-rule conditions, with a holdout split, that the builder accepts', () => {
     const { blueprint, bucketsIncluded } = planToBlueprint(twoBuckets().campaign);
     expect(bucketsIncluded).toEqual(['Electronics spenders', 'Dormant']);
-    expect(blueprint!.entry).toMatchObject({ kind: 'audience', repeat: { every: 'weekly' } });
+    // a one-time campaign (holdouts are campaign-only since 2026-12-02): one pull at launch, no repeat
+    expect(blueprint!.entry).toEqual({ kind: 'audience', entity: 'Customer' });
     const first = blueprint!.steps[0] as Extract<BpStep, { kind: 'condition' }>;
     expect(first.audience?.name).toBe('Electronics spenders');
     expect(first.yes[0]).toMatchObject({ kind: 'experiment', tests: 'holdout' });
@@ -198,7 +200,8 @@ describe('plan → one campaign', () => {
     expect(nodes.filter((n) => n.type === 'SEND').length).toBe(4);
     expect(nodes.some((n) => n.type === 'RANDOM_SPLIT')).toBe(true);
     const entry = nodes.find((n) => n.type === 'ENTRY_SEGMENT')!;
-    expect(entry._config).toMatchObject({ repeat: true, recurrenceType: 'Weekly' });
+    // a one-time campaign since 2026-12-02 (holdouts are campaign-only): the entry pulls once, no repeat
+    expect(entry._config).toMatchObject({ repeat: false });
   });
 
   it('locked membership is a single pull at launch', () => {
@@ -279,8 +282,8 @@ describe('the prompt', () => {
       expect(p).toMatch(/## 3\. Changes, through chat/);
       expect(p).toMatch(/There are no approvals/);
       expect(p).not.toMatch(/request_signoff/);
-      expect(p.length).toBeLessThan(32500); // raised 2026-11-28 for scope first (card logos), then ANALYTICS (the designer writes the KPI and charts); // raised 2026-11-23 for the FUNNEL estimates (every message: opens and converts, for those who arrive)
-      expect(systemPrompt(w, true).length).toBeLessThan(36200); // +bank-wide wording 2026-12-02 (savings and debit guidance lives in the status, not here); // +scope, +analytics 2026-11-28; // with the offers section // raised for endings + after-journey guidance, then 2026-11-23 for FUNNEL
+      expect(p.length).toBeLessThan(32800); // raised 2026-12-02 for the campaign's own section on experiments and control groups (moved out of the shared core: flows have none); raised 2026-11-28 for scope first (card logos), then ANALYTICS (the designer writes the KPI and charts); // raised 2026-11-23 for the FUNNEL estimates (every message: opens and converts, for those who arrive)
+      expect(systemPrompt(w, true).length).toBeLessThan(36500); // +the campaign's section on experiments and control groups 2026-12-02; // +bank-wide wording 2026-12-02 (savings and debit guidance lives in the status, not here); // +scope, +analytics 2026-11-28; // with the offers section // raised for endings + after-journey guidance, then 2026-11-23 for FUNNEL
     }
     expect(systemPrompt(true)).toMatch(/data warehouse/);
     expect(systemPrompt(false)).toMatch(/your own knowledge and judgement/);
@@ -444,7 +447,8 @@ describe('holdouts', () => {
   it('are off unless the manager explicitly asks for a control group', () => {
     const p = systemPrompt(false);
     expect(p).not.toMatch(/10 is a sensible default/);
-    expect(p).toMatch(/no holdout unless the manager explicitly asks/);
+    // since 2026-12-02 in the campaign's own section (a flow has no control group)
+    expect(p).toMatch(/holdoutPct is 0 unless the manager explicitly asks/);
   });
 });
 

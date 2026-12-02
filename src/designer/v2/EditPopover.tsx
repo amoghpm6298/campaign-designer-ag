@@ -183,7 +183,8 @@ export function EditPopover({
         )}
       </div>
     );
-  } else if ((data.kind === 'bucket' || data.kind === 'holdout') && bucket) {
+  // A flow has no control group (experimenting belongs to campaigns), so it offers none to set.
+  } else if ((data.kind === 'bucket' || data.kind === 'holdout') && bucket && kindOf(campaign) !== 'flow') {
     control = (
       <div className="cv-pop-control">
         <span className="cv-pop-label">Held back to measure (no messages)</span>

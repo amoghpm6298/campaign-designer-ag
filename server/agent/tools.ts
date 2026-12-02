@@ -5,6 +5,7 @@
 // stage gate.
 
 import { AGENT_TOOLS, runTool, type ToolDef } from '../agentTools';
+import { kindOf } from '../../src/designer/v2/kind';
 import { CONDITION, STEP_DEF } from './journeySchema';
 import { buildFromBlueprint } from '../blueprint';
 import { buildCampaignProposal } from '../../agent-proto/campaignFields';
@@ -397,12 +398,37 @@ export function needsOptions(raw: unknown): string[] {
     .map((q) => String(q.text).replace(/\*/g, '').trim().slice(0, 80));
 }
 
-export function toolsFor(warehouse: boolean, incentives = false): ToolDef[] {
+export function toolsFor(warehouse: boolean, incentives = false, kind: 'flow' | 'campaign' = 'campaign'): ToolDef[] {
   const extra = [...(warehouse ? WAREHOUSE_TOOLS : []), ...(incentives ? INCENTIVE_TOOLS : [])];
-  if (!extra.length) return BASE_TOOLS;
   const i = BASE_TOOLS.findIndex((t) => t.name === 'build_campaign');
-  return [...BASE_TOOLS.slice(0, i), ...extra, ...BASE_TOOLS.slice(i)];
+  const all = extra.length ? [...BASE_TOOLS.slice(0, i), ...extra, ...BASE_TOOLS.slice(i)] : BASE_TOOLS;
+  return kind === 'flow' ? all.map(forFlow) : all;
 }
+
+/**
+ * A flow's copy of a tool (Nimit, 2026-12-02: experimenting belongs to campaigns). The flow designer never reads
+ * about experiments or control groups: no experiment step, no arms, hypothesis, successMetric or tests, no
+ * holdoutPct, and the descriptions without them. (The tools refuse both on a flow anyway: server/agent/state.ts.)
+ */
+const FLOW_DROP = new Set(['holdoutPct', 'hypothesis', 'successMetric', 'tests', 'arms']);
+const flowText = (t: string) =>
+  t
+    .replace(/, holdoutPct \([^)]*\)/g, '')
+    .replace(/; each experiment with its hypothesis and successMetric/g, '')
+    .replace(/, or an experiment's hypothesis and successMetric,/g, '')
+    .replace(/its holdout split and journey/g, 'its journey');
+function flowSchema(v: unknown): unknown {
+  if (Array.isArray(v)) return v.filter((x) => x !== 'experiment').map(flowSchema);
+  if (!v || typeof v !== 'object') return typeof v === 'string' ? flowText(v) : v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (k === 'properties' && x && typeof x === 'object') out[k] = Object.fromEntries(Object.entries(x as Record<string, unknown>).filter(([p]) => !FLOW_DROP.has(p)).map(([p, y]) => [p, flowSchema(y)]));
+    else if (k === 'required' && Array.isArray(x)) out[k] = x.filter((p) => !FLOW_DROP.has(String(p)));
+    else out[k] = flowSchema(x);
+  }
+  return out;
+}
+const forFlow = (t: ToolDef): ToolDef => ({ ...t, description: flowText(t.description), input_schema: flowSchema(t.input_schema) as ToolDef['input_schema'] });
 
 const LOOKUP_DONE: Record<string, string> = {
   list_event_types: 'Looked up trigger events',
@@ -855,6 +881,11 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
         return { state, ok: true, summary: 'Already fetched this turn', result: env.lookupCache.get(key), forModel: 'You already have this result above in this turn. Use it.' };
       }
       const run = runTool(name, input ?? {}, { tenant: env.tenant });
+      // A flow has no experiments: its step-type list leaves the Experiment step out.
+      if (name === 'list_step_types' && kindOf(state.campaign) === 'flow') {
+        const r = run.result as { nodeTypes?: { type?: string }[] } | undefined;
+        if (Array.isArray(r?.nodeTypes)) run.result = { ...r, nodeTypes: r.nodeTypes.filter((x) => x.type !== 'RANDOM_SPLIT') };
+      }
       env.lookupCache.set(key, run.result);
       return { state, ok: run.ok, summary: run.summary, result: run.result, forModel: JSON.stringify(run.result) };
     }

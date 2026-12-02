@@ -116,8 +116,8 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
     // A logo filter keeps items scoped to that logo, and those for all cards.
     .filter((c) => !logoFilter || !c.scope || 'all' in c.scope || c.scope.logos.includes(logoFilter));
   // The chosen use case and product, each a chip with × to clear it.
-  const pills = (
-    <>
+  const pills = (logoFilter || intentFilter) && (
+    <span className="cv-filter-group">
             {logoFilter && (
               <button className="cv-intent-filter" onClick={() => setLogoFilter(null)} title="Show every card" aria-label={`Showing ${scopeNames({ logos: [logoFilter] }, logos)?.[0]} only. Clear.`}>
                 {scopeNames({ logos: [logoFilter] }, logos)?.[0]} <X size={13} aria-hidden="true" />
@@ -131,7 +131,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
                 </button>
               );
             })()}
-    </>
+    </span>
   );
   const filtering = !!(intentFilter || logoFilter);
   return (
@@ -296,10 +296,10 @@ function CampaignCard({ c, kind, onOpen, onIntent, intentOn, logos, onLogo, logo
             ))
           ))}
       </span>
-      {(c.origin || !!c.convertedTo?.length) && (
+      {/* Where a flow came from (a campaign that graduated). Campaign cards don't say what they became. */}
+      {c.origin && (
         <span className="cc-lineage">
-          <Route size={12} aria-hidden="true" />
-          {c.origin ? `From the campaign ${c.origin.fromName}` : `Now a flow${c.convertedTo!.length > 1 ? `: ${c.convertedTo!.length} flows` : `: ${c.convertedTo![0].toName}`}`}
+          <Route size={12} aria-hidden="true" /> From the campaign {c.origin.fromName}
         </span>
       )}
       <span className="cc-foot">
