@@ -4,7 +4,7 @@
 // query's purpose, rows and SQL). A "Sources" footer lists what a text cites.
 // Every cited number has been checked against these rows by the server
 // (server/agent/citations.ts).
-import { createContext, useContext, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { X } from 'lucide-react';
 
 export interface SourceInfo {
@@ -56,6 +56,17 @@ export function Cite({ id }: { id: string }) {
   const lookup = useContext(SourcesContext);
   const [open, setOpen] = useState(false);
   const src = lookup(id);
+  // The popover ends at the bottom of the window and scrolls inside, so long rows and SQL can be
+  // read in full. Measured on screen; the canvas may be zoomed, so the limit is set in its own scale.
+  const pop = useRef<HTMLSpanElement>(null);
+  const [maxH, setMaxH] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = pop.current;
+    if (!open || !el) return;
+    const r = el.getBoundingClientRect();
+    const scale = el.offsetHeight ? r.height / el.offsetHeight : 1;
+    setMaxH(Math.max(160, (window.innerHeight - r.top - 16) / (scale || 1)));
+  }, [open]);
   const stop = (e: SyntheticEvent) => e.stopPropagation();
   const label = id === 'M' ? 'You' : id === 'O' ? 'Offer' : id;
   return (
@@ -73,7 +84,7 @@ export function Cite({ id }: { id: string }) {
         {label}
       </button>
       {open && src && (
-        <span className="cv-cite-pop" role="dialog" aria-label={`Source ${label}`}>
+        <span ref={pop} className="cv-cite-pop" role="dialog" aria-label={`Source ${label}`} style={maxH ? { maxHeight: maxH } : undefined}>
           <span className="cv-cite-head">
             <b>{src.title}</b>
             <button type="button" className="cv-cite-x" aria-label="Close" onClick={(e) => (stop(e), setOpen(false))}>
