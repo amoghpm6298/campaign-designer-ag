@@ -8,6 +8,7 @@ import { campaignDir } from '../campaignFiles';
 import { moduleOn, resolveTenant, type TenantConfig } from '../tenants';
 import { lineOf, logosFor, parseScope, scopeText, type Logo, type Scope } from '../logos';
 import { incentivesFor, kindOfIncentive, saveAgentDraft, type Incentive } from '../incentives';
+import { cohortBrief, cohortDetail, findCohorts, liveCohorts } from '../cohorts';
 // The copied agent is plain JS.
 // @ts-expect-error untyped JS module
 import { chatTurn, transcript, readiness, detailsMissing } from './agent.js';
@@ -293,6 +294,9 @@ export async function* offerTurn(tenantId: string, chatId: string | null, text: 
     bankName: t.displayName,
     logos,
     programsOfType: (pt: string) => programsOfType(t, pt),
+    cohorts: () => liveCohorts(t.tenantId).map(cohortBrief),
+    findCohorts: async (q: string) => (await findCohorts(t.tenantId, q)).map(cohortBrief),
+    cohortDetail: (id: string) => cohortDetail(t.tenantId, id),
     setup: setupFor(t),
     existing: () => incentivesFor(t).filter((i) => kindOfIncentive(i) === (s!.kind ?? 'offer')),
     cardsText: (sc: Scope | undefined) => scopeText(sc ?? { all: true }, logos),

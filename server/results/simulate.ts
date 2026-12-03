@@ -11,6 +11,7 @@
 //
 // One file per bank (data/results/<tenantId>.db), rebuilt only when the live items change. The warehouse is
 // never written: tab agents' queries attach this file read-only (warehouse.ts runWithResults).
+import { withCohorts } from '../cohorts';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -135,7 +136,8 @@ function liveItems(tenantId: string) {
 function fingerprint(tenantId: string, bank: string): string {
   const { flows, incentives } = liveItems(tenantId);
   return createHash('sha1')
-    .update(JSON.stringify([11, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
+    // An offer's cohorts count too: an approved new version of a cohort changes who earns it.
+    .update(JSON.stringify([11, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => { const c = withCohorts(tenantId, i).cohortRules; return [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? '', ...(c ? [c] : [])]; })]))
     .digest('hex');
 }
 
@@ -326,7 +328,7 @@ function build(tenantId: string, bank: string, file: string): void {
     // Read one customer and card at a time (ordered), never every purchase at once: holding them all pushed the
     // hosted server past its memory limit (pm2 restarts it at 1 GB) once offers were earned on their own too.
     type Row = { tid: unknown; id: unknown; logo: string; d: string; amt: number; cat: string | null };
-    const stream = db.prepare(`SELECT * FROM (${purchasesSql(i, cat, win.from, win.to, 'wh.')}) WHERE eligible = 1 ORDER BY id, logo, d`).iterate() as Iterable<Row>;
+    const stream = db.prepare(`SELECT * FROM (${purchasesSql(withCohorts(tenantId, i), cat, win.from, win.to, 'wh.')}) WHERE eligible = 1 ORDER BY id, logo, d`).iterate() as Iterable<Row>;
     const back = takesBack(i);
     const min = i.trigger?.minAmount ?? 0;
     const monthly = new Map<string, { id: string; logo: string; month: string; spend: number; reward: number; cost: number }>();

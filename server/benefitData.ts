@@ -43,12 +43,26 @@ export const onDebit = (i: Pick<Incentive, 'trigger'> & { line?: string }) => i.
 
 const lit = (v: string) => `'${v.replace(/'/g, "''")}'`;
 
+/** An offer's cohorts, resolved to their approved queries (`withCohorts` in cohorts.ts); null sql = not approved. */
+export type CohortRule = { rule: 'IN' | 'NOT_IN'; sql: string | null };
+type WithCohorts = { cohortRules?: CohortRule[] };
+/**
+ * Cohorts narrow who may earn it (2026-12-03): IN keeps only that cohort's customers, NOT_IN leaves them out. A cohort
+ * that isn't approved any more fails closed for IN (nobody) and is ignored for NOT_IN. Its query uses the warehouse's
+ * table names; with the warehouse attached they resolve there (the results tables have other names).
+ */
+export function cohortClause(i: WithCohorts, col: string): string {
+  return (i.cohortRules ?? [])
+    .map((c) => (c.rule === 'IN' ? (c.sql ? ` AND ${col} IN (SELECT customer_id FROM (${c.sql}))` : ' AND 0') : c.sql ? ` AND ${col} NOT IN (SELECT customer_id FROM (${c.sql}))` : ''))
+    .join('');
+}
+
 /**
  * Every purchase on the cards a benefit is on, between two days: tid, id (customer), logo (the card product), d (day),
  * amt, cat, eligible (1 when it counts toward the benefit: its category, or every purchase). `p` prefixes the
  * warehouse tables ("wh." when the warehouse is attached).
  */
-export function purchasesSql(i: Pick<Incentive, 'trigger'> & { line?: string; scope?: unknown }, cat: string | null, from: string, to: string, p = ''): string {
+export function purchasesSql(i: Pick<Incentive, 'trigger'> & { line?: string; scope?: unknown } & WithCohorts, cat: string | null, from: string, to: string, p = ''): string {
   const logos = (i.scope as { logos?: string[] } | null | undefined)?.logos;
   // What counts: its category (if any), and for an EMI offer only EMI conversions of at least its minimum.
   const conds = [cat ? `x.cat = ${lit(cat)}` : '', String(i.trigger?.action ?? '') === 'emi_conversion' ? `x.is_emi = 1 AND x.amt >= ${Number((i.trigger as { minAmount?: number }).minAmount) || 0}` : ''].filter(Boolean);
@@ -60,15 +74,15 @@ export function purchasesSql(i: Pick<Incentive, 'trigger'> & { line?: string; sc
     : `SELECT t.transaction_id AS tid, t.customer_id AS id, c.logo_id AS logo, t.transaction_date AS d, t.amount AS amt, t.category AS cat, t.is_emi AS is_emi
        FROM ${p}transactions t JOIN ${p}cards c ON c.card_id = t.card_id
        WHERE t.transaction_date BETWEEN ${lit(from)} AND ${lit(to)}${logos?.length ? ` AND c.logo_id IN (${logos.map(lit).join(',')})` : ''}`;
-  return `SELECT x.*, ${elig} AS eligible FROM (${inner}) x`;
+  return `SELECT x.*, ${elig} AS eligible FROM (${inner}) x WHERE 1 = 1${cohortClause(i, 'x.id')}`;
 }
 
 /** The customers who hold a card the benefit is on (its eligible customers), optionally one card product. */
-export function holdersSql(i: Pick<Incentive, 'trigger'> & { line?: string; scope?: unknown }, logo: string | null = null, p = ''): string {
+export function holdersSql(i: Pick<Incentive, 'trigger'> & { line?: string; scope?: unknown } & WithCohorts, logo: string | null = null, p = ''): string {
   const logos = logo ? [logo] : (i.scope as { logos?: string[] } | null | undefined)?.logos;
   return onDebit(i)
-    ? `SELECT DISTINCT customer_id FROM ${p}debit_cards${logos?.length ? ` WHERE product_id IN (${logos.map(lit).join(',')})` : ''}`
-    : `SELECT DISTINCT customer_id FROM ${p}cards${logos?.length ? ` WHERE logo_id IN (${logos.map(lit).join(',')})` : ''}`;
+    ? `SELECT DISTINCT customer_id FROM ${p}debit_cards WHERE 1 = 1${logos?.length ? ` AND product_id IN (${logos.map(lit).join(',')})` : ''}${cohortClause(i, 'customer_id')}`
+    : `SELECT DISTINCT customer_id FROM ${p}cards WHERE 1 = 1${logos?.length ? ` AND logo_id IN (${logos.map(lit).join(',')})` : ''}${cohortClause(i, 'customer_id')}`;
 }
 
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);

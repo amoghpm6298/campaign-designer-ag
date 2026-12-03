@@ -595,3 +595,30 @@ model, the same for every benefit, filled from its own setup:
   own earnings, and the split is "Used in journeys and campaigns": customers each messaged, and how many earned after.
   Opt-in and "given" offers still count only those customers and wait for a live journey or campaign. Offers and
   benefits configure no messages themselves: every message is set up in a journey or campaign.
+
+## Certified Cohorts (2026-12-03)
+A library of verified customer groups (the core platform's smart tags) any agent can use. Operations › Certified
+Cohorts (`src/designer/CohortsView.tsx`), store and rules in `server/cohorts.ts` (`data/cohorts/<tenantId>.json`).
+- A cohort is a name, a description in English (who is in it) and a query on the bank's data: written from the English
+  by `server/sqlFromEnglish.ts` (shared with cross-sell eligibility), or pasted by hand ("Paste SQL"). Queries write the
+  data's last day as `'{{ASOF}}'`, so the same query runs as of past days: each card shows its size a week for 90 days
+  (`cohortTrend`, disk-cached). A query on a snapshot column (a current balance) has a flat trend.
+- Statuses: Draft → Waiting for approval → Approved, or Retired (never deleted: items refer to it by id). Anyone with
+  access approves; who and when is recorded. Editing an approved cohort makes a draft and the approved version stays in
+  use until the new one is approved. **Only approved cohorts reach agents** (`liveCohorts`). Hand changes and the page
+  agent's changes go in the Ops change log (`'cohorts'` tab) with undo. The page agent can't approve or delete.
+- Agent tools (designer and offer agent): `find_cohorts(query)` (Claude Haiku picks up to 3 from the approved names and
+  descriptions, none when nothing fits; the knowledge search stands in if the call fails or in tests: on short, similar
+  descriptions it ranked "stopped using their card" as New cardholders, so it isn't the primary), `list_cohorts`, both
+  returning id, name and description only; `get_cohort_detail(id)` for size, trend, what the data can't check, query,
+  approver.
+- Designer: rule block `{entity: "Cohort", cohort: <id>}`, ANDed with others, sized from the approved query
+  (`autoSize.ts`), refused by name if not approved (`blueprint.ts`, `opts.cohorts`), exported as `cohortRules`.
+- Offers and benefits: `spec.customerEligibility.cohorts = [{id, name, rule: IN | NOT_IN}]` (several IN = all must
+  match). Shown in Setup › Customer eligibility. Overviews and the results build narrow eligible customers and earnings
+  to them (`withCohorts` + `cohortClause` in benefitData.ts); offers without cohorts keep the same results key.
+- Starter set: `scripts/seed-cohorts.ts` (one Sonnet call per cohort; run once, 2026-12-03, ~16 calls). Copy the files
+  to production rather than re-running. Two were fixed by hand after: Yes Bank inactive savings (left out inoperative
+  accounts) and Salary customers (read a latest-salary snapshot column, so its trend was wrong; now salary credits).
+  "Debit card only" finds nobody in the demo data (every debit cardholder also has a credit card).
+- Not built: a cohort picker on the hand-made offer form; "in any one of these" cohorts.

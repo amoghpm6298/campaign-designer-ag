@@ -493,3 +493,21 @@
 .od-top { position: sticky; top: calc(-1 * var(--page-gutter, 24px)); z-index: 6; margin: calc(-1 * var(--page-gutter, 24px)) calc(-1 * var(--page-gutter, 24px)) 0; padding: var(--page-gutter, 24px) var(--page-gutter, 24px) 0; background: var(--surface, #fff); }
 .od-top .od-pgtabs { margin-bottom: 0; }
 .od-top + * { margin-top: 22px; }
+
+/* Cohorts (src/designer/CohortsView.tsx): size, 90-day trend, the SQL, the add form's two ways in. */
+.ch-size { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.ch-count { font-size: 13px; color: var(--text-muted, #667085); }
+.ch-count b { font-size: 18px; color: var(--text, #101828); font-weight: 650; margin-right: 4px; }
+.ch-note { margin: 6px 0 0; font-size: 12.5px; color: #3f6fb5; background: #f5f8ff; border-radius: 8px; padding: 6px 10px; }
+.ch-trend { margin-top: 10px; }
+.ch-trend-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-faint, #98a2b3); }
+.ch-trend-head b { font-weight: 600; color: var(--text-muted, #667085); }
+.ch-trend-head b.up { color: #067647; }
+.ch-trend-head b.down { color: #b42318; }
+.ch-trend-chart { height: 64px; margin-top: 4px; }
+.ch-trend-wait { font-size: 12px; color: var(--text-faint, #98a2b3); }
+.ch-approve { color: #067647 !important; font-weight: 650; }
+.ch-mode { display: inline-flex; gap: 4px; padding: 3px; border-radius: 9px; background: #f2f4f7; margin-bottom: 14px; }
+.ch-mode button { font: inherit; font-size: 13px; border: 0; background: none; padding: 5px 12px; border-radius: 7px; cursor: pointer; color: var(--text-muted, #667085); }
+.ch-mode button.on { background: var(--surface, #fff); color: var(--text, #101828); font-weight: 600; box-shadow: 0 1px 2px rgba(16,24,40,.08); }
+.ch-sqlin { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }

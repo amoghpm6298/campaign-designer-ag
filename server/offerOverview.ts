@@ -3,6 +3,7 @@
 // and no model call, but counted from the customers a journey or campaign GAVE the offer (offer_events), from the day
 // they got it, not from every holder. With nobody given it yet, every section is still drawn, empty, saying when it
 // starts.
+import { withCohorts } from './cohorts';
 import { existsSync, readFileSync } from 'node:fs';
 import { diskCached } from './diskCache';
 import { benefitShape, earnedOnItsOwn, onDebit, purchasesSql } from './benefitData';
@@ -60,7 +61,8 @@ export function giversOf(tenantId: string, offerId: string): OfferOverviewData['
   return out;
 }
 
-export function offerOverview(tenant: TenantConfig, i: Incentive, resultsFile: string | null, opts: { period?: string; grain?: string; via?: string } = {}): OfferOverviewData | null {
+export function offerOverview(tenant: TenantConfig, i0: Incentive, resultsFile: string | null, opts: { period?: string; grain?: string; via?: string } = {}): OfferOverviewData | null {
+  const i = withCohorts(tenant.tenantId, i0); // its cohorts narrow who may earn it
   const bank = tenant.warehouse?.bank;
   const win = bank ? resultsWindow(bank) : null;
   if (!bank || !win) return null;

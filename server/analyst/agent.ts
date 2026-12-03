@@ -4,6 +4,7 @@
 //
 // A Claude tool-use loop, streamed. Each turn starts from the chat's text history (not the previous turns' tool
 // blocks), so a long chat stays cheap; every query, chart and draft is kept on the chat for the screen.
+import { cohortTrend, cohortsFor, isWritingSql, type Cohort } from '../cohorts';
 import { eventsWithStats } from '../eventLibrary';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -236,6 +237,8 @@ export const ANALYST_TOOLS = [
   { name: 'suggest_convert', description: 'Campaigns that have run, with uplift against their control group and whether it is clearly ahead (worth turning into a flow).', input_schema: { type: 'object', properties: {} } },
   { name: 'get_signals', description: "The bank's signals: the facts about a customer an offering's eligibility is written in (key, label, operators, example values).", input_schema: { type: 'object', properties: {} } },
   { name: 'list_links', description: "The bank's live links (ref, label, purpose), to choose an offering's page.", input_schema: { type: 'object', properties: {} } },
+  { name: 'size_cohort', description: "A cohort's size now, its query (with '{{ASOF}}' for the data's last day), and any part of its description the data can't check. Give its id.", input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+  { name: 'cohort_trend', description: "A cohort's size a week for the last 90 days (its query run as of each day). Give its id.", input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   {
     name: 'size_eligibility',
     description: 'How many of the bank\'s customers an offering\'s eligibility picks: its English turned into SQL on the bank\'s data when it was saved (with the query, and any part the data can\'t check). Give the offering id.',
@@ -244,8 +247,8 @@ export const ANALYST_TOOLS = [
   {
     name: 'make_change',
     description:
-      "Change an item on this tab, LIVE at once (kept in its history, so it can be undone). The tab's own checks run first; a failing change saves nothing and says why.\n- Accounts & cards: action create needs id (the reference, lower_case_with_underscores, e.g. yes_sa_family) and fields {name, line (credit_card|savings|debit_card), tier, network, key_benefits: [words], launch_date; a credit card also joining_fee, annual_fee (₹), fee_waiver, rewards_rule; a savings account min_balance (₹ a month, average), interest_rate (% a year), debit_card (a debit card's reference); a debit card account (a savings account's reference)}. edit: id and only the fields that change (the type can't change). Only create and edit here: retiring and removing a product are for an admin, by hand on the page.\n- Offerings: action create needs id (lower_case_with_underscores) and fields {product_name, product_type (card|loan|fd|rd|sweep|account|insurance|other), description, target_audience_description, eligibility_text (who is eligible, in plain English: who it includes and who it leaves out; the app turns it into a check on the bank's data after the save), link (a ref from list_links)}. edit: id + only the fields that change. retire, delete: id only (delete is refused while anything uses it).\n- Links: create needs id (the ref) and fields {label, purpose, url (https://…), shortUrl (optional, https://…), channels: [SMS|WHATSAPP|EMAIL|PUSH|IN_APP]}. edit / retire / delete as above.\n- Knowledge Base: add-entry with fields {kind, label, value, category}: kind is note (free knowledge; category = its topic), definition (a term and its exact meaning), playbook (how the bank wants something done: when it applies, then the steps) or about (the bank itself); edit-entry with id and fields {value}; remove-entry or revert-entry (back to as shipped) with id; switch-off (kept on the page, not sent to the designer) or switch-on with id. Channel, timing and approach settings are on Communication settings, not here.",
-    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['create', 'edit', 'retire', 'unretire', 'delete', 'add-entry', 'edit-entry', 'remove-entry', 'revert-entry', 'switch-off', 'switch-on'] }, id: { type: 'string' }, fields: { type: 'object' } }, required: ['action'] },
+      "Change an item on this tab, LIVE at once (kept in its history, so it can be undone). The tab's own checks run first; a failing change saves nothing and says why.\n- Accounts & cards: action create needs id (the reference, lower_case_with_underscores, e.g. yes_sa_family) and fields {name, line (credit_card|savings|debit_card), tier, network, key_benefits: [words], launch_date; a credit card also joining_fee, annual_fee (₹), fee_waiver, rewards_rule; a savings account min_balance (₹ a month, average), interest_rate (% a year), debit_card (a debit card's reference); a debit card account (a savings account's reference)}. edit: id and only the fields that change (the type can't change). Only create and edit here: retiring and removing a product are for an admin, by hand on the page.\n- Offerings: action create needs id (lower_case_with_underscores) and fields {product_name, product_type (card|loan|fd|rd|sweep|account|insurance|other), description, target_audience_description, eligibility_text (who is eligible, in plain English: who it includes and who it leaves out; the app turns it into a check on the bank's data after the save), link (a ref from list_links)}. edit: id + only the fields that change. retire, delete: id only (delete is refused while anything uses it).\n- Cohorts: create needs fields {name, description} (who is in it, in a sentence; optional sql to give the query yourself). edit: id + only what changes (back to a draft; the approved version stays in use). submit: id (sends it for approval). retire / unretire: id. Never approve: a person does that on the page.\n- Links: create needs id (the ref) and fields {label, purpose, url (https://…), shortUrl (optional, https://…), channels: [SMS|WHATSAPP|EMAIL|PUSH|IN_APP]}. edit / retire / delete as above.\n- Knowledge Base: add-entry with fields {kind, label, value, category}: kind is note (free knowledge; category = its topic), definition (a term and its exact meaning), playbook (how the bank wants something done: when it applies, then the steps) or about (the bank itself); edit-entry with id and fields {value}; remove-entry or revert-entry (back to as shipped) with id; switch-off (kept on the page, not sent to the designer) or switch-on with id. Channel, timing and approach settings are on Communication settings, not here.",
+    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['create', 'edit', 'submit', 'retire', 'unretire', 'delete', 'add-entry', 'edit-entry', 'remove-entry', 'revert-entry', 'switch-off', 'switch-on'] }, id: { type: 'string' }, fields: { type: 'object' } }, required: ['action'] },
   },
   { name: 'undo_change', description: 'Undo a change on this tab (its id from list_changes, or "last"). Refused if the item changed again since.', input_schema: { type: 'object', properties: { changeId: { type: 'string' } }, required: ['changeId'] } },
   { name: 'list_changes', description: "Recent changes on this tab, or one item's history (its versions), newest first: who, when, what changed.", input_schema: { type: 'object', properties: { id: { type: 'string', description: "An item's id, for its version history." } } } },
@@ -270,6 +273,7 @@ export const TOOLSETS: Record<Tab, string[]> = {
   offerings: ['list_items', 'get_item', ...DATA, 'get_signals', 'list_links', 'size_eligibility', ...OPS],
   catalogue: ['list_items', 'get_item', ...DATA, ...OPS],
   events: ['list_items', 'get_item', ...DATA, ...OPS],
+  cohorts: ['list_items', 'get_item', ...DATA, 'size_cohort', 'cohort_trend', ...OPS],
   links: ['list_items', 'get_item', 'check_links', 'run_sql_query', 'get_table_schema', ...OPS],
   knowledge: ['list_items', 'get_item', 'read_document', 'find_conflicts', ...OPS],
 };
@@ -375,7 +379,7 @@ function getItem(env: TurnEnv, id: string): unknown {
  * undo of its own add, or restoring a version).
  */
 const CATALOGUE_ADMIN = 'Retiring or removing a product is done by an admin, by hand on the Accounts & cards page (each product\'s ⋯ menu), not by the agent. Tell the person to do it there.';
-const agentName = (tab: Tab) => `${{ offerings: 'Cross-sell catalogue', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards', events: 'Events' }[tab as 'offerings'] ?? tab} agent`;
+const agentName = (tab: Tab) => `${{ offerings: 'Cross-sell catalogue', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards', events: 'Events', cohorts: 'Cohorts' }[tab as 'offerings'] ?? tab} agent`;
 const card = (c: Change, used?: string[]): ChangeCard => ({ id: c.id, tab: c.tab, itemId: c.itemId, itemName: c.itemName, summary: c.summary, before: c.before, after: c.after, ...(used?.length ? { usedBy: used } : {}) });
 
 async function* runTool(env: TurnEnv, name: string, input: Record<string, unknown>): AsyncGenerator<AnalystEvent, string> {
@@ -477,6 +481,16 @@ async function* runTool(env: TurnEnv, name: string, input: Record<string, unknow
       return JSON.stringify(signalsForAgent(signalsFor(env.tenant))).slice(0, 30_000);
     case 'list_links':
       return JSON.stringify(listLinks(env.tenant.tenantId).filter((l) => l.status === 'active').map((l) => ({ ref: l.ref, label: l.label, purpose: l.purpose })));
+    case 'size_cohort': {
+      const c = cohortsFor(env.tenant.tenantId).find((x) => x.id === s(input.id));
+      if (!c) return `No cohort "${s(input.id)}". Use list_items.`;
+      return JSON.stringify({ name: c.name, status: c.status, customers: c.count ?? null, asOf: c.countAsOf ?? null, query: c.template ?? c.sql ?? null, notCheckedOnData: c.notChecked ?? [], ...(c.error ? { error: c.error } : {}), ...(isWritingSql(env.tenant.tenantId, c.id) ? { note: 'Its query is being written now; ask again in a minute.' } : {}) });
+    }
+    case 'cohort_trend': {
+      const c = cohortsFor(env.tenant.tenantId).find((x) => x.id === s(input.id));
+      if (!c) return `No cohort "${s(input.id)}". Use list_items.`;
+      return JSON.stringify({ name: c.name, weekly: cohortTrend(env.tenant.tenantId, c) });
+    }
     case 'size_eligibility':
       return JSON.stringify(sizeEligibility(env.tenant.tenantId, String(input.id ?? '')));
     case 'make_change': {
@@ -531,10 +545,14 @@ async function* runTool(env: TurnEnv, name: string, input: Record<string, unknow
 }
 
 /** An Ops tab's item in full: what it is, what uses it, and (knowledge) how it shipped. */
-function getOpsDetail(env: TurnEnv, tab: 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events', id: string): unknown {
+function getOpsDetail(env: TurnEnv, tab: 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events' | 'cohorts', id: string): unknown {
   const item = getOpsItem(env.tenant, tab, id);
   if (!item) return { error: `No item "${id}". Use list_items for this tab's ids.` };
   const versions = versionsOf(env.tenant.tenantId, tab, id).length;
+  if (tab === 'cohorts') {
+    const c = item as Cohort;
+    return { ...c, writingQuery: isWritingSql(env.tenant.tenantId, id), usedBy: opsUsedBy(env.tenant, tab, id), versions };
+  }
   if (tab === 'events') return { ...(item as object), received: eventsWithStats(env.tenant.tenantId).events.find((e) => e.key === id)?.stats ?? null, usedBy: opsUsedBy(env.tenant, tab, id), versions };
   if (tab === 'catalogue') {
     const held = logosFor(env.tenant).find((l) => l.logo_id === id);

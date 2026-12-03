@@ -4,6 +4,7 @@
 // tenant that has a warehouse: that is a capability the tenant lacks, not a
 // stage gate.
 
+import { cohortBrief, cohortDetail, findCohorts, liveCohorts } from '../cohorts';
 import { productForAgent, productsFor } from '../products';
 import { AGENT_TOOLS, runTool, type ToolDef } from '../agentTools';
 import { CONDITION, STEP_DEF } from './journeySchema';
@@ -276,6 +277,27 @@ const BASE_TOOLS: ToolDef[] = [
     input_schema: { type: 'object', properties: {} },
   },
   {
+    name: 'list_cohorts',
+    title: 'Checking the cohorts',
+    description:
+      'Every one of the bank\'s Certified Cohorts (approved customer groups, the core platform\'s smart tags): id, name and who is in it. find_cohorts searches them; get_cohort_detail gives one\'s size, trend and query. To target a cohort, use the rule block {entity: "Cohort", cohort: <id>} in a bucket or entry rule (ANDed with any Signal or Product blocks); it is sized from the cohort\'s approved query. You can still build your own groups from data: use a cohort when one already says what you mean.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'find_cohorts',
+    title: 'Searching the cohorts',
+    description:
+      'Search the bank\'s Certified Cohorts (approved customer groups) for the group you have in mind, in a few words ("customers who stopped using their card", "salary account holders"). Returns up to 3 that fit, best first: id, name and who is in it; none when nothing fits (then build the group from data). get_cohort_detail gives one\'s size, trend and query. Use one in a rule as {entity: "Cohort", cohort: <id>}.',
+    input_schema: { type: 'object', properties: { query: { type: 'string', description: 'The group you are looking for, in a few words.' } }, required: ['query'] },
+  },
+  {
+    name: 'get_cohort_detail',
+    title: 'Reading a cohort',
+    description:
+      "One Certified Cohort in full: how many customers are in it (and as of when), its size a week for the last 90 days, any part of its description the data can't check, its query (who exactly counts) and who approved it. Give its id (from find_cohorts or list_cohorts).",
+    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  },
+  {
     name: 'list_products',
     title: 'Checking the cross-sell catalogue',
     description:
@@ -483,6 +505,8 @@ export const TOOL_TITLES: Record<string, { running: string; done: string }> = {
   edit_bucket: { running: 'Editing a bucket', done: 'Edited a bucket' },
   get_context: { running: 'Reading the context', done: 'Read the context' },
   search_knowledge: { running: "Searching the bank's knowledge", done: 'Looked up the knowledge base' },
+  find_cohorts: { running: 'Searching the cohorts', done: 'Looked up the cohorts' },
+  get_cohort_detail: { running: 'Reading a cohort', done: 'Read a cohort' },
   read_knowledge: { running: "Reading the bank's knowledge", done: 'Read the knowledge base' },
   list_links: { running: "Checking the bank's links", done: "Checked the bank's links" },
   list_signals: { running: 'Checking customer signals', done: 'Checked customer signals' },
@@ -744,6 +768,15 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
       };
     }
 
+    case 'list_cohorts': {
+      const list = liveCohorts(env.tenant.tenantId).map(cohortBrief);
+      return { state, ok: true, doneTitle: 'Checked the cohorts', summary: `${list.length} cohort${list.length === 1 ? '' : 's'}`, result: list, forModel: list.length ? JSON.stringify(list) : 'No approved cohorts for this bank yet: build groups from data as usual.' };
+    }
+    case 'get_cohort_detail': {
+      const d = cohortDetail(env.tenant.tenantId, String(input.id ?? ''));
+      if (!d) return { state, ok: false, summary: 'Not found', forModel: `"${String(input.id ?? '')}" is not an approved cohort. Use find_cohorts.` };
+      return { state, ok: true, doneTitle: `Read the cohort: ${d.name}`, summary: `${d.name}: ${d.customers.toLocaleString('en-IN')} customers`, result: d, forModel: JSON.stringify(d) };
+    }
     case 'list_products': {
       // Live products for the item's product types (a savings item sees savings and debit products), with their checks.
       const lines = state.campaign.scope ? linesOfScope(state.campaign.scope) : undefined;
@@ -998,6 +1031,7 @@ export function buildCampaign(state: AgentState, env: ToolEnv): ToolOutcome {
       templateLibraryAccess: env.tenant.templateLibraryAccess === 'synthetic-demo' ? 'synthetic-demo' : 'unavailable',
       signals: signalsFor(env.tenant),
       products: productsFor(env.tenant).filter((p) => p.status === 'live').map((p) => p.product_id),
+      cohorts: liveCohorts(env.tenant.tenantId).map((c) => c.id),
       events: usableEventCategories(env.tenant.tenantId),
     });
   } catch (e) {
@@ -1086,5 +1120,20 @@ export async function runSearchKnowledge(input: Record<string, unknown>, state: 
     forModel: hits.length
       ? JSON.stringify({ query, results: hits.map((h) => ({ id: h.id, kind: h.kind, title: h.title, from: h.from, text: h.text })) })
       : `Nothing in the knowledge base matches "${query}". Try other words, or go on without it and say so if it matters.`,
+  };
+}
+
+/** find_cohorts, async like search_knowledge (the query is embedded). */
+export async function runFindCohorts(input: Record<string, unknown>, state: AgentState, env: ToolEnv): Promise<ToolOutcome> {
+  const query = typeof input.query === 'string' ? input.query.trim() : '';
+  if (!query) return { state, ok: false, summary: 'No query', forModel: 'Give query: the group you are looking for, in a few words.' };
+  const found = (await findCohorts(env.tenant.tenantId, query)).map(cohortBrief);
+  return {
+    state,
+    ok: true,
+    summary: found.length ? `"${query}": ${found.map((c) => c.name).join(' · ')}` : `"${query}": none fits`,
+    doneTitle: `Looked up the cohorts: ${query}`,
+    result: { query, cohorts: found },
+    forModel: found.length ? JSON.stringify({ query, cohorts: found }) : `No approved cohort fits "${query}". Build the group from data instead.`,
   };
 }

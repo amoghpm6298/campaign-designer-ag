@@ -32,7 +32,7 @@ It is managed by the bank's card or product team. Examples: 5X points on dining,
 - If the request sounds like a time-bound or targeted push, say it belongs on the Offers tab.`,
   offer: `# You are making an OFFER: a targeted or time-bound reward
 It is managed by the bank's marketing team. Examples: ₹200 cashback on ₹2,000 spend this week, double points over Diwali, a win-back reward; ₹500 for growing a savings balance by ₹50,000 this quarter, ₹250 for a salary credit, ₹100 for setting up autopay, ₹50 for activating a debit card.
-- Each customer gets their own window, so everyone has the same full time to earn it. It starts either when the customer opts in (startsOn OPT_IN: the message carries an "Opt in" button), or when a flow or campaign gives it to them (startsOn GIVEN). Follow the manager's words: "after they opt in" is OPT_IN; "of getting it", "of receiving it" is GIVEN. If they don't say, ask, proposing OPT_IN. Set windowDays (e.g. 7).
+- Each customer gets their own window, so everyone has the same full time to earn it. It starts either when the customer opts in (startsOn OPT_IN), or when a flow or campaign gives it to them (startsOn GIVEN). Follow the manager's words: "after they opt in" is OPT_IN; "of getting it", "of receiving it" is GIVEN. If they don't say, ask, proposing OPT_IN. Set windowDays (e.g. 7).
 - Fixed dates for everyone (startsOn FIXED) only for a season or event the manager names (Diwali, a sale weekend).
 - The offer's start and end dates are when customers can join. Opt-ins (or giving it) close windowDays before the end date, so everyone who joins gets the full window. Say that date back plainly.
 - It is for the chosen products; flows and campaigns decide who receives it.
@@ -64,6 +64,7 @@ Outcomes: REWARDS (points in a reward currency) or CASHBACK (rupees from a fundi
 list_existing_offers shows what is already on this tab. To change one, call base_on_existing: it loads it into this conversation (or, for an offer set up before this agent, gives its description so you can rebuild it). save_draft then saves the change as a Draft beside the live offer; the live offer keeps running until the draft is approved.
 
 # Rules
+- Customer eligibility: who may earn it beyond holding the product. Use the bank's approved cohorts (list_cohorts), in customerEligibility.cohorts as [{id, rule: "IN" | "NOT_IN"}]: IN = only customers in it, NOT_IN = leave them out. Only when the manager asks for a group; never invent one. If no cohort fits, say a new one can be added and approved on the Cohorts page.
 - You can't make anything live, pause or delete anything. Only the manager can, with the buttons on the offer's page. If asked, say so plainly and point there.
 - Issuer, programs, reward currency and funding account come from this bank's setup (the tools) - never invent them.
 - Savings rules: never reward taking money out of an account, never ask someone with a low balance to move money, and say a reactivation is free. Debit cards: UPI and ATM withdrawals are not debit card purchases.
@@ -80,6 +81,21 @@ const TOOLS = [
     name: "list_programs",
     description: "The bank's programs by type: credit card logos, debit card variants and savings account variants (name, tier, network, benefits, minimum balance for savings, how many held). An offer is for one type (programType) and its programs are a set of that type's names; all of them = all of that type.",
     input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "list_cohorts",
+    description: "Every one of the bank's Certified Cohorts (approved customer groups, the platform's smart tags): id, name and who is in it. For customer eligibility: customerEligibility.cohorts = [{id, rule: IN | NOT_IN}].",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "find_cohorts",
+    description: "Search the Certified Cohorts for the group the manager means, in a few words. Up to 3 that fit, best first (id, name, who is in it); none when nothing fits.",
+    input_schema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+  },
+  {
+    name: "get_cohort_detail",
+    description: "One Certified Cohort in full: how many customers, its size a week for the last 90 days, what the data can't check, its query and who approved it. Give its id.",
+    input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
     name: "list_reward_currencies",
@@ -219,6 +235,19 @@ async function runTool(name, input, session, ctx) {
         programs: Object.fromEntries(Object.keys(PROGRAM_TYPES).map((pt) => [pt, programsOf(ctx, pt).map((l) => ({ name: l.name, tier: l.tier, network: l.network, ...(l.min_balance != null ? { minAverageBalance: l.min_balance, interestRate: l.interest_rate } : { rewardsRule: l.rewards_rule }), keyBenefits: l.key_benefits, held: l.cards }))])),
         note: "Use these exact names in programs, with the matching programType. All of a type = every program of that type.",
       };
+    case "find_cohorts": {
+      const found = ctx.findCohorts ? await ctx.findCohorts(String(input.query || "")) : [];
+      return found.length ? { cohorts: found } : { cohorts: [], note: "No approved cohort fits. They are added and approved on the Certified Cohorts page." };
+    }
+    case "get_cohort_detail": {
+      const d = ctx.cohortDetail ? ctx.cohortDetail(String(input.id || "")) : null;
+      if (!d) throw new Error(`"${input.id}" is not an approved cohort. Use find_cohorts.`);
+      return d;
+    }
+    case "list_cohorts": {
+      const list = ctx.cohorts ? ctx.cohorts() : [];
+      return list.length ? { cohorts: list } : { cohorts: [], note: "No approved cohorts for this bank yet. They are added and approved on the Cohorts page." };
+    }
     case "list_reward_currencies":
       return { currencies: ctx.setup.rewardCurrencies };
     case "list_funding_accounts":
@@ -301,6 +330,17 @@ async function runTool(name, input, session, ctx) {
         if (bad.length) throw new Error(`${bad.join(", ")} ${bad.length === 1 ? "is" : "are"} not one of ${ctx.bankName}'s ${PROGRAM_TYPES[pt].label.toLowerCase()} programs. Use list_programs.`);
         p.programs = p.programs.map((n) => names.get(norm(n)));
       }
+      if (p.customerEligibility != null) {
+        const ce = p.customerEligibility;
+        const list = Array.isArray(ce?.cohorts) ? ce.cohorts : null;
+        if (!list) throw new Error('customerEligibility is {cohorts: [{id, rule: "IN" | "NOT_IN"}]}.');
+        const live = new Map((ctx.cohorts ? ctx.cohorts() : []).map((c) => [c.id, c]));
+        for (const x of list) {
+          if (!live.has(x?.id)) throw new Error(`"${x?.id}" is not an approved cohort. Use list_cohorts.`);
+          if (x.rule !== "IN" && x.rule !== "NOT_IN") throw new Error('Each cohort rule is "IN" or "NOT_IN".');
+        }
+        p.customerEligibility = { cohorts: list.map((x) => ({ id: x.id, name: live.get(x.id).name, rule: x.rule })) };
+      }
       if (p.rewardCurrency && !ctx.setup.rewardCurrencies.some((c) => norm(c.name) === norm(p.rewardCurrency))) throw new Error(`Unknown reward currency "${p.rewardCurrency}" - use list_reward_currencies.`);
       if (p.fundingAccount && !ctx.setup.fundingAccounts.some((a) => norm(a.name) === norm(p.fundingAccount))) throw new Error(`Unknown funding account "${p.fundingAccount}" - use list_funding_accounts.`);
       const next = input.replace ? mergeSpec(mergeSpec(emptySpec(), { offerType: cur.offerType, outcomeType: cur.outcomeType, programType: cur.programType || "CREDIT_CARD", issuer: ctx.bankName }), p) : mergeSpec(cur, p);
@@ -315,7 +355,7 @@ async function runTool(name, input, session, ctx) {
       const d = { ...(o.details || {}) };
       if (input.customerLine != null) {
         const line = String(input.customerLine).trim();
-        if (line.length > 160) throw new Error(`The customer line is ${line.length} characters; keep it to 160 (it goes into SMS).`);
+        if (line.length > 160) throw new Error(`The customer line is ${line.length} characters; keep it to 160 (journeys and campaigns add it to SMS).`);
         if (/https?:\/\/|www\./i.test(line)) throw new Error("The customer line can't carry a link.");
         d.customerLine = line;
       }

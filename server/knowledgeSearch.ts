@@ -175,8 +175,8 @@ const cosine = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i],
 const cache = new Map<string, { key: string; items: Item[]; vecs: number[][] | null }>();
 const keyOf = (items: Item[]) => createHash('sha1').update(items.map((i) => `${i.id}\u0000${i.title}\u0000${i.text}`).join('\u0001')).digest('hex');
 
-async function indexFor(tenantId: string): Promise<{ items: Item[]; vecs: number[][] | null }> {
-  const items = itemsFor(tenantId);
+async function indexFor(tenantId: string, given?: Item[]): Promise<{ items: Item[]; vecs: number[][] | null }> {
+  const items = given ?? itemsFor(tenantId);
   const key = keyOf(items);
   const hit = cache.get(tenantId);
   if (hit && hit.key === key) return hit;
@@ -217,10 +217,24 @@ const rankPositions = (scores: number[]) => {
 
 /** The notes and document passages that best answer the query, best first. Never throws: [] on any failure. */
 export async function searchKnowledge(tenantId: string, query: string, topK = TOP_K): Promise<KnowledgeHit[]> {
+  return rankItems(tenantId, undefined, query, topK);
+}
+
+/**
+ * The same search over any short list (2026-12-03: the Certified Cohorts, `find_cohorts`): keyword (BM25), meaning and
+ * title match with the bank's glossary, and the same relevance gate, so nothing comes back when nothing fits. `index`
+ * names the list's own cache (never a bank id); its vectors are rebuilt only when the list changes.
+ */
+export async function searchList(index: string, list: { id: string; title: string; from: string; text: string }[], query: string, topK = 3): Promise<KnowledgeHit[]> {
+  const items: Item[] = list.map((x) => ({ ...x, kind: 'note', toks: tokens(`${x.title} ${x.from} ${x.text}`), titleToks: new Set(tokens(x.title)) }));
+  return rankItems(index, items, query, topK);
+}
+
+async function rankItems(cacheId: string, given: Item[] | undefined, query: string, topK: number): Promise<KnowledgeHit[]> {
   try {
     const q = String(query ?? '').trim();
     if (!q) return [];
-    const { items, vecs } = await indexFor(tenantId);
+    const { items, vecs } = await indexFor(cacheId, given);
     if (!items.length) return [];
     const qToks = expandQuery(q);
     const lex = bm25(

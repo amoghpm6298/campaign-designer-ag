@@ -3,6 +3,7 @@
 // benefit's own cards, server/benefitData.ts) and the results tables (benefit_payouts, server/results/simulate.ts).
 // Every definition is one place, so the numbers reconcile: participating ≤ eligible, the bands add up to the eligible
 // customers, and on any day earned = pending + posted + clawed back.
+import { withCohorts } from './cohorts';
 import { existsSync, readFileSync } from 'node:fs';
 import { diskCached } from './diskCache';
 import { benefitShape, cycleStart, holdersSql, onDebit, purchasesSql, type BenefitShape } from './benefitData';
@@ -76,7 +77,8 @@ export const cycleDaysOf = (i: Incentive, shape: BenefitShape) => (shape === 'th
  * `table`: where its earnings are, benefit_payouts (a benefit) or offer_payouts (an offer earned on its own by everyone
  * eligible: the same sections as a benefit, since journeys and campaigns only boost it).
  */
-export function benefitOverview(tenant: TenantConfig, i: Incentive, resultsFile: string, opts: { period?: string; grain?: string; product?: string } = {}, table: 'benefit_payouts' | 'offer_payouts' = 'benefit_payouts'): BenefitOverviewData | null {
+export function benefitOverview(tenant: TenantConfig, i0: Incentive, resultsFile: string, opts: { period?: string; grain?: string; product?: string } = {}, table: 'benefit_payouts' | 'offer_payouts' = 'benefit_payouts'): BenefitOverviewData | null {
+  const i = withCohorts(tenant.tenantId, i0); // its cohorts narrow who is eligible
   const bank = tenant.warehouse?.bank;
   const win = bank ? resultsWindow(bank) : null;
   if (!bank || !win) return null;

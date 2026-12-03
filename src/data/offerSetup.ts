@@ -183,6 +183,9 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
   const allOf = ctx.cards[0]?.startsWith('All');
   const customerRows: SetupRow[] = [{ label: 'Who', value: allOf ? t(`Every ${o.line === 'savings' ? 'savings account holder' : o.line === 'debit_card' ? 'debit cardholder' : 'cardholder'}`) : { kind: 'rule', subject: 'Holders of', verb: '', chips: ctx.cards, tag: 'allowed' } }];
   for (const r of [...(o.requires ?? []), ...(o.eligibility ?? [])]) customerRows.push({ label: 'Rule', value: t(ctx.ruleText ? ctx.ruleText(r) : `${r.attribute} ${r.operator} ${r.value}`) });
+  // Cohorts (2026-12-03): the bank's approved customer groups, the platform's smart tag checks.
+  for (const c of ((s as { customerEligibility?: { cohorts?: { id: string; name?: string; rule: string }[] } }).customerEligibility?.cohorts ?? []))
+    customerRows.push({ label: 'Cohort', value: { kind: 'rule', subject: c.rule === 'NOT_IN' ? 'Not in' : 'In', verb: '', chips: [c.name || c.id], tag: c.rule === 'NOT_IN' ? 'denied' : 'allowed' } });
   setup.push({ title: 'Customer eligibility', rows: customerRows });
 
   if (s.milestone) {

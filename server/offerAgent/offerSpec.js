@@ -108,6 +108,7 @@ export function emptySpec() {
     skipCapping: { programLevel: false, transactionLevel: false, mcc: false, mid: false, currencyLevel: false },
     allowReversal: true,
     usageLimits: [],
+    customerEligibility: { cohorts: [] }, // the bank's approved cohorts: [{id, name, rule: IN | NOT_IN}]
     posting: null,
     display: { enabled: true, bannerTitle: "", bannerDescription: "", title: "", description: "", displayColor: "", ctaText: "", ctaLink: "", logoUrl: "", illustrationUrl: "", labels: [] },
   };
@@ -164,6 +165,8 @@ export function describeSpec(s) {
   const lines = [];
   lines.push(`${s.name || "(unnamed offer)"} — ${s.description || ""}`.trim());
   lines.push(`Runs ${s.startAt || "?"} → ${s.endAt || "?"} (IST), ${s.eligibilityLevel === "CUSTOMER" ? "customer" : "account"} level`);
+  const coh = s.customerEligibility?.cohorts ?? [];
+  if (coh.length) lines.push(`Customers: ${coh.map((c) => `${c.rule === "NOT_IN" ? "not in" : "in"} ${c.name || c.id}`).join(", ")}`);
   if (perCustomer(s)) lines.push(`Each customer's window: ${windowText(s)}. ${s.startsOn === "OPT_IN" ? "Opt-ins" : "Giving it"} close${s.startsOn === "OPT_IN" ? "" : "s"} on ${joinBy(s) || "?"}, so everyone gets the full window.`);
   lines.push(`Issuer: ${s.issuer || "?"} · ${PROGRAM_TYPES[s.programType]?.label || "Credit card"} programs: ${(s.programs || []).join(", ") || "?"}`);
   const conds = (s.transactionEligibility?.groups || []).map((g) =>

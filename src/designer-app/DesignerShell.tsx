@@ -1,8 +1,9 @@
 // The standalone application shell: its own header, navigation and global
 // tenant selector. Nothing here comes from the ib-face-mock chrome.
+import { CohortsView } from '../designer/CohortsView';
 import { setUrl, urlParam, useUrlChange } from '../designer/route';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, SlidersHorizontal, Trophy, X } from 'lucide-react';
+import { Activity, Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, SlidersHorizontal, Trophy, UsersRound, X } from 'lucide-react';
 import logo from '../assets/hyperfaceMark.jpeg';
 import {
   applyOverrides,
@@ -43,13 +44,14 @@ const tenantLabel = (t: Tenant) => `${t.displayName} (Data access: ${t.warehouse
 const OPS: [Page, string, typeof Megaphone][] = [
   ['logos', 'Accounts & cards', CreditCard],
   ['comms', 'Communication settings', SlidersHorizontal],
+  ['cohorts', 'Certified Cohorts', UsersRound],
   ['events', 'Events', Activity],
   ['links', 'Links', Link2],
   ['knowledge', 'Knowledge Base', Library],
   ['approvals', 'Comm approvals', ShieldCheck],
 ];
-type Page = 'benefits' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'events' | 'approvals' | 'comms';
-const PAGES: Page[] = ['benefits', 'flows', 'designer', 'knowledge', 'links', 'offers', 'products', 'logos', 'events', 'approvals', 'comms'];
+type Page = 'benefits' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'events' | 'approvals' | 'comms' | 'cohorts';
+const PAGES: Page[] = ['benefits', 'flows', 'designer', 'knowledge', 'links', 'offers', 'products', 'logos', 'events', 'approvals', 'comms', 'cohorts'];
 const isList = (p: Page) => p === 'flows' || p === 'designer';
 
 export function DesignerShell() {
@@ -549,6 +551,7 @@ export function DesignerShell() {
         {!bootError && page === 'products' && <ProductsView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && page === 'logos' && <LogosView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && page === 'events' && <EventsView key={tenant?.tenantId} tenant={tenant} />}
+        {!bootError && page === 'cohorts' && <CohortsView key={tenant?.tenantId} tenant={tenant} />}
         {!bootError && (page === 'offers' || page === 'benefits') && (
           <OffersView
             key={`${tenant?.tenantId}-${page}`}

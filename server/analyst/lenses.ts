@@ -1,5 +1,6 @@
 // What each tab's agent looks at: its items, and a short prompt module saying what they are and how to read their
 // results. One engine (loop.ts), four lenses.
+import { cohortsFor } from '../cohorts';
 import { eventsWithStats } from '../eventLibrary';
 import { listCampaigns } from '../campaignFiles';
 import { incentivesFor, kindOfIncentive } from '../incentives';
@@ -10,10 +11,10 @@ import { productsFor } from '../products';
 import { listLinks } from '../links';
 import { knowledgeFor } from '../knowledgeOverrides';
 
-export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events';
-export const TABS: Tab[] = ['benefits', 'offers', 'flows', 'campaigns', 'offerings', 'links', 'knowledge', 'catalogue', 'events'];
+export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events' | 'cohorts';
+export const TABS: Tab[] = ['benefits', 'offers', 'flows', 'campaigns', 'offerings', 'links', 'knowledge', 'catalogue', 'events', 'cohorts'];
 /** The Ops tabs: changes go live at once, kept with their history (server/analyst/changes.ts). */
-export const OPS_TABS = ['offerings', 'links', 'knowledge', 'catalogue', 'events'] as const;
+export const OPS_TABS = ['offerings', 'links', 'knowledge', 'catalogue', 'events', 'cohorts'] as const;
 export const isOpsTab = (t: Tab): t is (typeof OPS_TABS)[number] => (OPS_TABS as readonly string[]).includes(t);
 export const isTab = (v: unknown): v is Tab => typeof v === 'string' && (TABS as string[]).includes(v);
 
@@ -60,6 +61,8 @@ export function itemsFor(tab: Tab, tenant: TenantConfig): ItemSummary[] {
       detail: `${l.tier}${l.network ? `, ${l.network}` : ''}; ${(l.cards ?? 0).toLocaleString('en-IN')} held`,
       updatedAt: '',
     }));
+  if (tab === 'cohorts')
+    return cohortsFor(tenant.tenantId).map((c) => ({ id: c.id, name: c.name, status: `${c.status}${c.approved ? ' (an approved version is in use)' : ''}`, cards: '', dates: c.countAsOf ? `count as of ${c.countAsOf}` : '', detail: `${c.description}${c.count != null ? ` ${c.count.toLocaleString('en-IN')} customers.` : c.error ? ` ${c.error}` : ' Its query is being written.'}`, updatedAt: c.updatedAt }));
   if (tab === 'events') {
     const { events } = eventsWithStats(tenant.tenantId);
     return events.map((e) => ({ id: e.key, name: e.name, status: e.status === 'retired' ? 'retired' : 'live', cards: e.category, dates: e.stats?.lastAt ? `last received ${e.stats.lastAt}` : 'none received yet', detail: `${e.description} Attributes: ${e.attributes.map((a) => a.name).join(', ') || 'none'}.${e.stats ? ` ${e.stats.last30.toLocaleString('en-IN')} in the last 30 days.` : ''}`, updatedAt: '' }));
@@ -132,6 +135,20 @@ The bank's products: its credit card logos, savings account variants and debit c
 - How many customers hold each: the cards, accounts and debit_cards tables (logo_id / product_id). A product added here has no holders in the data yet: it shows 0, and that's expected.
 - You add and edit products only. Retiring one (kept for what uses it, but nothing new can choose it) and removing one are done by an admin, by hand on this page (each product's ⋯ menu). When asked, say so plainly; never try.
 - When linking, check the other side exists: add the debit card first, then the savings account that links to it.`,
+  cohorts: `# This tab: Cohorts
+The bank's library of verified customer groups (the core platform's smart tags): who is in each, in plain English, and
+the query on the bank's data that finds them. Every agent can use an approved cohort: the campaign and journey designer
+as a group's rule, the offer and benefit agent as customer eligibility.
+- A cohort has: an id (set once), a name, a description (who is in it, in a sentence: its query is written from this),
+  the query (SQL on the bank's data, written by the app, editable), its size, and a status: draft, pending (sent for
+  approval), approved (agents use it) or retired.
+- Adding one: make_change create with fields {name, description}. Its query is written in the background; get_item a
+  minute later shows the query and the count. To give the query yourself: fields {sql} (it is checked on the data).
+- Then submit it for approval (make_change submit). A person approves it on this page, never you.
+- Changing an approved cohort makes a new draft; the approved version stays in use until the new one is approved.
+- size_cohort gives the count and the query; cohort_trend its size a week for the last 90 days.
+- Cohorts are never removed (journeys, campaigns and offers refer to them by id): retire one so nothing new uses it.
+- A cohort is a live rule: its members change with the data. Write descriptions precisely: amounts, periods, exclusions.`,
   events: `# This tab: Events
 The bank's event library: what customers do that the bank tells us about, beyond account-level data. In the app (logins, pages viewed), on applications (started, abandoned at a step, submitted), with customer support, in reply to our messages, offers viewed, and every card and debit card transaction. Journeys and campaigns can START the moment one happens, use one as their goal, or wait for one.
 - Account-level facts (accounts opened, salary credits, autopay set up, FDs, cards activated) are not events: they flow in as the bank's data and are read from their own tables. They can still be a goal, measured from that data. If asked to add one as an event, say so plainly.
@@ -156,6 +173,7 @@ export const STARTERS: Record<Tab, string[]> = {
   offerings: ['Add a travel insurance offering for frequent travellers', 'How many customers qualify for the fixed deposit?', 'What changed on this tab this week?'],
   links: ['Which links would block a send?', 'Which links get the most clicks?', 'Add a link to the EMI conversion page'],
   catalogue: ['Which products have the most customers?', 'Add a Family savings account with a ₹25,000 minimum balance', 'What changed on this tab recently?'],
+  cohorts: ['Add a cohort: cardholders with no spend in the last 90 days', 'Which cohorts are waiting for approval?', 'How has the high spenders cohort changed this quarter?'],
   events: ['How many customers abandoned a personal loan application, and at which step?', 'Which card declines could a message have prevented?', 'Add a Home Loan Application Abandoned event'],
   knowledge: ['Are any notes contradicting each other?', 'Add a definition: dormant means no card spend in 90 days', 'What did the team change recently?'],
 };

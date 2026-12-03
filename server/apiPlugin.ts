@@ -826,6 +826,47 @@ export function agentApiPlugin(): Plugin {
             }
           }
           // The bank's products (Smart Engage 2.0): list, add or change, pause / resume.
+          // Cohorts (2026-12-03): the library of verified customer groups. Approval is a person's, here.
+          if (url === '/api/cohorts' && req.method === 'GET') {
+            const K = await load('cohorts.ts');
+            const tenantId = new URL(req.url ?? '', 'http://x').searchParams.get('tenantId') ?? '';
+            const list = (K.cohortsFor as (t: string) => { id: string }[])(tenantId).map((c) => ({ ...c, writing: (K.isWritingSql as (t: string, id: string) => boolean)(tenantId, c.id) }));
+            return send(res, 200, { cohorts: list });
+          }
+          if (url === '/api/cohorts/trend' && req.method === 'GET') {
+            const K = await load('cohorts.ts');
+            const q = new URL(req.url ?? '', 'http://x').searchParams;
+            const tenantId = q.get('tenantId') ?? '';
+            const c = (K.cohortsFor as (t: string) => { id: string }[])(tenantId).find((x) => x.id === q.get('id'));
+            if (!c) return send(res, 404, { error: 'No such cohort.' });
+            try {
+              return send(res, 200, { trend: (K.cohortTrend as (t: string, c: unknown) => unknown)(tenantId, c) });
+            } catch (e) {
+              return send(res, 400, { error: (e as Error).message });
+            }
+          }
+          if ((url === '/api/cohorts' || url === '/api/cohorts/action') && req.method === 'POST') {
+            const K = await load('cohorts.ts');
+            const C = await load('analyst/changes.ts');
+            const body = (await readBody(req)) as { tenantId?: string; cohort?: { id?: string; name?: string; description?: string; sql?: string }; id?: string; action?: string };
+            const tenantId = String(body.tenantId ?? '');
+            const by = 'You, on the page';
+            const id = String((url === '/api/cohorts' ? body.cohort?.id : body.id) ?? '');
+            const before = id ? (K.cohortsFor as (t: string) => { id: string }[])(tenantId).find((x) => x.id === id) ?? null : null;
+            try {
+              let out: { ok: boolean; cohort?: { id: string } };
+              if (url === '/api/cohorts') out = (K.saveCohort as (t: unknown, i: unknown, by: string) => typeof out)({ tenantId }, body.cohort ?? {}, by);
+              else if (body.action === 'submit') out = (K.submitCohort as (t: string, id: string, by: string) => typeof out)(tenantId, id, by);
+              else if (body.action === 'approve') out = (K.approveCohort as (t: string, id: string, by: string) => typeof out)(tenantId, id, by);
+              else if (body.action === 'retire' || body.action === 'unretire') out = (K.retireCohort as (t: string, id: string, by: string, back: boolean) => typeof out)(tenantId, id, by, body.action === 'unretire');
+              else return send(res, 400, { ok: false, error: 'Unknown action.' });
+              // Kept in the change log too, so a hand change shows in the cohort's history and can be undone.
+              if (out.ok && out.cohort) (C.logHandChange as (t: string, tab: string, id: string, b: unknown) => void)(tenantId, 'cohorts', out.cohort.id, before);
+              return send(res, out.ok ? 200 : 400, out);
+            } catch (e) {
+              return send(res, 400, { ok: false, error: (e as Error).message });
+            }
+          }
           if (url === '/api/products' && req.method === 'GET') {
             const P = await load('products.ts');
             const T = await load('tenants.ts');

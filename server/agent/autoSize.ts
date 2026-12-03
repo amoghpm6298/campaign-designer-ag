@@ -17,11 +17,12 @@ import { countCustomers, warehouseAvailable, warehouseSchema } from '../warehous
 import { bucketContext, type BucketView } from '../../src/designer/v2/contextView';
 import { addContext } from './state';
 import { productEligibility, productsFor } from '../products';
+import { cohortSql } from '../cohorts';
 
 /** The sizing entry for the whole target: everyone the campaign reaches (its buckets, plus everyone else when they get a journey). */
 export const TARGET_ID = '__target';
 
-type Group = { entity?: string; product?: string; conditions?: { attribute?: string; operator?: string; value?: string }[] };
+type Group = { entity?: string; product?: string; cohort?: string; conditions?: { attribute?: string; operator?: string; value?: string }[] };
 
 /**
  * The SQL for a set of rule groups (ANDed): signal conditions, and "eligible for a product" (its eligibility query,
@@ -29,10 +30,16 @@ type Group = { entity?: string; product?: string; conditions?: { attribute?: str
  * whose eligibility hasn't been checked yet fails closed: the bucket isn't sized). A product's query reads today's
  * data, so it is the same on every day of the trend.
  */
-function rulesSql(groups: Group[] | undefined, signals: Signal[], ctx: SignalContext = {}, productSql: (id: string) => string | null = () => null): string[] | null {
+function rulesSql(groups: Group[] | undefined, signals: Signal[], ctx: SignalContext = {}, productSql: (id: string) => string | null = () => null, cohortSqlOf: (id: string) => string | null = () => null): string[] | null {
   if (!groups?.length) return null;
   const out: string[] = [];
   for (const g of groups) {
+    if (g.entity === 'Cohort') {
+      const sql = g.cohort ? cohortSqlOf(g.cohort) : null;
+      if (!sql) return null;
+      out.push(sql);
+      continue;
+    }
     if (g.entity === 'Product') {
       const sql = g.product ? productSql(g.product) : null;
       if (!sql) return null;
@@ -78,7 +85,8 @@ export function sizingPlan(c: CampaignObject, tenant: (Pick<TenantConfig, 'wareh
   const ctx = scopeContext(c.scope, asOf);
   const tables = warehouseSchema(bank).tables;
   // The eligible population: the entry's own signal rule if it has one, else active customers; within the scope.
-  const entryConds = rulesSql((c.entry as { groups?: Group[] } | null)?.groups, signals, ctx, productSql);
+  const cohortSqlOf = (id: string) => (tenant?.tenantId ? cohortSql(tenant.tenantId, id) : null);
+  const entryConds = rulesSql((c.entry as { groups?: Group[] } | null)?.groups, signals, ctx, productSql, cohortSqlOf);
   const inScope = tables.some((t) => t.table === 'cards') ? [`customer_id IN (${holdersSql(c.scope, asOf)})`] : [];
   const hasActive = tables.find((t) => t.table === 'customers')?.columns.some((col) => col.name === 'is_active');
   // Never messaged, so never counted: the do-not-contact and NPA lists (the campaign's guardrails).
@@ -89,7 +97,7 @@ export function sizingPlan(c: CampaignObject, tenant: (Pick<TenantConfig, 'wareh
   const buckets: SizingPlan['buckets'] = [];
   let blocked: string | null = null;
   for (const b of [...c.buckets].sort((x, y) => x.priority - y.priority)) {
-    const conds = rulesSql(b.rule as Group[], signals, ctx, productSql);
+    const conds = rulesSql(b.rule as Group[], signals, ctx, productSql, cohortSqlOf);
     if (conds && !blocked) {
       const w = [...conds.map((q) => `customer_id IN (${q})`), ...earlier.map((q) => `customer_id NOT IN (${q})`)].join(' AND ');
       const sql = `SELECT customer_id FROM (${base}) WHERE ${w}`;
@@ -135,7 +143,7 @@ export function autoSizeBuckets(state: AgentState, tenant: (Pick<TenantConfig, '
   };
   for (const b of plan.buckets) {
     if (!b.own && b.sql) size(b.id, b.sql, `Sized by the app from the bucket's rule (first match wins).`, `Bucket "${b.name}"`);
-    else if (!b.sql) notes.push(`Bucket "${b.name}" isn't sized: its rule isn't written in signals or products, or names a product whose eligibility isn't checked on the data yet. Rewrite it in signals (list_signals) or products (list_products), or ask_data with sizeBucket "${b.id}".`);
+    else if (!b.sql) notes.push(`Bucket "${b.name}" isn't sized: its rule isn't written in signals, products or cohorts, or names a product whose eligibility isn't checked on the data yet. Rewrite it in signals (list_signals) or products (list_products), or ask_data with sizeBucket "${b.id}".`);
   }
   if (plan.blocked) notes.push(`Buckets after "${plan.blocked}" can't be sized exactly until it is (first match wins).`);
   // The totals for the canvas: everyone it reaches, and everyone else (in the target, in no bucket).

@@ -6,6 +6,7 @@
 // The engine's real input format isn't fixed yet; this list is the contract
 // until it is, and the one place to change when it is. Reasoning never goes
 // to the engine.
+import { liveCohort } from './cohorts';
 import { eligibilityText, productEligibility, productsFor } from './products';
 import type { CampaignObject } from './agent/types';
 import { kindOf } from '../src/designer/v2/kind';
@@ -93,7 +94,12 @@ export function toEngineCampaign(c: CampaignObject, tenant: Pick<TenantConfig, '
   // Products named in a rule ({entity: "Product"}): the engine gets each one's eligibility, as English and as the
   // query generated from it (server/productEligibility.ts). One not checked on the data blocks the export.
   const ruleProducts = new Set<string>();
-  const scan = (groups: unknown) => (Array.isArray(groups) ? groups : []).forEach((g) => (g as Rec)?.entity === 'Product' && typeof (g as Rec).product === 'string' && ruleProducts.add(String((g as Rec).product)));
+  const ruleCohorts = new Set<string>();
+  const scan = (groups: unknown) =>
+    (Array.isArray(groups) ? groups : []).forEach((g) => {
+      if ((g as Rec)?.entity === 'Product' && typeof (g as Rec).product === 'string') ruleProducts.add(String((g as Rec).product));
+      if ((g as Rec)?.entity === 'Cohort' && typeof (g as Rec).cohort === 'string') ruleCohorts.add(String((g as Rec).cohort));
+    });
   scan((c.entry as Rec | null)?.groups);
   c.buckets.forEach((b) => scan(b.rule));
   const catalogue = tenant ? productsFor(tenant) : [];
@@ -103,6 +109,12 @@ export function toEngineCampaign(c: CampaignObject, tenant: Pick<TenantConfig, '
     if (!p) problems.push(`Product "${id}" in a rule is not in the cross-sell catalogue.`);
     else if (!check?.sql) problems.push(`Product "${p.product_name}" in a rule has no eligibility check on the data yet.`);
     return { id, name: p?.product_name ?? null, eligibility: p ? eligibilityText(p) : null, eligibilitySql: check?.sql ?? null };
+  });
+  // Cohorts in a rule go to the engine as the platform's smart tag checks: id, name, description and approved query.
+  const cohortRules = [...ruleCohorts].map((id) => {
+    const k = tenant ? liveCohort(tenant.tenantId, id) : null;
+    if (!k) problems.push(`Cohort "${id}" in a rule is not approved.`);
+    return { id, smartTag: k?.name ?? null, description: k?.description ?? null, sql: k?.sql ?? null, version: k?.version ?? null };
   });
   if (!c.goal) problems.push('No goal: the engine needs the event that proves success.');
   if (!c.entry) problems.push('No entry: the engine needs who is eligible.');
@@ -127,6 +139,7 @@ export function toEngineCampaign(c: CampaignObject, tenant: Pick<TenantConfig, '
       everyoneElse: ee ? { approach: ee.approach, ...(ee.approach === 'journey' ? { journey: eeJourney } : {}) } : null,
       offers,
       ...(productRules.length ? { productRules } : {}),
+      ...(cohortRules.length ? { cohortRules } : {}),
       // Personal words in copy: the engine fills each {{key | "fallback"}} per customer, formatted (formatValue
       // in src/designer/v2/personalFields.ts), with a capital letter when the value starts a sentence.
       personalFields: [...fieldKeys].map((k) => {

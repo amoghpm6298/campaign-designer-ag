@@ -13,7 +13,7 @@ import { knowledgeFor, readOverrides } from '../knowledgeOverrides';
 import { issuerContext } from '../blueprint';
 import type { Channel } from '../../src/data/sharedConstants';
 import { systemPrompt, statusBlock } from './prompt';
-import { TOOL_TITLES, runSearchKnowledge, runToolCall, toolsFor, type ToolEnv } from './tools';
+import { TOOL_TITLES, runSearchKnowledge, runFindCohorts, runToolCall, toolsFor, type ToolEnv } from './tools';
 import { knowledgeForDesigner, warmKnowledgeSearch } from '../knowledgeSearch';
 import { runAskData } from './askData';
 import { costSnapshot, type CostSnapshot } from '../costModel';
@@ -560,7 +560,7 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
           continue;
         }
         // ask_data runs its own analyst model, so it is the one async tool.
-        const out = tu.name === 'ask_data' ? await runAskData(tu.input ?? {}, state, env) : tu.name === 'search_knowledge' ? await runSearchKnowledge(tu.input ?? {}, state, env) : runToolCall(tu.name, tu.input ?? {}, state, env);
+        const out = tu.name === 'ask_data' ? await runAskData(tu.input ?? {}, state, env) : tu.name === 'search_knowledge' ? await runSearchKnowledge(tu.input ?? {}, state, env) : tu.name === 'find_cohorts' ? await runFindCohorts(tu.input ?? {}, state, env) : runToolCall(tu.name, tu.input ?? {}, state, env);
         const planChanged = out.state.campaign !== state.campaign || out.state.context !== state.context || out.state.flags !== state.flags;
         persistIfChanged(state, out.state, req.sessionId, tenant.tenantId);
         state = out.state;

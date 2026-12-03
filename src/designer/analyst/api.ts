@@ -2,7 +2,7 @@
 import { getFresh, peek } from '../swr';
 import { apiUrl } from '../api';
 
-export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events';
+export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events' | 'cohorts';
 export type ChartType = 'line' | 'bar' | 'funnel' | 'number';
 export interface TabChart {
   id: string;
@@ -72,9 +72,9 @@ export interface Dashboard {
 }
 
 /** The page tab for a sidebar page. */
-export const TAB_OF: Record<string, Tab | undefined> = { benefits: 'benefits', offers: 'offers', flows: 'flows', designer: 'campaigns', products: 'offerings', links: 'links', knowledge: 'knowledge', logos: 'catalogue' , events: 'events' };
-export const TAB_NOUN: Record<Tab, string> = { benefits: 'benefits', offers: 'offers', flows: 'journeys', campaigns: 'campaigns', offerings: 'cross-sell catalogue', links: 'links', knowledge: 'knowledge base', catalogue: 'products' , events: 'events' };
-export const TAB_TITLE: Record<Tab, string> = { benefits: 'Benefits', offers: 'Offers', flows: 'Journeys', campaigns: 'Campaigns', offerings: 'Cross-sell catalogue', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards' , events: 'Events' };
+export const TAB_OF: Record<string, Tab | undefined> = { benefits: 'benefits', offers: 'offers', flows: 'flows', designer: 'campaigns', products: 'offerings', links: 'links', knowledge: 'knowledge', logos: 'catalogue' , events: 'events', cohorts: 'cohorts' };
+export const TAB_NOUN: Record<Tab, string> = { benefits: 'benefits', offers: 'offers', flows: 'journeys', campaigns: 'campaigns', offerings: 'cross-sell catalogue', links: 'links', knowledge: 'knowledge base', catalogue: 'products' , events: 'events', cohorts: 'cohorts' };
+export const TAB_TITLE: Record<Tab, string> = { benefits: 'Benefits', offers: 'Offers', flows: 'Journeys', campaigns: 'Campaigns', offerings: 'Cross-sell catalogue', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards' , events: 'Events', cohorts: 'Cohorts' };
 
 async function getJson<T>(path: string): Promise<T> {
   const body = (await getFresh<T & { error?: string }>(path).catch(() => ({}) as T & { error?: string })) ?? ({} as T & { error?: string });

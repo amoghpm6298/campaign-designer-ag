@@ -19,6 +19,7 @@ import { catalogueKey, lineOf, logosFor, shippedFor, type Logo } from '../logos'
 import { applyOverrides, overridesFor, setCatalogueItem } from '../catalogue';
 import { checkEvent, eventKeyOf, eventsFor, setEvent, type BankEvent } from '../eventLibrary';
 import { incentivesFor } from '../incentives';
+import { cohortsFor, putCohort, retireCohort, saveCohort, submitCohort, type Cohort } from '../cohorts';
 import { PRODUCT_LINES, LINE_ITEM, type ProductLine } from '../productLines';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,8 +29,8 @@ const logFile = (tenantId: string) => {
   return join(changesDir(), `${tenantId}.jsonl`);
 };
 
-export type OpsTab = 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events';
-type Item = Product | BankLink | KnowledgeEntry | Logo | BankEvent;
+export type OpsTab = 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events' | 'cohorts';
+type Item = Product | BankLink | KnowledgeEntry | Logo | BankEvent | Cohort;
 export interface Change {
   id: string;
   tab: OpsTab;
@@ -72,13 +73,14 @@ export function logChange(tenantId: string, c: Omit<Change, 'id' | 'at'>): Chang
 }
 
 // ---------- each tab's items ----------
-const nameOf = (tab: OpsTab, i: Item | null): string => (!i ? '' : tab === 'events' ? (i as BankEvent).name : tab === 'catalogue' ? (i as Logo).name : tab === 'offerings' ? (i as Product).product_name : tab === 'links' ? (i as BankLink).label : `${(i as KnowledgeEntry).category}: ${(i as KnowledgeEntry).label}`);
-const idOf = (tab: OpsTab, i: Item): string => (tab === 'events' ? (i as BankEvent).key : tab === 'catalogue' ? (i as Logo).logo_id : tab === 'offerings' ? (i as Product).product_id : tab === 'links' ? (i as BankLink).ref : (i as KnowledgeEntry).id);
+const nameOf = (tab: OpsTab, i: Item | null): string => (!i ? '' : tab === 'cohorts' ? (i as Cohort).name : tab === 'events' ? (i as BankEvent).name : tab === 'catalogue' ? (i as Logo).name : tab === 'offerings' ? (i as Product).product_name : tab === 'links' ? (i as BankLink).label : `${(i as KnowledgeEntry).category}: ${(i as KnowledgeEntry).label}`);
+const idOf = (tab: OpsTab, i: Item): string => (tab === 'cohorts' ? (i as Cohort).id : tab === 'events' ? (i as BankEvent).key : tab === 'catalogue' ? (i as Logo).logo_id : tab === 'offerings' ? (i as Product).product_id : tab === 'links' ? (i as BankLink).ref : (i as KnowledgeEntry).id);
 
 /** The bank's catalogue as stored (shipped lineup plus its changes), without the holder counts from its data. */
 const catalogueOf = (tenant: TenantConfig): Logo[] => applyOverrides(shippedFor(tenant), overridesFor(catalogueKey(tenant)));
 
 export function getItem(tenant: TenantConfig, tab: OpsTab, id: string): Item | null {
+  if (tab === 'cohorts') return cohortsFor(tenant.tenantId).find((c) => c.id === id) ?? null;
   if (tab === 'catalogue') return catalogueOf(tenant).find((l) => l.logo_id === id) ?? null;
   if (tab === 'events') return eventsFor(tenant.tenantId).find((e) => e.key === id) ?? null;
   if (tab === 'offerings') return productsFor(tenant).find((p) => p.product_id === id) ?? null;
@@ -94,6 +96,10 @@ export const essence = (i: Item | null) => JSON.stringify(stable(i));
 
 /** Puts an item exactly into the given state (null: gone). No checks: it is restoring a state that was valid. */
 function putState(tenant: TenantConfig, tab: OpsTab, id: string, state: Item | null, by: string): void {
+  if (tab === 'cohorts') {
+    putCohort(tenant.tenantId, id, state as Cohort | null);
+    return;
+  }
   if (tab === 'events') {
     setEvent(tenant.tenantId, id, state as BankEvent | null);
     return;
@@ -114,6 +120,14 @@ function putState(tenant: TenantConfig, tab: OpsTab, id: string, state: Item | n
 /** Which flows and campaigns (any state) use an offering or a link, and which offerings point at a link. */
 export function usedBy(tenant: TenantConfig, tab: OpsTab, id: string): string[] {
   if (tab === 'knowledge') return [];
+  if (tab === 'cohorts') {
+    // A cohort is used by a journey or campaign rule that names it, and by an offer or benefit's customer eligibility.
+    const out: string[] = [];
+    const re = new RegExp(`"cohort":"${id}"`);
+    for (const c of listCampaigns(tenant.tenantId)) if (re.test(JSON.stringify(loadStores(c.sessionId).campaign ?? {}))) out.push(`${c.kind === 'flow' ? 'Journey' : 'Campaign'} "${c.name}" (${c.state})`);
+    for (const i of incentivesFor(tenant)) if (((i.spec as { customerEligibility?: { cohorts?: { id: string }[] } } | undefined)?.customerEligibility?.cohorts ?? []).some((x) => x.id === id)) out.push(`${i.kind === 'cvp' ? 'Benefit' : 'Offer'} "${i.label}" (${i.status})`);
+    return out;
+  }
   const out: string[] = [];
   if (tab === 'events') {
     // An event is used by what starts on it, has it as the goal, or waits for it.
@@ -204,6 +218,7 @@ export function makeChange(tenantId: string, tab: OpsTab, action: string, id: st
 
   if (tab === 'catalogue') return catalogueChange(tenant, action, id, fields, by);
   if (tab === 'events') return eventChange(tenant, action, id, fields, by);
+  if (tab === 'cohorts') return cohortChange(tenant, action, id, fields, by);
 
   const before = id ? getItem(tenant, tab, id) : null;
   if (action === 'create' && before) return { ok: false, error: `"${id}" already exists. Edit it instead.` };
@@ -376,6 +391,33 @@ function eventChange(tenant: TenantConfig, action: string, id: string, fields: R
   putState(tenant, tab, after.key, after, by);
   const now = getItem(tenant, tab, after.key);
   return { ok: true, change: logChange(tenant.tenantId, { tab, itemId: after.key, itemName: nameOf(tab, now ?? before), by, action, summary, before, after: now }), usedBy: action === 'retire' ? usedBy(tenant, tab, after.key) : undefined };
+}
+
+/**
+ * A change to a cohort by its page agent: add or edit (a draft; its query is written from the description, or a
+ * given query is checked), send for approval, retire or bring back. Approval is a person's, on the page: never here.
+ */
+function cohortChange(tenant: TenantConfig, action: string, id: string, fields: Record<string, unknown>, by: string): ChangeResult {
+  const tab: OpsTab = 'cohorts';
+  const before = id ? (getItem(tenant, tab, id) as Cohort | null) : null;
+  let r: { ok: boolean; error?: string; cohort?: Cohort };
+  let summary: string;
+  if (action === 'create' || action === 'edit') {
+    if (action === 'edit' && !before) return { ok: false, error: `No cohort "${id}". Use list_items for the ids.` };
+    if (action === 'create' && before) return { ok: false, error: `"${id}" already exists. Edit it instead.` };
+    r = saveCohort(tenant, { id: action === 'edit' ? id : undefined, name: fields.name as string | undefined, description: fields.description as string | undefined, sql: fields.sql as string | undefined }, by);
+    summary = action === 'create' ? 'Added (a draft: its query is being written)' : `Changed ${Object.keys(fields).join(', ') || 'nothing'} (back to a draft)`;
+  } else if (action === 'submit') {
+    r = submitCohort(tenant.tenantId, id, by);
+    summary = 'Sent for approval';
+  } else if (action === 'retire' || action === 'unretire') {
+    r = retireCohort(tenant.tenantId, id, by, action === 'unretire');
+    summary = action === 'retire' ? 'Retired' : 'Back as a draft';
+  } else if (action === 'approve') return { ok: false, error: 'A person approves a cohort, on the Cohorts page. Send it for approval instead.' };
+  else if (action === 'delete') return { ok: false, error: 'Cohorts are never removed: journeys, campaigns and offers refer to them by id. Retire it instead.' };
+  else return { ok: false, error: `Unknown change "${action}" for a cohort: create, edit, submit, retire or unretire.` };
+  if (!r.ok || !r.cohort) return { ok: false, error: r.error };
+  return { ok: true, change: logChange(tenant.tenantId, { tab, itemId: r.cohort.id, itemName: r.cohort.name, by, action, summary, before, after: r.cohort }), usedBy: action === 'retire' ? usedBy(tenant, tab, r.cohort.id) : undefined };
 }
 
 /** Undoes one change (or this tab's last): the item goes back to its before. Refused if it has changed since. */
