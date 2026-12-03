@@ -942,7 +942,7 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .lg-card dl { margin: 0; display: grid; grid-template-columns: 72px 1fr; gap: 6px 10px; font-size: 13px; }
 .lg-card dt { color: var(--text-faint, #667085); }
 .lg-card dd { margin: 0; color: var(--text, #101828); line-height: 1.4; }
-.lg-card ul { margin: 0; padding-left: 16px; }
+.lg-card ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; } /* aligned with Fees and Rewards (Nimit, 2026-12-03) */
 /* Events (2026-12-02): the bank's event library, in the Accounts & cards card style. */
 .ev-asof { margin: 4px 0 0; font-size: 13px; color: var(--text-muted, #475467); }
 .ev-desc { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-muted, #475467); }

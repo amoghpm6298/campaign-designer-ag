@@ -214,7 +214,7 @@ export const INTENTS: { key: CampaignIntent; label: string; hint: string }[] = [
   { key: 'churn', label: 'Reduce churn', hint: 'Keep cardholders who are drifting away or about to close.' },
   { key: 'emi', label: 'Convert big purchases to EMI', hint: 'Turn big purchases and high balances into EMIs.' },
   { key: 'rewards', label: 'Redeem rewards', hint: 'Get points redeemed before they expire.' },
-  { key: 'first_funding', label: 'Fund new accounts', hint: 'Get money into a newly opened account.' },
+  { key: 'first_funding', label: 'First deposit activation', hint: 'Get money into a newly opened account.' },
   { key: 'deposits', label: 'Grow the balance', hint: 'Grow average balances in savings accounts.' },
   { key: 'reactivate', label: 'Reactivate inoperative accounts', hint: 'Wake up quiet and inoperative accounts. Reactivating is free.' },
   { key: 'savings_churn', label: 'Reduce account churn', hint: 'Stop closures and money leaving for another bank.' },

@@ -25,7 +25,7 @@ export const INTENT_LABEL: Record<CampaignIntent, string> = {
   reactivate_card: 'Reactivate the card',
   emi: 'Convert big purchases to EMI',
   rewards: 'Redeem rewards',
-  first_funding: 'Fund new accounts',
+  first_funding: 'First deposit activation',
   savings_churn: 'Reduce account churn',
   debit_reactivate: 'Reactivate the debit card',
   upgrade: 'Upgrade',

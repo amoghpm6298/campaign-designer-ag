@@ -267,6 +267,12 @@ export function agentApiPlugin(): Plugin {
                 step();
               }
             }
+            // Then load every module a route uses (2026-12-03: the first click on each page after a deploy waited for its
+            // code to load). One at a time, with a pause between, so pages still load meanwhile.
+            for (const m of ['../src/designer/v2/personalFields.ts', 'agent/compile.ts', 'agent/directEdit.ts', 'agent/loop.ts', 'agent/stepIds.ts', 'analyst/agent.ts', 'analyst/changes.ts', 'analyst/lenses.ts', 'analytics.ts', 'approvals.ts', 'bankSettings.ts', 'campaignFiles.ts', 'campaignVersions.ts', 'convertToFlow.ts', 'costModel.ts', 'dashboards.ts', 'deactivate.ts', 'eventLibrary.ts', 'flowCost.ts', 'incentiveDraft.ts', 'incentiveOverview.ts', 'incentives.ts', 'itemOverview.ts', 'knowledgeOverrides.ts', 'links.ts', 'logos.ts', 'mcp/handler.ts', 'mcp/runner.ts', 'offerAgent/creative.ts', 'offerAgent/index.ts', 'offerImages.ts', 'products.ts', 'rollout.ts', 'signals.ts', 'sizingRun.ts', 'submit.ts', 'tenants.ts', 'transcribe.ts', 'trend.ts']) {
+              await breathe();
+              await load(m).catch(() => undefined);
+            }
           } catch (e) {
             console.warn('[warm-up] skipped:', (e as Error).message);
           }

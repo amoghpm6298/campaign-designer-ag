@@ -81,6 +81,9 @@ async function getJson<T>(path: string): Promise<T> {
   if (body.error) throw new Error(body.error);
   return body;
 }
+/** A dashboard as saved last time it was fetched (swr.ts), or null. */
+export const peekDashboard = (tenantId: string, tab: Tab, id: string): Dashboard | null =>
+  peek<{ dashboard?: Dashboard }>(`/api/dashboard?tenantId=${encodeURIComponent(tenantId)}&tab=${tab}&id=${encodeURIComponent(id)}`)?.dashboard ?? null;
 /** The dashboards shown last time (swr.ts), or null. */
 export const peekDashboards = (tenantId: string, tab: Tab): Dashboard[] | null => peek<{ dashboards?: Dashboard[] }>(`/api/dashboards?tenantId=${encodeURIComponent(tenantId)}&tab=${tab}`)?.dashboards ?? null;
 

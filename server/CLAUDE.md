@@ -508,3 +508,10 @@ latest message for that reason.
 - **Banners are served at 720 px** (`shrinkBanner` in offerImages.ts, sharp with Lanczos): the model's 1536 x 1024 was
   shrunk 7-10x by the browser into a 165-310 px slot and its thin lines broke up when zoomed out. The original is
   kept as `<offer>-banner-full.png`; `scripts/shrink-banners.mjs` resized the older ones (free, re-runnable).
+- **Everything prefetched; dashboards open on saved numbers** (2026-12-03). `src/designer/prefetch.ts` runs once the
+  first page has drawn: every list, every page's dashboards and each one's saved version, every journey/campaign page
+  (memory only: 50-180 KB each) and Overview, every live offer's Overview; one request at a time, 15 s timeout each,
+  skipping what is already kept. `swr.ts` now keeps answers in localStorage for an hour (oldest half dropped when full).
+  A dashboard re-runs on open only when its numbers are over a day old (a re-run is ~10 s: SQL + an AI summary).
+  After start-up the server also loads every module a route uses, so the first click after a deploy isn't cold.
+- Accounts & cards: Benefits lines align with Fees and Rewards. "Fund new accounts" is "First deposit activation".

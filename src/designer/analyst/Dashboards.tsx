@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, LayoutDashboard, RefreshCw, Trash2 } from 'lucide-react';
 import { ChartCard } from '../v2/AnalyticsView';
-import { askAgent, deleteDashboard, fetchDashboard, fetchDashboards, peekDashboards, TAB_NOUN, TAB_TITLE, type Dashboard, type Tab } from './api';
+import { askAgent, deleteDashboard, fetchDashboard, fetchDashboards, peekDashboard, peekDashboards, TAB_NOUN, TAB_TITLE, type Dashboard, type Tab } from './api';
 import '../v2/v2.css';
 import './analyst.css';
 import { AgentStar } from './AgentStar';
@@ -95,7 +95,7 @@ export function DashboardsSection({ tenantId, tab }: { tenantId: string; tab: Ta
 
 /** The whole dashboard: shown at once from its last run, then run again on the latest data. */
 function DashboardView({ tenantId, tab, id, onClose, onDeleted }: { tenantId: string; tab: Tab; id: string; onClose: () => void; onDeleted: () => void }) {
-  const [d, setD] = useState<Dashboard | null>(null);
+  const [d, setD] = useState<Dashboard | null>(() => peekDashboard(tenantId, tab, id));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState(false);
@@ -107,10 +107,14 @@ function DashboardView({ tenantId, tab, id, onClose, onDeleted }: { tenantId: st
       .finally(() => setRefreshing(false));
   };
   useEffect(() => {
+    // Opens on its saved numbers (prefetched: at once). It re-runs on its own only when they are over a day old;
+    // otherwise Refresh does it (Nimit, 2026-12-03: a re-run on every open took ~10 s).
+    const kept = peekDashboard(tenantId, tab, id);
+    if (kept) setD(kept);
     fetchDashboard(tenantId, tab, id)
       .then((x) => {
         setD(x);
-        refresh();
+        if (!x.lastRun || Date.now() - new Date(x.lastRun.at).getTime() > 24 * 60 * 60_000) refresh();
       })
       .catch((e) => setError((e as Error).message));
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
