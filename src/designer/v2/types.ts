@@ -132,6 +132,8 @@ export interface AgentResponse {
   sessionId: string;
   runId: string;
   reply: string;
+  /** The agent's commentary from earlier rounds, shown folded. */
+  progress?: string[];
   error?: string;
   errorDetail?: string;
   state: AgentState;
@@ -151,6 +153,8 @@ export interface V2Turn {
   questions?: AgentQuestion[];
   /** Assistant turns: the ordered trace of what the agent did. */
   events?: V2Event[];
+  /** Assistant turns: the agent's commentary from earlier rounds ("Now let's…"), shown folded under How we got this. */
+  progress?: string[];
   error?: string;
   /** User turns sent from the question form: each question and what was picked (or skipped). */
   answerSet?: AnswerItem[];

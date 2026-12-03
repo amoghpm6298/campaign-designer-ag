@@ -214,6 +214,16 @@ export function loadChat(sessionId: string, dir = campaignDir()): unknown | null
   return readStamped<unknown>(join(sessionFolder(sessionId, dir), 'chat.json'))?.body ?? null;
 }
 
+/**
+ * Clears an item's chat (2026-12-03): the conversation is archived beside it (chat-archive-<time>.json), never deleted,
+ * and the chat starts empty. The campaign and its context are untouched: the agent rebuilds from them every turn.
+ */
+export function clearChat(sessionId: string, tenantId: string, dir = campaignDir()): void {
+  const f = join(sessionFolder(sessionId, dir), 'chat.json');
+  if (existsSync(f)) renameSync(f, join(sessionFolder(sessionId, dir), `chat-archive-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
+  writeStamped(f, sessionId, tenantId, null);
+}
+
 export function saveChat(sessionId: string, tenantId: string, chat: unknown, dir = campaignDir()): void {
   writeStamped(join(sessionFolder(sessionId, dir), 'chat.json'), sessionId, tenantId, chat);
 }

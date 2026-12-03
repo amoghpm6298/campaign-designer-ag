@@ -520,6 +520,16 @@ export function agentApiPlugin(): Plugin {
             const tenantId = new URL(req.url ?? '', 'http://x').searchParams.get('tenantId') ?? '';
             return send(res, 200, { campaigns: (files.listCampaigns as (t: string) => unknown[])(tenantId) });
           }
+          if (url === '/api/campaign/chat/clear' && req.method === 'POST') {
+            const files = await load('campaignFiles.ts');
+            const body = (await readBody(req)) as { sessionId?: string; tenantId?: string };
+            try {
+              (files.clearChat as (s: string, t: string) => void)(String(body.sessionId ?? ''), String(body.tenantId ?? ''));
+              return send(res, 200, { ok: true });
+            } catch (e) {
+              return send(res, 400, { ok: false, error: (e as Error).message });
+            }
+          }
           if (url === '/api/campaign/chat') {
             const files = await load('campaignFiles.ts');
             try {

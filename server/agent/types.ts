@@ -237,6 +237,8 @@ export interface AgentResponse {
   sessionId: string;
   runId: string;
   reply: string;
+  /** The agent's commentary from earlier rounds of the turn ("Now let's…"), shown folded, not as the reply. */
+  progress?: string[];
   error?: string;
   errorDetail?: string;
   state: AgentState;

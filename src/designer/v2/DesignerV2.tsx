@@ -33,7 +33,7 @@ import { NodeDrawer } from './NodeDrawer';
 import { QuestionOverlay } from './QuestionOverlay';
 import { FLAG_LABELS, FLAG_ORDER, type AgentState, type CampaignContext, type CampaignObject, type AnswerItem, type Focus, type V2Event, type V2Turn, type VersionEntry } from './types';
 import '../designer.css';
-import { getFresh } from '../swr';
+import { getFresh, remember } from '../swr';
 import './v2.css';
 
 const STORE_KEY = 'cd-v3-session';
@@ -333,7 +333,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
           if (r.version) refreshVersions();
           setTurns((t) => [
             ...t,
-            { role: 'assistant', content: r.reply || (r.error ? '' : '…'), questions: r.questionItems, events, ...(r.error ? { error: r.errorDetail ?? r.error } : {}) },
+            { role: 'assistant', content: r.reply || (r.error ? '' : '…'), ...(r.progress?.length ? { progress: r.progress } : {}), questions: r.questionItems, events, ...(r.error ? { error: r.errorDetail ?? r.error } : {}) },
           ]);
           setLive([]);
           setBusy(false);
@@ -936,6 +936,19 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
           onSend={(t) => send(t)}
           locked={!!viewing || locked}
           onShowFocus={showFocus}
+          onClear={async () => {
+            // Clear the conversation only (2026-12-03): archived on the server, never deleted; the campaign, its
+            // context and the agent's progress flags stay, and the agent rebuilds from them on the next turn.
+            cancelChatSave();
+            const ok = await fetch(apiUrl('/api/campaign/chat/clear'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId, tenantId: tenant.tenantId }) })
+              .then((x) => x.ok)
+              .catch(() => false);
+            if (!ok) return false;
+            remember(`/api/campaign/chat?sessionId=${encodeURIComponent(sessionId)}`, { chat: null });
+            setTurns([]);
+            setLive([]);
+            return true;
+          }}
           title={kind === 'flow' ? 'Journey agent' : 'Campaign agent'}
           noun={noun}
           tenantId={tenant.tenantId}

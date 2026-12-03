@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MicButton } from '../voice/MicButton';
 import { capFirst } from '../capFirst';
-import { AlertCircle, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, Highlighter, LayoutDashboard, Loader2, Maximize2, MessageCircleQuestion, Minimize2, PanelRightClose, Pencil, Wrench, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, Eraser, Highlighter, LayoutDashboard, Loader2, Maximize2, MessageCircleQuestion, Minimize2, PanelRightClose, Pencil, Wrench, X } from 'lucide-react';
 import { AgentStar } from '../analyst/AgentStar';
 import { RichText } from '../RichText';
 import { buildTrace } from './logic';
@@ -50,6 +50,7 @@ export function ChatPanel({
   title = 'Campaign agent',
   noun = 'campaign',
   tenantId = '',
+  onClear,
 }: {
   turns: V2Turn[];
   live: V2Event[];
@@ -62,7 +63,11 @@ export function ChatPanel({
   title?: string;
   noun?: string;
   tenantId?: string;
+  /** Clear the conversation (archived, never deleted); resolves false when it failed. */
+  onClear?: () => Promise<boolean>;
 }) {
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [full, setFull] = useState(false);
   useEffect(() => {
     if (!full) return;
@@ -120,6 +125,11 @@ export function ChatPanel({
               Back to the {noun}
             </button>
           )}
+          {onClear && turns.length > 0 && (
+            <button className="ag-icon" onClick={() => setConfirmClear(true)} disabled={busy || clearing} title="Clear chat" aria-label="Clear the chat">
+              <Eraser size={16} />
+            </button>
+          )}
           <button className="ag-icon" onClick={() => setFull((v) => !v)} title={full ? 'Back to the side panel' : 'Full page'} aria-label={full ? 'Back to the side panel' : 'Open as a full page'} aria-pressed={full}>
             {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>
@@ -130,6 +140,26 @@ export function ChatPanel({
           )}
         </span>
       </header>
+      {confirmClear && (
+        <div className="cv-agent-clear" role="alertdialog" aria-label="Clear the chat">
+          <span>Clear the conversation? The {noun} and its design stay as they are.</span>
+          <button
+            className="cv-agent-clear-yes"
+            disabled={clearing}
+            onClick={async () => {
+              setClearing(true);
+              await onClear?.();
+              setClearing(false);
+              setConfirmClear(false);
+            }}
+          >
+            {clearing ? 'Clearing…' : 'Clear'}
+          </button>
+          <button className="cv-agent-clear-no" onClick={() => setConfirmClear(false)}>
+            Keep
+          </button>
+        </div>
+      )}
       <div className="ag-body cv-agent-body">
         {!turns.length && (
           <div className="ag-empty">
@@ -164,8 +194,15 @@ export function ChatPanel({
             </div>
           ) : (
             <div className="ag-answer cv-agent-answer" key={i}>
-              {t.content && <RichText text={t.content} />}
-              <ToolChips events={t.events ?? []} live={false} finalText={t.content} />
+              {(() => {
+                const { reply, progress } = splitCommentary(t.content, t.progress);
+                return (
+                  <>
+                    {reply && <RichText text={reply} />}
+                    <ToolChips events={t.events ?? []} live={false} finalText={reply} progress={progress} />
+                  </>
+                );
+              })()}
               {t.error && (
                 <div className="v2-error">
                   <AlertCircle size={14} /> {t.error}
@@ -251,7 +288,7 @@ export function ChatPanel({
  * What the agent did on a turn. While it works: one line saying what it is doing now, and its words as they stream.
  * Once done: its steps folded behind "How we got this" (the page agents' pattern), each step openable.
  */
-function ToolChips({ events, live, finalText }: { events: V2Event[]; live: boolean; finalText: string }) {
+function ToolChips({ events, live, finalText, progress = [] }: { events: V2Event[]; live: boolean; finalText: string; progress?: string[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const items = buildTrace(events);
@@ -269,7 +306,7 @@ function ToolChips({ events, live, finalText }: { events: V2Event[]; live: boole
       </>
     );
   }
-  if (!tools.length) return null;
+  if (!tools.length && !progress.length) return null;
   const opened = tools.find((t) => t.id === open);
   return (
     <div className="ag-how">
@@ -278,6 +315,11 @@ function ToolChips({ events, live, finalText }: { events: V2Event[]; live: boole
       </button>
       {expanded && (
         <ol className="cv-agent-steps">
+          {progress.map((p, i) => (
+            <li key={`p${i}`} className="cv-agent-said">
+              {p}
+            </li>
+          ))}
           {tools.map((it) => {
             if (it.kind !== 'tool') return null;
             const e = it.event;
@@ -436,4 +478,18 @@ function AutoFixNote({ text }: { text: string }) {
       )}
     </button>
   );
+}
+
+/**
+ * The reply and the agent's running commentary, apart (2026-12-03). New turns carry the commentary separately
+ * (`progress`, from the server). Turns saved before that had it all in one text: there, leading short paragraphs that
+ * read as commentary ("Now let's…", "Clean build.", "All saved…") are folded away, and the rest is the reply.
+ */
+const COMMENTARY = /^(now\b|let'?s\b|let me\b|next\b|good\b|great\b|clean build|all saved|everything is in place\b(?!.*:)|confirmed\b|done\b|ok\b|okay\b)/i;
+export function splitCommentary(content: string, progress?: string[]): { reply: string; progress: string[] } {
+  if (progress?.length) return { reply: content, progress };
+  const parts = content.split(/\n{2,}|\n(?=[A-Z])/).map((p) => p.trim()).filter(Boolean);
+  let k = 0;
+  while (k < parts.length - 1 && parts[k].length < 220 && !parts[k].includes('\n') && COMMENTARY.test(parts[k])) k++;
+  return k >= 2 ? { reply: parts.slice(k).join('\n\n'), progress: parts.slice(0, k) } : { reply: content, progress: [] };
 }

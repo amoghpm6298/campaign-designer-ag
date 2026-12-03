@@ -338,6 +338,9 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
         : `${name}:${JSON.stringify(input ?? {})}`;
 
   const textSegments: string[] = [];
+  // Where the agent's last round of text starts: the reply is that and what the app adds after it; earlier rounds'
+  // running commentary ("Now let's…") goes to `progress`, folded under How we got this (Nimit, 2026-12-03).
+  let finalIdx = 0;
   const asked: AgentQuestion[] = [];
   let built: { graph: unknown; campaign: unknown; notes: string[] } | null = null;
   let wrapUp = false;
@@ -419,7 +422,10 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
         overhead = Math.round(fixedEstimate * scale);
         em.emit('model.completed', 'understanding', '', { data: { round, inputTokens: promptTokens, uncachedTokens: usage?.input_tokens ?? 0, cacheReadTokens: usage?.cache_read_input_tokens ?? 0, cacheWriteTokens: usage?.cache_creation_input_tokens ?? 0, outputTokens: usage?.output_tokens ?? 0, pctOfWindow: Math.round((promptTokens / window) * 1000) / 10, cutoff } });
       }
-      if (roundText.trim()) textSegments.push(roundText.trim());
+      if (roundText.trim()) {
+        textSegments.push(roundText.trim());
+        finalIdx = textSegments.length - 1;
+      }
       // Tool calls are only run when the reply asks for them (stop reason "tool_use"). Any others, e.g. a
       // reply cut off at its length limit mid-call, never stay in the conversation: the API refuses tool
       // calls without results, and the next message added would then end the whole turn in an error.
@@ -627,7 +633,8 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
   const version = await versionThisTurn(req.sessionId, startCampaign, state.campaign, latestUser, req.repair ? 'repair' : 'chat', costSnapshot(state.campaign, state.context, tenant), (c) => costSnapshot(c, state.context, tenant));
   return base({
     ...(version ? { version } : {}),
-    reply: textSegments.join('\n\n'),
+    reply: textSegments.slice(finalIdx).join('\n\n'),
+    progress: textSegments.slice(0, finalIdx),
     state,
     questionItems: asked,
     graph: built?.graph ?? null,

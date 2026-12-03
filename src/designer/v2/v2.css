@@ -1406,3 +1406,11 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 
 /* An item in experiment mode, in its header: the flask with the word (2026-12-03), the Testing filter's purple. */
 .cv-testing-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 1.4; color: #6d28d9; background: #f5f3ff; border: 1px solid #ddd6fe; white-space: nowrap; }
+
+/* Clear the chat (2026-12-03): one confirm under the header. The agent's commentary folded under How we got this. */
+.cv-agent-clear { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; background: #fffaeb; border-bottom: 1px solid #fedf89; font-size: 13px; color: var(--text, #101828); }
+.cv-agent-clear span { flex: 1; min-width: 180px; }
+.cv-agent-clear-yes, .cv-agent-clear-no { padding: 5px 12px; border-radius: 6px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.cv-agent-clear-yes { border: 0; background: var(--accent, #1d4ed8); color: #fff; font-weight: 600; }
+.cv-agent-clear-no { border: 1px solid var(--border, #e4e7ec); background: var(--surface, #fff); color: var(--text, #101828); }
+.cv-agent-said { font-size: var(--t-xs, 12px); color: var(--text-muted, #667085); font-style: italic; padding: 2px 0; }
