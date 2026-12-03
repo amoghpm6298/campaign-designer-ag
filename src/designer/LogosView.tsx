@@ -157,10 +157,12 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
               {items.map((l) => (
                 <article key={l.logo_id} className={`lg-card${l.status === 'retired' ? ' retired' : ''}`}>
                   <header>
-                    <span className="lg-tier">
-                      {l.tier}
-                      {l.status === 'retired' && <span className="lg-retired">Deactivated</span>}
-                    </span>
+                    {/* No tier label (Nimit, 2026-12-03: "noise"); the line shows only for a deactivated product. */}
+                    {l.status === 'retired' && (
+                      <span className="lg-tier">
+                        <span className="lg-retired">Deactivated</span>
+                      </span>
+                    )}
                     <b>{l.name}</b>
                     <span className="lg-net">
                       {l.logo_code && <span className="lg-code">Logo {l.logo_code}</span>}

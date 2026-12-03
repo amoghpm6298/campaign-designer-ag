@@ -345,7 +345,7 @@
 .od-img { width: 220px; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 8px; border: 1px solid var(--border, #e4e7ec); }
 
 /* The app preview: Home display (the card) and Offer display (the page). */
-.ap { position: sticky; top: 16px; background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 14px; overflow: hidden; }
+.ap { position: sticky; top: calc(max(var(--od-top-h, 0px) - var(--page-gutter, 24px), 0px) + 16px); background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 14px; overflow: hidden; }
 .ap-tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--border, #e4e7ec); }
 .ap-tabs button { padding: 12px 8px 10px; border: 0; background: none; font: inherit; font-size: 13.5px; font-weight: 500; color: var(--text-muted, #667085); cursor: pointer; border-bottom: 2px solid transparent; }
 .ap-tabs button.on { color: var(--accent, #0a66f0); border-bottom-color: var(--accent, #0a66f0); font-weight: 600; }

@@ -3,7 +3,7 @@
 // campaigns that use it. A draft is approved here, and only here: Approve and go live is the one way to live.
 import '../cards.css';
 import { setUrl, urlParam } from '../route';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Image as ImageIcon, MessageSquare, MoreHorizontal } from 'lucide-react';
 import { AgentStar } from '../analyst/AgentStar';
 import { apiUrl } from '../api';
@@ -158,11 +158,22 @@ export function OfferDetail(props: {
     setApproving(false);
   };
 
+  // The pinned header's height, so the app preview pins just below it instead of sliding under it (Nimit, 2026-12-03).
+  const [topH, setTopH] = useState(0);
+  const topRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = topRef.current;
+    if (!el || !hasOverview) return setTopH(0);
+    const ro = new ResizeObserver(() => setTopH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasOverview]);
+
   return (
-    <div className="cd-page od">
+    <div className="cd-page od" style={{ ['--od-top-h' as string]: `${topH}px` }}>
       {/* Breadcrumb, title and tabs stay on screen while the page scrolls (Nimit, 2026-12-03). A draft's header is
           tall (its line, Approve, the note), so it scrolls as before. */}
-      <div className={hasOverview ? 'od-top' : undefined}>
+      <div ref={topRef} className={hasOverview ? 'od-top' : undefined}>
       <nav className="od-crumbs" aria-label="Breadcrumb">
         <button onClick={props.onBack}>
           <ChevronLeft aria-hidden="true" /> {o.kind === 'cvp' ? 'Benefits / CVP' : 'Offers'}
