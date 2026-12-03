@@ -2,7 +2,7 @@
 // offer calculation), plus what this app adds: the line the customer reads, the cost to the bank, and the flows and
 // campaigns that use it. A draft is approved here, and only here: Approve and go live is the one way to live.
 import { useState } from 'react';
-import { ChevronLeft, Image as ImageIcon, MessageSquare } from 'lucide-react';
+import { ChevronLeft, Image as ImageIcon, MessageSquare, MoreHorizontal } from 'lucide-react';
 import { AgentStar } from '../analyst/AgentStar';
 import { apiUrl } from '../api';
 import { AppPreview } from './AppPreview';
@@ -104,6 +104,21 @@ export function OfferDetail(props: {
   const lane = laneOf(o);
   // Everything the Setup shows comes from the translation layer (src/data/offerSetup.ts).
   const setup = offerSetup(o, { bankName: props.bankName, cards: props.cards, costText: props.costText, ruleText: props.ruleText, fmtDate: (iso) => fmtDate(iso) });
+  const [menu, setMenu] = useState(false);
+  // What it is, before any number (the About on a journey's Overview): read from the same translation layer as Setup.
+  const basicText = (label: string) => {
+    for (const st of setup.steps) for (const g of st.groups) for (const r of g.rows) if (r.label === label && r.value.kind === 'text') return r.value.text;
+    return null;
+  };
+  const aboutFacts: [string, string][] = [
+    // Smart Engage's own estimate for budgets, not an engine field (the engine's caps are in Setup › Capping).
+    ['Estimated cost to the bank', props.costText || 'Not set'],
+    ['Most one customer can cost', o.maxCostPerCustomer > 0 ? `₹${Math.round(o.maxCostPerCustomer).toLocaleString('en-IN')}` : 'Not set'],
+    ['Cards', props.cards.join(', ') || 'All cards'],
+    ['Dates', `${fmtDate(o.validFrom)} to ${fmtDate(o.validTo)}`],
+    ...(basicText('How it starts') ? [['How it starts', basicText('How it starts')!] as [string, string]] : []),
+    ['Used in', props.usedIn.length ? `${props.usedIn.length} journey${props.usedIn.length === 1 ? '' : 's'} or campaign${props.usedIn.length === 1 ? '' : 's'}` : 'Not used yet'],
+  ];
   const [writing, setWriting] = useState<'content' | 'image' | null>(null);
   const [writeErr, setWriteErr] = useState<string | null>(null);
   const writeDisplay = async (what: { content: boolean; image: boolean }) => {
@@ -135,15 +150,44 @@ export function OfferDetail(props: {
       </nav>
 
       <div className="od-head">
-        <div className="od-badges">
-          {lane && <span className="of-type">{lane}</span>}
-          {o.mock && <span className="of-type">Example</span>}
-        </div>
         <div className="od-title-row">
           <h1>{o.label}</h1>
           <span className={`of-status ${o.status}`}>{o.status === 'live' ? 'Live' : o.status === 'paused' ? 'Paused' : 'Draft'}</span>
+          {lane && <span className="of-type">{lane}</span>}
+          {o.mock && <span className="of-type">Example</span>}
+          {/* Edit and pause live in ⋯, as on a journey or campaign (Nimit, 2026-12-03). */}
+          {hasOverview && (
+            <div className="od-more">
+              <button className="od-more-btn" aria-label="More actions" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
+                <MoreHorizontal size={16} aria-hidden="true" />
+              </button>
+              {menu && (
+                <div className="od-menu" role="menu" onMouseLeave={() => setMenu(false)}>
+                  {o.chatId && (
+                    <button role="menuitem" onClick={() => (setMenu(false), props.onContinueChat())}>
+                      Continue in chat
+                    </button>
+                  )}
+                  <button role="menuitem" onClick={() => (setMenu(false), props.onEdit())}>
+                    Edit fields
+                  </button>
+                  {o.status === 'live' && (
+                    <button role="menuitem" className="warn" onClick={() => (setMenu(false), props.onPause())}>
+                      Pause
+                    </button>
+                  )}
+                  {o.status === 'paused' && (
+                    <button role="menuitem" onClick={() => (setMenu(false), props.onResume())}>
+                      Resume
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
-        <p className="od-line">“{o.offerLine}”</p>
+        {!hasOverview && <p className="od-line">“{o.offerLine}”</p>}
+        {!hasOverview && (
         <div className="od-actions">
           {o.status === 'draft' && (
             <button className="od-approve" disabled={approving} onClick={approve}>
@@ -169,6 +213,7 @@ export function OfferDetail(props: {
             </button>
           )}
         </div>
+        )}
         {o.status === 'draft' && (
           <div className="od-draft-note">
             {props.replaces ? (
@@ -184,28 +229,35 @@ export function OfferDetail(props: {
       </div>
 
       {hasOverview && (
-        <div className="cv-tabs od-tabs" role="tablist" aria-label="View">
+        <nav className="od-pgtabs" role="tablist" aria-label="View">
           <button role="tab" aria-selected={!showSetup} className={!showSetup ? 'on' : ''} onClick={() => setTab('overview')}>
             Overview
           </button>
           <button role="tab" aria-selected={showSetup} className={showSetup ? 'on' : ''} onClick={() => setTab('setup')}>
             Setup
           </button>
-        </div>
+        </nav>
       )}
 
       {!showSetup && (
         <IncentiveOverview
           id={o.id}
           tenantId={props.tenantId}
-          onOpenSetup={() => setTab('setup')}
-          setup={
-            <div className="ov-setup-in">
-              <p className="od-line">“{o.offerLine}”</p>
-              <span>
-                {props.costText} · {props.cards.join(', ') || 'All cards'} · {fmtDate(o.validFrom)} to {fmtDate(o.validTo)}
-              </span>
-            </div>
+          about={
+            <section className="od-about-sec">
+              <h2>About this {o.kind === 'cvp' ? 'benefit' : 'offer'}</h2>
+              <div className="od-about">
+                <p className="od-about-line">“{o.offerLine}”</p>
+                <dl className="od-facts">
+                  {aboutFacts.map(([k, v]) => (
+                    <div key={k}>
+                      <dt>{k}</dt>
+                      <dd>{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </section>
           }
         />
       )}

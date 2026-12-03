@@ -24,7 +24,7 @@ const group = (s: ReturnType<typeof offerSetup>, title: string) => step(s, 'setu
 describe('offer setup translation', () => {
   it('an ops-made offer (no spec) still reads as every step, with its display filled from its own words', () => {
     const s = offerSetup(base, ctx);
-    expect(s.steps.map((x) => x.title)).toEqual(['Basic details', 'Set-up offer', 'Display elements', 'Cost to the bank', 'Full terms']);
+    expect(s.steps.map((x) => x.title)).toEqual(['Basic details', 'Set-up offer', 'Display elements', 'Full terms']);
     expect(group(s, 'Transaction eligibility')!.rows[0].value).toEqual({ kind: 'text', text: 'Spend of ₹500 or more on dining, within 30 days' });
     expect(s.display.title).toBe('Get 5% back on dining, up to ₹200 a month');
     expect(s.display.defaulted).toEqual(expect.arrayContaining(['title', 'bannerTitle', 'about']));
@@ -54,7 +54,9 @@ describe('offer setup translation', () => {
     };
     const s = offerSetup({ ...base, spec }, ctx);
     expect(group(s, 'Milestone')!.rows.find((r) => r.label === 'Threshold')!.value).toEqual({ kind: 'text', text: 'At least ₹10,000' });
-    expect(group(s, 'Usage limit')!.rows[0].value).toEqual({ kind: 'text', text: 'Up to 3 times and ₹500 a month' });
+    // Capping (2026-12-03): the usage limit, and the bank's caps always stated.
+    expect(group(s, 'Capping')!.rows[0].value).toEqual({ kind: 'text', text: 'Up to 3 times and ₹500 a month' });
+    expect(group(s, 'Capping')!.rows.at(-1)!.value).toEqual({ kind: 'text', text: "Follows the bank's caps" });
     expect(group(s, 'Posting')!.rows.map((r) => r.label)).toEqual(['Posting', 'Expires', 'Statement line']);
     expect(s.display).toMatchObject({ title: 'Spend ₹10,000, get 500 points', color: '#123456', imageUrl: '/api/offer-assets/T/x-banner.png', milestone: { threshold: 10000, measure: 'SPEND' } });
     expect(s.display.defaulted).not.toContain('title');

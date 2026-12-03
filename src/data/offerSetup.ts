@@ -29,7 +29,7 @@ export interface SetupGroup {
   empty?: string;
 }
 export interface SetupStep {
-  key: 'basics' | 'setup' | 'display' | 'cost' | 'terms';
+  key: 'basics' | 'setup' | 'display' | 'terms';
   title: string;
   groups: SetupGroup[];
 }
@@ -78,6 +78,9 @@ export interface OfferLike {
   eligibility: { attribute?: string; operator?: string; value?: string }[];
   requires: { attribute?: string; operator?: string; value?: string }[];
   maxCostPerCustomer: number;
+  /** Starting-menu offers: how their cost is worked out, used to state their cap in the engine's terms. */
+  costType?: string;
+  cost?: { capPerCustomer?: number };
   spec?: Record<string, unknown>;
 }
 export interface SetupContext {
@@ -244,14 +247,31 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
   if (agent && s.baseOffer) calcRows.push({ label: 'Base offer', value: t(String(s.baseOffer)) });
   setup.push({ title: 'Offer calculation', rows: calcRows });
 
-  if (agent && Array.isArray(s.usageLimits) && s.usageLimits.length)
-    setup.push({
-      title: 'Usage limit',
-      rows: s.usageLimits.map((u: any) => ({
-        label: PERIOD[u.period] ?? u.period,
-        value: t(`Up to ${[u.maxCount ? `${u.maxCount} times` : null, u.maxPoints ? `${Number(u.maxPoints).toLocaleString('en-IN')} points` : null, u.maxAmount ? inr(u.maxAmount) : null].filter(Boolean).join(' and ')} ${capPeriod(s, u.period)}`),
-      })),
+  // ---- Capping: the engine's own cap fields, always shown (Nimit, 2026-12-03: "usage capping should have been shown").
+  // An agent offer: its usage limits, the per-transaction ceiling in its calculation, and which bank caps it skips.
+  // A starting-menu offer has none of these fields, so its own terms are stated in the same shape.
+  const capRows: SetupRow[] = [];
+  if (agent) {
+    const limits = Array.isArray(s.usageLimits) ? s.usageLimits : [];
+    if (limits.length)
+      for (const u of limits)
+        capRows.push({
+          label: `Usage limit · ${PERIOD[u.period] ?? u.period}`,
+          value: t(`Up to ${[u.maxCount ? `${u.maxCount} times` : null, u.maxPoints ? `${Number(u.maxPoints).toLocaleString('en-IN')} points` : null, u.maxAmount ? inr(u.maxAmount) : null].filter(Boolean).join(' and ')} ${capPeriod(s, u.period)}`),
+        });
+    else capRows.push({ label: 'Usage limit', value: t(s.milestone ? 'None: a milestone pays once per cycle' : 'No usage limit') });
+    const ceil = s.calculation?.maxPoints;
+    if (Number(ceil) > 0) capRows.push({ label: 'Per-transaction ceiling', value: t(s.outcomeType === 'CASHBACK' ? inr(ceil) : `${Number(ceil).toLocaleString('en-IN')} points`) });
+  } else {
+    const cap = Number(o.cost?.capPerCustomer);
+    capRows.push({
+      label: 'Usage limit',
+      value: t(cap > 0 ? `Up to ${inr(cap)} per customer, over the offer` : o.costType === 'cardFee' ? 'Once per customer, a year' : 'Once per customer'),
     });
+  }
+  const skipped = s.skipCapping ? Object.entries(s.skipCapping).filter(([, v]) => v).map(([k]) => ({ programLevel: 'program', transactionLevel: 'transaction', mcc: 'MCC', mid: 'MID', currencyLevel: 'currency' } as Record<string, string>)[k] ?? k) : [];
+  capRows.push({ label: 'Bank-wide caps', value: t(skipped.length ? `Skips the bank's ${skipped.join(', ')} caps` : "Follows the bank's caps") });
+  setup.push({ title: 'Capping', rows: capRows });
   if (agent && s.posting) {
     const p = s.posting;
     const rows: SetupRow[] =
@@ -265,15 +285,8 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
           ];
     setup.push({ title: 'Posting', rows });
   }
-  const capped = s.skipCapping && Object.entries(s.skipCapping).filter(([, v]) => v).map(([k]) => ({ programLevel: 'program', transactionLevel: 'transaction', mcc: 'MCC', mid: 'MID', currencyLevel: 'currency' } as Record<string, string>)[k] ?? k);
-  if (agent && (capped?.length || s.allowReversal != null))
-    setup.push({
-      title: 'Other rules',
-      rows: [
-        ...(capped?.length ? [{ label: 'Skips caps at', value: { kind: 'chips', chips: capped } as SetupValue }] : []),
-        ...(s.allowReversal != null ? [{ label: 'Refunds and reversals', value: t(s.allowReversal ? 'Take the reward back' : 'Keep the reward') }] : []),
-      ],
-    });
+  if (agent && s.allowReversal != null)
+    setup.push({ title: 'Other rules', rows: [{ label: 'Refunds and reversals', value: t(s.allowReversal ? 'Take the reward back' : 'Keep the reward') }] });
 
   // ---- Display
   const d = (s.display ?? {}) as Record<string, any>;
@@ -318,7 +331,6 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
     { key: 'basics', title: 'Basic details', groups: [{ title: '', rows: basics }] },
     { key: 'setup', title: 'Set-up offer', groups: setup },
     { key: 'display', title: 'Display elements', groups: [{ title: '', rows: displayRows }] },
-    { key: 'cost', title: 'Cost to the bank', groups: [{ title: '', rows: [{ label: 'Cost', value: t(ctx.costText) }, { label: 'Most for one customer', value: t(inr(o.maxCostPerCustomer)) }] }] },
     { key: 'terms', title: 'Full terms', groups: [{ title: '', rows: [{ label: 'Terms', value: t(o.terms) }] }] },
   ];
   return { lane, steps, display };

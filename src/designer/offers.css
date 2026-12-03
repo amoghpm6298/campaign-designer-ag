@@ -443,3 +443,28 @@
 .ap-cta { padding: 13px; border-radius: 12px; font-size: 15px; }
 @container (max-width: 1060px) { .od-setup { grid-template-columns: minmax(0, 1fr) 330px; } .ap-phone { width: 296px; } .ap-screen { height: 630px; } }
 @container (max-width: 880px) { .od-setup { grid-template-columns: minmax(0, 1fr) 310px; } .ap-phone { width: 282px; } .ap-screen { height: 604px; } .ap-banner.tall { height: 178px; } }
+
+/* Offer page like a journey's (Nimit, 2026-12-03): chips beside the title, ⋯ for edit and pause, underlined page tabs
+   right under the title, and Overview opening with About this offer. */
+.od-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.od-more { position: relative; margin-left: auto; }
+.od-more-btn { width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border, #e4e7ec); border-radius: 8px; background: var(--surface, #fff); color: var(--text, #101828); cursor: pointer; }
+.od-more-btn:hover { background: var(--surface-2, #f7f8fa); }
+.od-menu { position: absolute; right: 0; top: 40px; z-index: 20; min-width: 180px; padding: 6px; background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 10px; box-shadow: 0 10px 28px rgba(16,24,40,.12); display: flex; flex-direction: column; }
+.od-menu button { text-align: left; font: inherit; font-size: 13.5px; padding: 8px 10px; border: 0; border-radius: 6px; background: none; color: var(--text, #101828); cursor: pointer; }
+.od-menu button:hover { background: var(--surface-2, #f2f4f7); }
+.od-menu button.warn { color: #b42318; }
+.od-pgtabs { display: flex; gap: 4px; margin: 14px 0 22px; border-bottom: 1px solid var(--border, #e4e7ec); }
+.od-pgtabs button { position: relative; font: inherit; font-size: 14px; font-weight: 500; color: var(--text-muted, #667085); background: none; border: 0; padding: 0 12px 12px; cursor: pointer; }
+.od-pgtabs button:first-child { padding-left: 0; }
+.od-pgtabs button:hover { color: var(--text, #101828); }
+.od-pgtabs button.on { color: var(--text, #101828); font-weight: 600; }
+.od-pgtabs button.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent, #1d4ed8); }
+.od-pgtabs button.on:first-child::after { left: 0; }
+.od-about-sec { margin-bottom: 28px; }
+.od-about-sec h2 { font-size: 16px; font-weight: 650; margin: 0 0 12px; color: var(--text, #101828); }
+.od-about { padding: 20px 24px; background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 12px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 4px 12px rgba(16,24,40,.04); }
+.od-about-line { margin: 0 0 16px; padding: 10px 14px; border-left: 3px solid var(--accent, #1d4ed8); background: #f5f8ff; border-radius: 0 8px 8px 0; font-size: 14px; line-height: 1.5; color: var(--text, #101828); }
+.od-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px 24px; padding-top: 16px; border-top: 1px solid var(--border, #e4e7ec); }
+.od-facts dt { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-faint, #98a2b3); margin-bottom: 4px; }
+.od-facts dd { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--text, #101828); }

@@ -497,3 +497,11 @@ latest message for that reason.
 - **Debit card cross-sell** (`debitList` in products.ts, `line: 'debit_card'`): premium debit card upgrade, EMI on debit
   card, first credit card, debit card protection, each with its link (links.ts). Added for any bank with debit cards,
   like the savings list; `checkProduct` now keeps `line`.
+- **Offer page like a journey's**: chips beside the title, Edit / Pause / Resume / Continue in chat in ⋯, underlined
+  Overview · Setup tabs under the title, Overview opening with "About this offer/benefit" (line + facts); the old "The
+  setup" block at the end of Overview is gone. Drafts keep the line and actions in the open. No ✦ on Journeys/Campaigns.
+- **Capping in Setup, always shown** (Set-up offer › Capping): the engine's usage limits per period (or "No usage
+  limit"), the per-transaction ceiling from the calculation, and the bank-wide caps (skipCapping: "Follows the bank's
+  caps" or which it skips). Starting-menu offers state their own terms in the same shape (capPerCustomer, once a year
+  for a fee waiver, once per customer). The "Cost to the bank" step is gone: cost is Smart Engage's estimate for
+  budgets, not an engine field, shown in About as "Estimated cost to the bank" and "Most one customer can cost".

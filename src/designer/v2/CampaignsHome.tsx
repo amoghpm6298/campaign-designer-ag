@@ -183,10 +183,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
       <header className="cv-home-head">
         <div>
           <h1 className="cv-home-title">
-            {/* A four-point star: draws the eye, and hints at the AI behind the page. */}
-            <svg className="cv-spark" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 0 L15.2 8.8 L24 12 L15.2 15.2 L12 24 L8.8 15.2 L0 12 L8.8 8.8 Z" fill="currentColor" strokeLinejoin="round" stroke="currentColor" strokeWidth="0.6" />
-            </svg>
+            {/* Plain, like Benefits / CVP (Nimit, 2026-12-03: no star). */}
             {KIND_PLURAL[kind]}
           </h1>
           {/* What this page is for, in one line: flows are what's proven; campaigns are where ideas are tried. */}

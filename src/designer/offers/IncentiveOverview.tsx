@@ -3,7 +3,6 @@
 // trends, and a short picture of the setup that opens the Setup tab. Fixed code from GET /api/incentives/overview
 // (server/incentiveOverview.ts). A draft has no Overview: it opens on its setup.
 import { useEffect, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
 import { load, peek } from '../swr';
 import { LineChart } from '../v2/Charts';
 import { GroupTable, StageFunnel, Tiles, fmtCount, fmtInr, fmtPct, type FunnelStage } from '../v2/overviewParts';
@@ -24,7 +23,7 @@ interface Data {
 const fmt = (v: number | null, unit: 'count' | '%' | '₹') => (unit === '%' ? fmtPct(v) : unit === '₹' ? fmtInr(v) : fmtCount(v));
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-export function IncentiveOverview({ id, tenantId, setup, onOpenSetup }: { id: string; tenantId: string; setup: React.ReactNode; onOpenSetup: () => void }) {
+export function IncentiveOverview({ id, tenantId, about }: { id: string; tenantId: string; about: React.ReactNode }) {
   const path = `/api/incentives/overview?id=${encodeURIComponent(id)}&tenantId=${encodeURIComponent(tenantId)}`;
   const [data, setData] = useState<Data | null>(() => peek<Data>(path) ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +40,8 @@ export function IncentiveOverview({ id, tenantId, setup, onOpenSetup }: { id: st
   const groups = (data?.groups ?? []).map((g) => ({ id: g.id, name: g.name }));
   return (
     <div className="ov-inline">
+      {/* What it is first, then the numbers (Nimit, 2026-12-03); the old setup block at the end repeated it. */}
+      {about}
       {error && <div className="ov-note bad">{error}</div>}
       {!data && !error && <div className="ov-note">Loading…</div>}
       {data?.mode === 'none' && <div className="ov-note">{data.note}</div>}
@@ -71,28 +72,6 @@ export function IncentiveOverview({ id, tenantId, setup, onOpenSetup }: { id: st
           )}
         </>
       )}
-      <section className="ov-sec">
-        <div className="ov-design-head">
-          <h2>The setup</h2>
-          <button className="ov-link" onClick={onOpenSetup}>
-            Open the setup <ArrowRight size={14} aria-hidden="true" />
-          </button>
-        </div>
-        <div
-          className="ov-setup"
-          role="button"
-          tabIndex={0}
-          aria-label="Open the setup"
-          onClick={onOpenSetup}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter' && e.key !== ' ') return;
-            e.preventDefault();
-            onOpenSetup();
-          }}
-        >
-          {setup}
-        </div>
-      </section>
     </div>
   );
 }
