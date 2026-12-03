@@ -1,6 +1,6 @@
 // What each tab's agent looks at: its items, and a short prompt module saying what they are and how to read their
 // results. One engine (loop.ts), four lenses.
-import { cohortsFor } from '../cohorts';
+import { REFRESH_EVERY, cohortsFor, refreshOf } from '../cohorts';
 import { eventsWithStats } from '../eventLibrary';
 import { listCampaigns } from '../campaignFiles';
 import { incentivesFor, kindOfIncentive } from '../incentives';
@@ -62,7 +62,7 @@ export function itemsFor(tab: Tab, tenant: TenantConfig): ItemSummary[] {
       updatedAt: '',
     }));
   if (tab === 'cohorts')
-    return cohortsFor(tenant.tenantId).map((c) => ({ id: c.id, name: c.name, status: `${c.status}${c.approved ? ' (an approved version is in use)' : ''}`, cards: '', dates: c.countAsOf ? `count as of ${c.countAsOf}` : '', detail: `${c.description}${c.count != null ? ` ${c.count.toLocaleString('en-IN')} customers.` : c.error ? ` ${c.error}` : ' Its query is being written.'}`, updatedAt: c.updatedAt }));
+    return cohortsFor(tenant.tenantId).map((c) => ({ id: c.id, name: c.name, status: `${c.status}${c.approved ? ' (an approved version is in use)' : ''}, refreshes ${REFRESH_EVERY[refreshOf(c)].label}`, cards: '', dates: c.countAsOf ? `count as of ${c.countAsOf}` : '', detail: `${c.description}${c.count != null ? ` ${c.count.toLocaleString('en-IN')} customers.` : c.error ? ` ${c.error}` : ' Its query is being written.'}`, updatedAt: c.updatedAt }));
   if (tab === 'events') {
     const { events } = eventsWithStats(tenant.tenantId);
     return events.map((e) => ({ id: e.key, name: e.name, status: e.status === 'retired' ? 'retired' : 'live', cards: e.category, dates: e.stats?.lastAt ? `last received ${e.stats.lastAt}` : 'none received yet', detail: `${e.description} Attributes: ${e.attributes.map((a) => a.name).join(', ') || 'none'}.${e.stats ? ` ${e.stats.last30.toLocaleString('en-IN')} in the last 30 days.` : ''}`, updatedAt: '' }));
@@ -146,7 +146,10 @@ as a group's rule, the offer and benefit agent as customer eligibility.
   minute later shows the query and the count. To give the query yourself: fields {sql} (it is checked on the data).
 - Then submit it for approval (make_change submit). A person approves it on this page, never you.
 - Changing an approved cohort makes a new draft; the approved version stays in use until the new one is approved.
-- size_cohort gives the count and the query; cohort_trend its size a week for the last 90 days.
+- Each cohort refreshes on a schedule: every 5 minutes, day (default), week or month (refreshEvery 5m, 1d, 1w, 1m). At a
+  refresh its approved query runs once; until the next one, everything uses who was in it then. Changing only the
+  refresh rate needs no new approval. Suggest a rate that matches how fast its data moves (a 90-day window: daily).
+- size_cohort gives the count, the query and the refresh; cohort_trend its size on each of the last 91 days.
 - Cohorts are never removed (journeys, campaigns and offers refer to them by id): retire one so nothing new uses it.
 - A cohort is a live rule: its members change with the data. Write descriptions precisely: amounts, periods, exclusions.`,
   events: `# This tab: Events

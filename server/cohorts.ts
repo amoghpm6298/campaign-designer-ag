@@ -1,7 +1,9 @@
 // Cohorts (Nimit, 2026-12-03): a library of verified customer groups, the core platform's smart tags, that every agent
 // can pull from. Ops describe a cohort in English; the app writes its SQL on the bank's data (server/sqlFromEnglish.ts),
-// editable; a person approves it before any agent can use it. A cohort is a live rule: its query is the cohort, so
-// membership follows the data. Editing an approved cohort makes a new draft while the approved version keeps working
+// editable; a person approves it before any agent can use it. Each cohort refreshes on its own schedule (every 5
+// minutes, day, week or month; a day by default): at a refresh its approved query is run once and who is in it, as of
+// that day, is what everything uses until the next refresh. Never just in time (Nimit, 2026-12-03: "that will be very
+// expensive"). Editing an approved cohort makes a new draft while the approved version keeps working
 // until the new one is approved. Retired, never deleted (items refer to it by id).
 //
 //   <data>/cohorts/<tenantId>.json
@@ -10,11 +12,20 @@ import { dirname, join, resolve } from 'node:path';
 import { campaignDir } from './campaignFiles';
 import { createHash } from 'node:crypto';
 import { asOf, checkSql, englishToSql } from './sqlFromEnglish';
-import { diskCached } from './diskCache';
 import { resolveTenant, type TenantConfig } from './tenants';
-import { countCustomers, warehouseAvailable, warehouseSchema } from './warehouse';
+import { warehouseAvailable, warehousePath, warehouseSchema } from './warehouse';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 export type CohortStatus = 'draft' | 'pending' | 'approved' | 'retired';
+export type RefreshEvery = '5m' | '1d' | '1w' | '1m';
+export const REFRESH_EVERY: Record<RefreshEvery, { ms: number; label: string }> = {
+  '5m': { ms: 5 * 60_000, label: 'every 5 minutes' },
+  '1d': { ms: 86_400_000, label: 'daily' },
+  '1w': { ms: 7 * 86_400_000, label: 'weekly' },
+  '1m': { ms: 30 * 86_400_000, label: 'monthly' },
+};
+export const refreshOf = (c: { refreshEvery?: string }): RefreshEvery => (c.refreshEvery && c.refreshEvery in REFRESH_EVERY ? (c.refreshEvery as RefreshEvery) : '1d');
 
 /** The version agents use: what was last approved. */
 export interface ApprovedCohort {
@@ -28,6 +39,8 @@ export interface ApprovedCohort {
   version: number;
   approvedBy: string;
   approvedAt: string;
+  refreshEvery?: RefreshEvery;
+  lastRefreshedAt?: string;
 }
 
 export interface Cohort {
@@ -58,6 +71,9 @@ export interface Cohort {
   approvedAt?: string;
   /** "Starter set": seeded with the app, not made by the bank. */
   source?: string;
+  /** How often it is refreshed (default a day), and when it last was. Changing it needs no re-approval. */
+  refreshEvery?: RefreshEvery;
+  lastRefreshedAt?: string;
 }
 
 export function cohortsDir(): string {
@@ -95,8 +111,8 @@ export function liveCohorts(tenantId: string, dir = cohortsDir()): (ApprovedCoho
   const out: (ApprovedCohort & { id: string })[] = [];
   for (const c of cohortsFor(tenantId, dir)) {
     if (c.status === 'retired') continue;
-    if (c.status === 'approved' && c.sql) out.push({ id: c.id, name: c.name, description: c.description, sql: c.sql, template: c.template, count: c.count ?? 0, countAsOf: c.countAsOf ?? null, notChecked: c.notChecked ?? [], version: c.version, approvedBy: c.approvedBy ?? '', approvedAt: c.approvedAt ?? '' });
-    else if (c.approved) out.push({ id: c.id, ...c.approved });
+    if (c.status === 'approved' && c.sql) out.push({ id: c.id, name: c.name, description: c.description, sql: c.sql, template: c.template, count: c.count ?? 0, countAsOf: c.countAsOf ?? null, notChecked: c.notChecked ?? [], version: c.version, approvedBy: c.approvedBy ?? '', approvedAt: c.approvedAt ?? '', refreshEvery: refreshOf(c), lastRefreshedAt: c.lastRefreshedAt });
+    else if (c.approved) out.push({ id: c.id, ...c.approved, refreshEvery: refreshOf(c) });
   }
   return out;
 }
@@ -120,11 +136,19 @@ export interface SaveResult {
  * changed description gets its query written in the background (`checking` until it lands). An approved cohort being
  * changed keeps its approved version in use until the new one is approved.
  */
-export function saveCohort(tenant: Pick<TenantConfig, 'tenantId'>, input: { id?: string; name?: string; description?: string; sql?: string }, by: string, dir = cohortsDir()): SaveResult {
+export function saveCohort(tenant: Pick<TenantConfig, 'tenantId'>, input: { id?: string; name?: string; description?: string; sql?: string; refreshEvery?: string }, by: string, dir = cohortsDir()): SaveResult {
   const list = cohortsFor(tenant.tenantId, dir);
   const before = input.id ? list.find((c) => c.id === input.id) ?? null : null;
   if (input.id && !before) return { ok: false, error: `No cohort "${input.id}".` };
   if (before?.status === 'retired') return { ok: false, error: 'It is retired. Bring it back before changing it.' };
+  if (input.refreshEvery != null && !(input.refreshEvery in REFRESH_EVERY)) return { ok: false, error: 'Refresh every 5m, 1d, 1w or 1m.' };
+  const same = (a: unknown, b: unknown) => a == null || String(a).trim() === String(b ?? '').trim();
+  // Only the refresh rate changed: kept as it is (who is in it doesn't change, so no new approval).
+  if (before && same(input.name, before.name) && same(input.description, before.description) && (input.sql == null || same(input.sql, before.template ?? before.sql))) {
+    const next: Cohort = { ...before, refreshEvery: (input.refreshEvery as RefreshEvery | undefined) ?? refreshOf(before), updatedBy: by, updatedAt: new Date().toISOString() };
+    putCohort(tenant.tenantId, before.id, next, dir);
+    return { ok: true, cohort: next };
+  }
   const name = String(input.name ?? before?.name ?? '').trim();
   const description = String(input.description ?? before?.description ?? '').trim();
   if (!name) return { ok: false, error: 'Give the cohort a name.' };
@@ -135,13 +159,14 @@ export function saveCohort(tenant: Pick<TenantConfig, 'tenantId'>, input: { id?:
   while (!before && list.some((c) => c.id === id)) id = `${id}_2`;
   const bank = bankOf(tenant.tenantId);
   const descChanged = !before || description !== before.description;
-  const sqlGiven = typeof input.sql === 'string' && input.sql.trim() && input.sql.trim() !== (before?.sql ?? '').trim();
+  const sqlGiven = typeof input.sql === 'string' && input.sql.trim() && input.sql.trim() !== (before?.template ?? before?.sql ?? '').trim();
   const c: Cohort = {
     ...(before ?? { createdBy: by, createdAt: now, version: 0 }),
     id,
     name,
     description,
     status: 'draft',
+    refreshEvery: (input.refreshEvery as RefreshEvery | undefined) ?? (before ? refreshOf(before) : '1d'),
     version: (before?.version ?? 0) + (before && before.status !== 'draft' ? 1 : before ? 0 : 1),
     updatedBy: by,
     updatedAt: now,
@@ -237,28 +262,120 @@ export function retireCohort(tenantId: string, id: string, by: string, back = fa
 export const cohortSql = (tenantId: string, id: string): string | null => liveCohort(tenantId, id)?.sql ?? null;
 
 /**
- * A cohort's size over the last 90 days, a point a week (Nimit, 2026-12-03: "a trend chart, so I can keep an eye on
- * the sizing"): its query run as of each day. Cached until the bank's data or the query changes.
+ * Refreshes and the trend (Nimit, 2026-12-03: a refresh rate per cohort; "a graph showing day level data"). Every run
+ * of a cohort's query happens in a separate process (cohortTrendWorker.mjs), one at a time, so the server never waits
+ * on it (the first trend ran in-process and stalled production). Each run records the cohort's size as of a data day
+ * in its history (<data>/cohorts/history/<tenant>/<id>-<query hash>.json, one point per day, the latest run wins).
+ * A newly approved cohort's history is filled in for the last 91 days once (about 1 s a day for the heavier ones),
+ * so its chart is there from the start; after that each refresh adds or updates today's point.
  */
-export function cohortTrend(tenantId: string, c: Pick<Cohort, 'id' | 'template' | 'sql'>): { day: string; count: number }[] {
+type Point = { day: string; count: number };
+const historyFile = (tenantId: string, id: string, template: string) => join(cohortsDir(), 'history', tenantId, `${id.replace(/[^a-z0-9_-]/gi, '_')}-${createHash('sha1').update(template).digest('hex').slice(0, 12)}.json`);
+function readHistory(file: string): Point[] {
+  try {
+    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Point[]) : [];
+  } catch {
+    return [];
+  }
+}
+function mergeHistory(file: string, points: Point[], keepExisting: boolean): void {
+  const by = new Map(readHistory(file).map((p) => [p.day, p.count]));
+  for (const p of points) if (!keepExisting || !by.has(p.day)) by.set(p.day, p.count);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(`${file}.tmp`, JSON.stringify([...by].map(([day, count]) => ({ day, count })).sort((x, y) => x.day.localeCompare(y.day))));
+  renameSync(`${file}.tmp`, file);
+}
+
+const jobs: { key: string; run: () => Promise<void> }[] = [];
+const queued = new Set<string>();
+let running = false;
+function enqueue(key: string, run: () => Promise<void>): void {
+  if (process.env.VITEST || queued.has(key)) return;
+  queued.add(key);
+  jobs.push({ key, run });
+  pump();
+}
+function pump(): void {
+  if (running) return;
+  const next = jobs.shift();
+  if (!next) return;
+  running = true;
+  void next
+    .run()
+    .catch((e) => console.warn('[cohorts]', (e as Error).message))
+    .finally(() => {
+      queued.delete(next.key);
+      running = false;
+      pump();
+    });
+}
+/** Counts a query as of each of the given days, in its own process. */
+function countDays(bank: string, template: string, days: string[]): Promise<Point[]> {
+  return new Promise((done, fail) => {
+    const p = spawn(process.execPath, ['--no-warnings', fileURLToPath(new URL('./cohortTrendWorker.mjs', import.meta.url)), JSON.stringify({ path: warehousePath(bank), template, days })], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (err += d));
+    const kill = setTimeout(() => p.kill('SIGKILL'), 10 * 60_000);
+    p.on('close', (code) => {
+      clearTimeout(kill);
+      if (code === 0) done(JSON.parse(out) as Point[]);
+      else fail(new Error(err.trim() || `stopped (${code})`));
+    });
+  });
+}
+const lastDays = (last: string, n: number) => Array.from({ length: n }, (_, k) => new Date(Date.parse(`${last}T00:00:00Z`) - (n - 1 - k) * 86_400_000).toISOString().slice(0, 10));
+
+/** A cohort's size on each of the last 91 data days, or null while its history is being filled in (started here). */
+export function cohortTrend(tenantId: string, c: Pick<Cohort, 'id' | 'template' | 'sql'>): Point[] | null {
   const bank = bankOf(tenantId);
   const template = c.template ?? c.sql;
   if (!bank || !template) return [];
   const last = warehouseSchema(bank).dataAsOf;
   if (!last) return [];
-  const key = createHash('sha1').update(template).digest('hex').slice(0, 10);
-  return diskCached(bank, `ct:${c.id}:${key}`, () => {
-    const out: { day: string; count: number }[] = [];
-    for (let k = 12; k >= 0; k--) {
-      const day = new Date(Date.parse(`${last}T00:00:00Z`) - k * 7 * 86_400_000).toISOString().slice(0, 10);
-      try {
-        out.push({ day, count: countCustomers(bank, asOf(template, day)) });
-      } catch {
-        out.push({ day, count: 0 });
-      }
-    }
-    return out;
-  });
+  const file = historyFile(tenantId, c.id, template);
+  const days = lastDays(last, 91);
+  const have = readHistory(file).filter((p) => p.day >= days[0] && p.day <= last);
+  if (have.length >= days.length - 1) return have;
+  enqueue(`fill:${file}`, async () => mergeHistory(file, await countDays(bank, template, days.filter((d) => !have.some((p) => p.day === d))), true));
+  return null;
+}
+
+/**
+ * Runs one cohort's approved query now: its size as of the data's last day, recorded in its history, and its query as
+ * of that day is what sizing, offers and the engine use until the next refresh. No schedule runs these yet (Nimit,
+ * 2026-12-03: "we are still in demo state"): refresh runs are seeded by hand with scripts/refresh-cohorts.ts. The
+ * refresh rate is a setting carried to the engine.
+ */
+export async function refreshCohort(tenantId: string, id: string): Promise<{ id: string; count: number; asOf: string } | null> {
+  const bank = bankOf(tenantId);
+  const c = cohortsFor(tenantId).find((x) => x.id === id);
+  const template = c?.status === 'approved' ? c.template ?? c.sql : c?.approved?.template ?? c?.approved?.sql;
+  if (!bank || !c || !template) return null;
+  const last = warehouseSchema(bank).dataAsOf;
+  if (!last) return null;
+  const [p] = await countDays(bank, template, [last]);
+  mergeHistory(historyFile(tenantId, id, template), [p], false);
+  const now = cohortsFor(tenantId).find((x) => x.id === id);
+  if (!now) return null;
+  const at = new Date().toISOString();
+  const sql = asOf(template, last);
+  if (now.status === 'approved') putCohort(tenantId, id, { ...now, sql, count: p.count, countAsOf: last, lastRefreshedAt: at });
+  else if (now.approved) putCohort(tenantId, id, { ...now, approved: { ...now.approved, sql, count: p.count, countAsOf: last }, lastRefreshedAt: at });
+  return { id, count: p.count, asOf: last };
+}
+
+/** Approved cohorts (or the ones named) of a bank with data, refreshed one after another. */
+export async function refreshCohorts(tenantId: string, only?: string[]): Promise<{ id: string; count: number; asOf: string }[]> {
+  if (!bankOf(tenantId)) return [];
+  const out: { id: string; count: number; asOf: string }[] = [];
+  for (const c of cohortsFor(tenantId)) {
+    if (c.status === 'retired' || !(c.status === 'approved' || c.approved) || (only && !only.includes(c.id))) continue;
+    const r = await refreshCohort(tenantId, c.id);
+    if (r) out.push(r);
+  }
+  return out;
 }
 
 /** An offer or benefit with its cohorts resolved to their approved queries, for counting who may earn it. */
@@ -303,24 +420,23 @@ export async function findCohorts(tenantId: string, query: string, topK = 3) {
 }
 
 /** What a search or list shows an agent: just enough to choose (Nimit, 2026-12-03). The rest is cohortDetail. */
-export const cohortBrief = (c: { id: string; name: string; description: string }) => ({ id: c.id, name: c.name, description: c.description });
+export const cohortBrief = (c: { id: string; name: string; description: string; refreshEvery?: string }) => ({ id: c.id, name: c.name, description: c.description, refreshes: REFRESH_EVERY[refreshOf(c)].label });
 
 /** One approved cohort in full, for an agent weighing it up (get_cohort_detail). Null when it isn't approved. */
 export function cohortDetail(tenantId: string, id: string) {
   const c = liveCohort(tenantId, id);
   if (!c) return null;
-  let trend: { day: string; count: number }[] = [];
-  try {
-    trend = cohortTrend(tenantId, { id: c.id, sql: c.sql, template: c.template });
-  } catch {
-    /* the rest still answers */
-  }
+  // A point a week for the agent (the page draws every day): enough to see the direction, few tokens.
+  const daily = cohortTrend(tenantId, { id: c.id, sql: c.sql, template: c.template });
+  const trend = daily ? daily.filter((_, k) => (daily.length - 1 - k) % 7 === 0) : 'Being worked out now; ask again in a couple of minutes.';
   return {
     id: c.id,
     name: c.name,
     description: c.description,
     customers: c.count,
     asOf: c.countAsOf,
+    refreshes: REFRESH_EVERY[refreshOf(c)].label,
+    lastRefreshedAt: c.lastRefreshedAt ?? null,
     last90DaysWeekly: trend,
     notCheckedOnData: c.notChecked,
     query: c.template ?? c.sql,

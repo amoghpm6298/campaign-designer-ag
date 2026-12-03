@@ -621,4 +621,13 @@ Cohorts (`src/designer/CohortsView.tsx`), store and rules in `server/cohorts.ts`
   to production rather than re-running. Two were fixed by hand after: Yes Bank inactive savings (left out inoperative
   accounts) and Salary customers (read a latest-salary snapshot column, so its trend was wrong; now salary credits).
   "Debit card only" finds nobody in the demo data (every debit cardholder also has a credit card).
+- **Refresh rate** (every 5 minutes, day, week or month; a day by default), never just in time: at a refresh the
+  approved query runs once (in its own process) and its query as of that day is what sizing, offers and the engine
+  use until the next. Changing only the rate needs no new approval. No schedule runs refreshes yet (demo): seed a run
+  by hand with `npx vite-node scripts/refresh-cohorts.ts [--tenant] [--only]` (one query per cohort, no model).
+  The card shows the rate and "last refreshed"; the agents' tools show `refreshes`; the export carries `refreshEvery`.
+- **Day-level trend:** the size on each of the last 91 data days, from each cohort's history
+  (`data/cohorts/history/<tenant>/<id>-<query hash>.json`), filled in once in the background (one process, one cohort
+  at a time; ~1 s a day for the heavier ones). The first version ran each point inside the server and stalled
+  production; never run cohort queries in-process.
 - Not built: a cohort picker on the hand-made offer form; "in any one of these" cohorts.

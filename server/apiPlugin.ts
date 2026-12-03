@@ -840,7 +840,8 @@ export function agentApiPlugin(): Plugin {
             const c = (K.cohortsFor as (t: string) => { id: string }[])(tenantId).find((x) => x.id === q.get('id'));
             if (!c) return send(res, 404, { error: 'No such cohort.' });
             try {
-              return send(res, 200, { trend: (K.cohortTrend as (t: string, c: unknown) => unknown)(tenantId, c) });
+              const trend = (K.cohortTrend as (t: string, c: unknown) => unknown)(tenantId, c);
+              return send(res, 200, trend ? { trend } : { pending: true });
             } catch (e) {
               return send(res, 400, { error: (e as Error).message });
             }

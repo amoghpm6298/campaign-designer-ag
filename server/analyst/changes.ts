@@ -405,8 +405,8 @@ function cohortChange(tenant: TenantConfig, action: string, id: string, fields: 
   if (action === 'create' || action === 'edit') {
     if (action === 'edit' && !before) return { ok: false, error: `No cohort "${id}". Use list_items for the ids.` };
     if (action === 'create' && before) return { ok: false, error: `"${id}" already exists. Edit it instead.` };
-    r = saveCohort(tenant, { id: action === 'edit' ? id : undefined, name: fields.name as string | undefined, description: fields.description as string | undefined, sql: fields.sql as string | undefined }, by);
-    summary = action === 'create' ? 'Added (a draft: its query is being written)' : `Changed ${Object.keys(fields).join(', ') || 'nothing'} (back to a draft)`;
+    r = saveCohort(tenant, { id: action === 'edit' ? id : undefined, name: fields.name as string | undefined, description: fields.description as string | undefined, sql: fields.sql as string | undefined, refreshEvery: fields.refreshEvery as string | undefined }, by);
+    summary = action === 'create' ? 'Added (a draft: its query is being written)' : Object.keys(fields).every((k) => k === 'refreshEvery') ? `Refreshes ${fields.refreshEvery}` : `Changed ${Object.keys(fields).join(', ') || 'nothing'} (back to a draft)`;
   } else if (action === 'submit') {
     r = submitCohort(tenant.tenantId, id, by);
     summary = 'Sent for approval';

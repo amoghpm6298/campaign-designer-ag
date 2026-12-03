@@ -3,7 +3,7 @@
 // any agent can use it. Each card shows its size and a 90-day trend, so the sizing can be watched. The store and its
 // rules are server/cohorts.ts.
 import { useEffect, useRef, useState } from 'react';
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiUrl } from './api';
 import { load, peek } from './swr';
 import type { Tenant } from './types';
@@ -32,7 +32,18 @@ interface Cohort {
   approvedAt?: string;
   source?: string;
   writing?: boolean;
+  refreshEvery?: Refresh;
+  lastRefreshedAt?: string;
 }
+type Refresh = '5m' | '1d' | '1w' | '1m';
+const REFRESH: [Refresh, string, string][] = [
+  ['5m', 'Every 5 minutes', 'every 5 minutes'],
+  ['1d', 'Every day', 'daily'],
+  ['1w', 'Every week', 'weekly'],
+  ['1m', 'Every month', 'monthly'],
+];
+const refreshLabel = (r?: Refresh) => (REFRESH.find(([k]) => k === (r ?? '1d')) ?? REFRESH[1])[2];
+const at = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
 
 const STATUS: Record<Status, { label: string; pill: string }> = {
   approved: { label: 'Approved', pill: 'live' },
@@ -56,35 +67,47 @@ async function post(path: string, body: unknown): Promise<{ ok: boolean; error?:
   return (await res.json().catch(() => ({ ok: false, error: `Request failed (${res.status})` }))) as { ok: boolean; error?: string; cohort?: Cohort };
 }
 
-/** The cohort's size a week for the last 90 days: its query run as of each day. */
+/** The cohort's size on each of the last 91 days: its query run as of each day. Worked out in the background the first time. */
+type TrendAnswer = { trend?: { day: string; count: number }[]; pending?: boolean };
 function Trend({ tenantId, c }: { tenantId: string; c: Cohort }) {
   const path = `/api/cohorts/trend?tenantId=${encodeURIComponent(tenantId)}&id=${encodeURIComponent(c.id)}&v=${encodeURIComponent(c.updatedAt)}`;
-  const [rows, setRows] = useState<{ day: string; count: number }[] | null>(() => peek<{ trend?: { day: string; count: number }[] }>(path)?.trend ?? null);
+  const [rows, setRows] = useState<{ day: string; count: number }[] | null>(() => peek<TrendAnswer>(path)?.trend ?? null);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!c.sql) return;
-    const l = load<{ trend?: { day: string; count: number }[] }>(path, (d) => setRows(d.trend ?? []), () => setRows([]));
+    const l = load<TrendAnswer>(
+      path,
+      (d) => {
+        if (d.trend) setRows(d.trend);
+        else if (d.pending) setTimeout(() => setTick((t) => t + 1), 6000); // look again shortly
+        else setRows([]);
+      },
+      () => setRows([]),
+    );
     return l.cancel;
-  }, [path, c.sql]);
+  }, [path, c.sql, tick]);
   if (!c.sql) return null;
-  if (!rows) return <div className="ch-trend ch-trend-wait">Working out its size over 90 days…</div>;
+  if (!rows) return <div className="ch-trend ch-trend-wait">Working out its size on each of the last 90 days. The first time takes a minute or two.</div>;
   if (!rows.length) return null;
   const first = rows[0].count;
   const last = rows[rows.length - 1].count;
   const change = first ? Math.round((100 * (last - first)) / first) : 0;
+  const ticks = [rows[0].day, rows[Math.floor(rows.length / 3)].day, rows[Math.floor((2 * rows.length) / 3)].day, rows[rows.length - 1].day];
   return (
     <div className="ch-trend">
       <div className="ch-trend-head">
-        <span>Last 90 days</span>
+        <span>Size each day, last 90 days</span>
         <b className={change > 0 ? 'up' : change < 0 ? 'down' : ''}>{change > 0 ? `+${change}%` : `${change}%`}</b>
       </div>
       <div className="ch-trend-chart" role="img" aria-label={`Size over 90 days: ${num(first)} to ${num(last)}`}>
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
-            <XAxis dataKey="day" hide />
+          <AreaChart data={rows} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
+            <CartesianGrid vertical={false} stroke="#f2f4f7" />
+            <XAxis dataKey="day" ticks={ticks} tickFormatter={(d) => day(String(d))} tick={{ fontSize: 11, fill: '#98a2b3' }} tickLine={false} axisLine={{ stroke: '#eaecf0' }} />
             {/* A ±10% band around its range: a 1% drift reads as a drift, not a swing. */}
-            <YAxis hide domain={[(m: number) => Math.floor(m * 0.9), (m: number) => Math.ceil(m * 1.1)]} />
+            <YAxis width={52} tickCount={3} tickFormatter={(v) => num(Number(v))} tick={{ fontSize: 11, fill: '#98a2b3' }} tickLine={false} axisLine={false} domain={[(m: number) => Math.floor(m * 0.9), (m: number) => Math.ceil(m * 1.1)]} />
             <Tooltip formatter={(v) => [num(Number(v ?? 0)), 'customers']} labelFormatter={(d) => `As of ${day(String(d))}`} contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-            <Area type="monotone" dataKey="count" stroke="#2a78d6" fill="#2a78d6" fillOpacity={0.15} strokeWidth={2} />
+            <Area type="monotone" dataKey="count" stroke="#2a78d6" fill="#2a78d6" fillOpacity={0.12} strokeWidth={2} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
           </AreaChart>
         </ResponsiveContainer>
       </div>
@@ -97,7 +120,7 @@ export function CohortsView({ tenant }: { tenant: Tenant | null }) {
   const path = `/api/cohorts?tenantId=${encodeURIComponent(tenantId)}`;
   const [cohorts, setCohorts] = useState<Cohort[] | null>(() => peek<{ cohorts?: Cohort[] }>(path)?.cohorts ?? null);
   const [filter, setFilter] = useState<'all' | Status>('all');
-  const [editing, setEditing] = useState<{ id?: string; name: string; description: string; sql: string; mode: 'describe' | 'sql' } | null>(null);
+  const [editing, setEditing] = useState<{ id?: string; name: string; description: string; sql: string; mode: 'describe' | 'sql'; refreshEvery: Refresh } | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [openSql, setOpenSql] = useState<string | null>(null);
@@ -125,13 +148,13 @@ export function CohortsView({ tenant }: { tenant: Tenant | null }) {
 
   const open = (c?: Cohort, mode: 'describe' | 'sql' = 'describe') => {
     setProblem('');
-    setEditing(c ? { id: c.id, name: c.name, description: c.description, sql: c.template ?? c.sql ?? '', mode: c.sql ? 'sql' : 'describe' } : { name: '', description: '', sql: '', mode });
+    setEditing(c ? { id: c.id, name: c.name, description: c.description, sql: c.template ?? c.sql ?? '', mode: c.sql ? 'sql' : 'describe', refreshEvery: c.refreshEvery ?? '1d' } : { name: '', description: '', sql: '', mode, refreshEvery: '1d' });
     setTimeout(() => formRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
   };
   const save = async () => {
     if (!editing) return;
     setBusy(true);
-    const r = await post('/api/cohorts', { tenantId, cohort: { id: editing.id, name: editing.name, description: editing.description, ...(editing.mode === 'sql' ? { sql: editing.sql } : {}) } });
+    const r = await post('/api/cohorts', { tenantId, cohort: { id: editing.id, name: editing.name, description: editing.description, refreshEvery: editing.refreshEvery, ...(editing.mode === 'sql' ? { sql: editing.sql } : {}) } });
     setBusy(false);
     if (!r.ok) return setProblem(r.error ?? 'Not saved.');
     setEditing(null);
@@ -192,6 +215,17 @@ export function CohortsView({ tenant }: { tenant: Tenant | null }) {
                 <span className="kl-hint">One read-only query returning customer_id. Write the data’s last day as '{'{{ASOF}}'}' so its trend can be drawn. It is checked on the data when you save.</span>
               </label>
             )}
+            <label>
+              Refreshes
+              <select value={editing.refreshEvery} onChange={(e) => setEditing({ ...editing, refreshEvery: e.target.value as Refresh })}>
+                {REFRESH.map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <span className="kl-hint">At each refresh its query runs once. Until the next, everyone uses who was in it then. Changing only this needs no new approval.</span>
+            </label>
           </div>
           {problem && <div className="kl-error of-problems">{problem}</div>}
           <div className="kl-actions">
@@ -242,6 +276,12 @@ export function CohortsView({ tenant }: { tenant: Tenant | null }) {
               ) : c.count != null ? (
                 <span className="ch-count">
                   <b>{num(c.count)}</b> customers{c.countAsOf ? ` as of ${day(c.countAsOf)}` : ''}
+                </span>
+              ) : null}
+              {c.writing ? null : c.count != null ? (
+                <span className="ch-refresh">
+                  Refreshes {refreshLabel(c.refreshEvery)}
+                  {c.lastRefreshedAt ? ` · last refreshed ${at(c.lastRefreshedAt)}` : ' · not refreshed yet'}
                 </span>
               ) : c.error ? (
                 <span className="pr-check bad">{c.error}</span>

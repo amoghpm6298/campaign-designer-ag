@@ -70,6 +70,19 @@ describe.runIf(hasYes)('the cohort library', () => {
     expect(K.liveCohort('TEN-YES', id)).toBeNull();
   });
 
+  it('changing only the refresh rate keeps it approved; agents see how often each refreshes', async () => {
+    const K = await import('../../server/cohorts');
+    const t = { tenantId: 'TEN-YES' };
+    const r = K.saveCohort(t, { name: 'Refresh test', description: 'Cardholders with no card spend in the last 90 days.', sql: DORMANT }, 'tester');
+    expect(r.cohort!.refreshEvery).toBe('1d');
+    K.submitCohort('TEN-YES', r.cohort!.id, 'tester');
+    K.approveCohort('TEN-YES', r.cohort!.id, 'approver');
+    const w = K.saveCohort(t, { id: r.cohort!.id, refreshEvery: '1w' }, 'tester');
+    expect(w.ok && w.cohort!.status === 'approved' && w.cohort!.refreshEvery === '1w').toBe(true);
+    expect(K.saveCohort(t, { id: r.cohort!.id, refreshEvery: '2h' }, 'tester').ok).toBe(false);
+    expect(K.cohortBrief(K.liveCohort('TEN-YES', r.cohort!.id)!)).toEqual(expect.objectContaining({ refreshes: 'weekly' }));
+  });
+
   it('the page agent cannot approve, and its changes are logged with undo', async () => {
     const C = await import('../../server/analyst/changes');
     const r = C.makeChange('TEN-YES', 'cohorts', 'create', '', { name: 'Big spenders test', description: 'Customers whose card spend in the last 90 days is above ₹1 lakh.', sql: "SELECT customer_id FROM transactions WHERE transaction_date > date('{{ASOF}}', '-90 days') GROUP BY customer_id HAVING SUM(amount) > 100000" }, 'agent');

@@ -114,7 +114,7 @@ export function toEngineCampaign(c: CampaignObject, tenant: Pick<TenantConfig, '
   const cohortRules = [...ruleCohorts].map((id) => {
     const k = tenant ? liveCohort(tenant.tenantId, id) : null;
     if (!k) problems.push(`Cohort "${id}" in a rule is not approved.`);
-    return { id, smartTag: k?.name ?? null, description: k?.description ?? null, sql: k?.sql ?? null, version: k?.version ?? null };
+    return { id, smartTag: k?.name ?? null, description: k?.description ?? null, sql: k?.template ?? k?.sql ?? null, refreshEvery: k?.refreshEvery ?? '1d', version: k?.version ?? null };
   });
   if (!c.goal) problems.push('No goal: the engine needs the event that proves success.');
   if (!c.entry) problems.push('No entry: the engine needs who is eligible.');
