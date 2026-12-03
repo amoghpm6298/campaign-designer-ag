@@ -597,7 +597,7 @@ model, the same for every benefit, filled from its own setup:
   benefits configure no messages themselves: every message is set up in a journey or campaign.
 
 ## Certified Cohorts (2026-12-03)
-A library of verified customer groups (the core platform's smart tags) any agent can use. Operations › Certified
+A library of verified customer groups (Certified Cohorts) any agent can use. Operations › Certified
 Cohorts (`src/designer/CohortsView.tsx`), store and rules in `server/cohorts.ts` (`data/cohorts/<tenantId>.json`).
 - A cohort is a name, a description in English (who is in it) and a query on the bank's data: written from the English
   by `server/sqlFromEnglish.ts` (shared with cross-sell eligibility), or pasted by hand ("Paste SQL"). Queries write the
@@ -678,3 +678,26 @@ Guardrails on what rewards cost the bank, at four levels (Nimit):
 **Setup pages.** Each offer and benefit has a Budget step (`ItemBudget.tsx`). Caps can also be edited inline on the Offers & campaigns tab (`POST /api/budgets/cap`, which covers both items and campaigns; a submitted campaign is locked). The page is titled "Budget Tracking". There are no health labels: each card carries a day-by-day usage chart from the budget's start date to its end date. The campaign cost panel lists the budgets above the campaign.
 
 **Seeding.** `scripts/seed-budgets.ts` seeds Yes Bank's demo set. It makes no model calls and is sized on local results. On production, copy `data/budgets/`.
+
+## Demo set, knowledge search, one Transaction event, Certified Cohorts only, display buttons (2026-12-03, night)
+
+- **Yes Bank demo set** (`scripts/demo-seed.ts`): every Engage and Create tab filled by the real agents from short
+  briefs, about 90% live, balanced so CASA matches credit cards. Steps: `wipe`, `offers` (offer agent, then
+  approval), `designs [n]` (the MCP runner path, `questions: "assume"`; messages approved, then submitted), `finish`
+  (built but not yet live: the designer gets the submit problems once, then it is submitted), `chats` (one example
+  question per page agent; the four item pages also save a dashboard). Re-runnable: existing items are skipped.
+- **Knowledge search is Haiku** (`searchKnowledge`): it reads the title and first line of every searchable note and
+  document passage and returns the 3 most relevant. The ranked search (BM25, embeddings, title) is the fallback and
+  what tests use. Definitions, playbooks, About the bank and the bank's settings are always sent in full; search
+  covers the general notes and the team's documents.
+- **One generic Transaction event** (Nimit: "that is how it will become generic"): amount, category, merchant,
+  region (domestic | international), type (purchase | refund | system), is_emi. A journey filters it ("a domestic
+  purchase of ₹10,000 or more"). "Large Purchase" is gone from the library and the demo feed
+  (`scripts/add-events.mjs`, re-run on local and production warehouses, each backed up first).
+- **Certified Cohorts only**: the old "Smart Tag" field is gone from Account and Card; a rule that uses it is
+  refused, pointing at `{entity: "Cohort"}`. The designer prompt says to use an approved cohort as a bucket's rule
+  when one fits, and always when the brief names one. Agent-facing words say "Certified Cohorts" only.
+- **A menu with its own savings or debit offers** no longer gets the example ones added back (`incentivesFor`).
+- **Display content is never written on save** (Nimit): three buttons on the Display step and under the app preview:
+  Write the copy, Generate banner, Generate logo (a square mark, OpenAI image, served at 256 px). Each changes only
+  its own part. What isn't written yet is blank in the preview, "Not written yet" in Setup.

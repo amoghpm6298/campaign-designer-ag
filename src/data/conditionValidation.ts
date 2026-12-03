@@ -48,7 +48,7 @@ export interface ConditionIssue {
 }
 
 /**
- * Something the platform cannot check either way — a Smart Tag's real values
+ * Something the platform cannot check either way — an issuer-configured field's real values
  * are issuer-configured and not modelled here. Reported rather than passed
  * silently, because "no error" would otherwise read as "verified".
  */
@@ -276,7 +276,7 @@ export function validateCondition(
       attribute: realName,
       note:
         meta.type === 'smartTag'
-          ? `${realName} is an issuer-configured Smart Tag. The platform metadata holds no list of real tag values, so "${values.join(', ')}" cannot be verified here.`
+          ? `${realName} is issuer-configured. The platform metadata holds no list of its real values, so "${values.join(', ')}" cannot be verified here.`
           : `${realName} is a free-form list, so its entries cannot be checked against platform metadata.`,
     });
   }

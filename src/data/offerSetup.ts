@@ -183,7 +183,7 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
   const allOf = ctx.cards[0]?.startsWith('All');
   const customerRows: SetupRow[] = [{ label: 'Who', value: allOf ? t(`Every ${o.line === 'savings' ? 'savings account holder' : o.line === 'debit_card' ? 'debit cardholder' : 'cardholder'}`) : { kind: 'rule', subject: 'Holders of', verb: '', chips: ctx.cards, tag: 'allowed' } }];
   for (const r of [...(o.requires ?? []), ...(o.eligibility ?? [])]) customerRows.push({ label: 'Rule', value: t(ctx.ruleText ? ctx.ruleText(r) : `${r.attribute} ${r.operator} ${r.value}`) });
-  // Cohorts (2026-12-03): the bank's approved customer groups, the platform's smart tag checks.
+  // Cohorts (2026-12-03): the bank's Certified Cohorts (approved customer groups).
   for (const c of ((s as { customerEligibility?: { cohorts?: { id: string; name?: string; rule: string }[] } }).customerEligibility?.cohorts ?? []))
     customerRows.push({ label: 'Cohort', value: { kind: 'rule', subject: c.rule === 'NOT_IN' ? 'Not in' : 'In', verb: '', chips: [c.name || c.id], tag: c.rule === 'NOT_IN' ? 'denied' : 'allowed' } });
   setup.push({ title: 'Customer eligibility', rows: customerRows });
@@ -288,10 +288,11 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
   // ---- Display
   const d = (s.display ?? {}) as Record<string, any>;
   const defaulted: string[] = [];
-  const pick = (key: string, fallback: string) => {
+  // Not written yet: blank, never stand-in words (Nimit, 2026-12-03: filling it with the offer's own words confused).
+  const pick = (key: string, _fallback?: string) => {
     if (present(d[key])) return String(d[key]);
     defaulted.push(key);
-    return fallback;
+    return '';
   };
   const words = o.label.replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w));
   const display: DisplayContent = {
@@ -300,7 +301,7 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
     label: pick('label', (o.trigger.category || lane || (o.kind === 'cvp' ? 'Card benefit' : 'Offer')).toUpperCase()),
     title: pick('title', o.offerLine.replace(/\s*T&Cs apply\.?\s*$/i, '').replace(/\.\s*$/, '')),
     description: pick('description', o.mechanic),
-    about: Array.isArray(d.about) && d.about.length ? d.about.map(String) : (defaulted.push('about'), [o.mechanic, `${ACTION[o.trigger.action] ?? 'Spend'}${o.trigger.minAmount ? ` of ${inr(o.trigger.minAmount)} or more` : ''}${o.trigger.category ? ` on ${o.trigger.category}` : ''}`, `Valid till ${fmt(o.validTo)}`].filter(Boolean)),
+    about: Array.isArray(d.about) && d.about.length ? d.about.map(String) : (defaulted.push('about'), []),
     terms: o.terms,
     ctaText: pick('ctaText', s.milestone ? 'Track progress' : 'Know more'),
     ctaLink: present(d.ctaLink) ? String(d.ctaLink) : null,
@@ -312,13 +313,13 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
     defaulted,
   };
   const displayRows: SetupRow[] = [
-    { label: 'Banner title', value: t(display.bannerTitle), ...(defaulted.includes('bannerTitle') ? { note: 'Not set: shows the offer name' } : {}) },
-    { label: 'Banner description', value: t(display.bannerDescription), ...(defaulted.includes('bannerDescription') ? { note: 'Not set: shows the offer line' } : {}) },
-    { label: 'Card label', value: t(display.label) },
-    { label: 'Display title', value: t(display.title) },
-    { label: 'Description', value: t(display.description) },
-    { label: 'About the offer', value: { kind: 'chips', chips: display.about } },
-    { label: 'Button', value: display.ctaLink ? { kind: 'link', text: display.ctaText, href: display.ctaLink } : t(display.ctaText) },
+    { label: 'Banner title', value: t(display.bannerTitle || 'Not written yet') },
+    { label: 'Banner description', value: t(display.bannerDescription || 'Not written yet') },
+    { label: 'Card label', value: t(display.label || 'Not written yet') },
+    { label: 'Display title', value: t(display.title || 'Not written yet') },
+    { label: 'Description', value: t(display.description || 'Not written yet') },
+    { label: 'About the offer', value: display.about.length ? { kind: 'chips', chips: display.about } : t('Not written yet') },
+    { label: 'Button', value: display.ctaLink ? { kind: 'link', text: display.ctaText || 'Not written yet', href: display.ctaLink } : t(display.ctaText || 'Not written yet') },
     { label: 'Colour', value: { kind: 'color', hex: display.color } },
     { label: 'Illustration', value: { kind: 'image', url: display.imageUrl } },
     ...(Array.isArray(d.labels) && d.labels.length ? [{ label: 'Labels', value: { kind: 'chips', chips: d.labels.map(String) } as SetupValue }] : []),

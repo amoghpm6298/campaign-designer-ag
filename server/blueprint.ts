@@ -375,7 +375,7 @@ export interface BuildResult {
   goal: DripGoal | null;
   issues: BuildIssue[];
   /**
-   * Conditions the platform cannot check either way (a Smart Tag's real
+   * Conditions the platform cannot check either way (an issuer-configured field's real
    * values are issuer-configured). Reported rather than passed silently,
    * because an absent error would otherwise read as "verified".
    */
@@ -878,6 +878,12 @@ function buildInner(bp: CampaignBlueprint, opts: BuildOptions, availableChannels
       signalGroups.push({ entity: 'Cohort', cohort: id });
     });
     groups = (groups ?? []).filter((g) => g?.entity !== 'Signal' && g?.entity !== 'Product' && g?.entity !== 'Cohort');
+    // Groups are Certified Cohorts (2026-12-03): the old "Smart Tag" field is gone. A rule that still uses it (the
+    // designer once wrote a made-up tag that would match nobody) is refused, pointing at the cohort block.
+    (groups ?? []).forEach((g, i) => {
+      if (((g as { conditions?: { attribute?: string }[] })?.conditions ?? []).some((c) => c?.attribute === 'Smart Tag'))
+        issues.push({ path: `${path}[${i}]`, problem: 'There is no Smart Tag field. To target one of the bank\'s Certified Cohorts use {entity: "Cohort", cohort: <id>} with an id from find_cohorts; otherwise build the group from the data or signals.' });
+    });
     for (const g of groups ?? []) {
       if (g && typeof g.entity === 'string' && !ELIGIBILITY_META[g.entity as keyof typeof ELIGIBILITY_META]) {
         issues.push({ path, problem: `"${g.entity}" is not a real entity. Known: ${Object.keys(ELIGIBILITY_META).join(', ')}, Signal` });

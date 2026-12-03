@@ -105,14 +105,14 @@ export interface ToolRun {
  * Why an attribute has no fixed list of values.
  *
  * Stated explicitly rather than omitted: "no allowedValues key" reads as
- * "any value is fine", which is wrong for a Smart Tag whose real values are
+ * "any value is fine", which is wrong for a field whose real values are
  * issuer-configured and simply not modelled here. The agent must be able to
  * tell "free text by design" from "we cannot see the list".
  */
 function valuesNote(type: AttrMeta['type']): string {
   switch (type) {
     case 'smartTag':
-      return 'Issuer-configured Smart Tag. The application models the input type only — no list of real tag values exists in this prototype, so a value here cannot be verified.';
+      return 'Issuer-configured values. The application models the input type only, so a value here cannot be verified.';
     case 'list':
       return 'Free-form list. The application does not constrain the entries.';
     case 'number':

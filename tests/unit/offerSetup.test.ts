@@ -22,11 +22,13 @@ const step = (s: ReturnType<typeof offerSetup>, key: string) => s.steps.find((x)
 const group = (s: ReturnType<typeof offerSetup>, title: string) => step(s, 'setup').groups.find((g) => g.title === title);
 
 describe('offer setup translation', () => {
-  it('an ops-made offer (no spec) still reads as every step, with its display filled from its own words', () => {
+  // 2026-12-03: display content not written yet stays blank (no stand-in words), and the Setup says so.
+  it('an ops-made offer (no spec) still reads as every step, with its unwritten display left blank', () => {
     const s = offerSetup(base, ctx);
     expect(s.steps.map((x) => x.title)).toEqual(['Basic details', 'Set-up offer', 'Display elements', 'Full terms']);
     expect(group(s, 'Transaction eligibility')!.rows[0].value).toEqual({ kind: 'text', text: 'Spend of ₹500 or more on dining, within 30 days' });
-    expect(s.display.title).toBe('Get 5% back on dining, up to ₹200 a month');
+    expect(s.display.title).toBe('');
+    expect(s.display.about).toEqual([]);
     expect(s.display.defaulted).toEqual(expect.arrayContaining(['title', 'bannerTitle', 'about']));
   });
 

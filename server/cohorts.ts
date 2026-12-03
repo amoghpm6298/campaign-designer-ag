@@ -1,4 +1,4 @@
-// Cohorts (Nimit, 2026-12-03): a library of verified customer groups, the core platform's smart tags, that every agent
+// Cohorts (Nimit, 2026-12-03): a library of verified customer groups (Certified Cohorts) that every agent
 // can pull from. Ops describe a cohort in English; the app writes its SQL on the bank's data (server/sqlFromEnglish.ts),
 // editable; a person approves it before any agent can use it. Each cohort refreshes on its own schedule (every 5
 // minutes, day, week or month; a day by default): at a refresh its approved query is run once and who is in it, as of

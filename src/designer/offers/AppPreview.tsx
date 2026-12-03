@@ -1,8 +1,8 @@
 // How the offer looks in the customer's app (Nimit, 2026-12-03), beside its Setup, as the Hyperface dashboard shows
 // it: two tabs, Home display (the card on the app's home page) and Offer display (the page that opens on tapping it).
 // Hyperface powers that app too. Drawn from the translation layer's display content (src/data/offerSetup.ts): what
-// the content pass wrote (server/offerAgent/creative.ts), or the offer's own words where nothing was written yet.
-import { useState } from 'react';
+// the content pass wrote (server/offerAgent/creative.ts); what isn't written yet stays blank.
+import { useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, Lock } from 'lucide-react';
 import { apiUrl } from '../api';
 import type { DisplayContent } from '../../data/offerSetup';
@@ -20,7 +20,7 @@ function Banner({ d, tall }: { d: DisplayContent; tall?: boolean }) {
   );
 }
 
-export function AppPreview({ d }: { d: DisplayContent }) {
+export function AppPreview({ d, actions }: { d: DisplayContent; actions?: ReactNode }) {
   const [tab, setTab] = useState<'home' | 'offer'>('home');
   const [aboutOpen, setAboutOpen] = useState(true);
   const [termsOpen, setTermsOpen] = useState(false);
@@ -45,8 +45,8 @@ export function AppPreview({ d }: { d: DisplayContent }) {
           <div className="ap-card">
             <Banner d={d} />
             <div className="ap-card-body">
-              <span className="ap-label">{d.label}</span>
-              <b>{d.title}</b>
+              {d.label && <span className="ap-label">{d.label}</span>}
+              {d.title && <b>{d.title}</b>}
             </div>
           </div>
         ) : (
@@ -64,8 +64,8 @@ export function AppPreview({ d }: { d: DisplayContent }) {
               </div>
               <Banner d={d} tall />
               <div className="ap-page">
-                <h3>{d.bannerTitle}</h3>
-                <p className="ap-sub">{d.bannerDescription}</p>
+                {d.bannerTitle && <h3>{d.bannerTitle}</h3>}
+                {d.bannerDescription && <p className="ap-sub">{d.bannerDescription}</p>}
                 {d.milestone && (
                   <div className="ap-progress">
                     <span className="ap-lock" aria-hidden="true">
@@ -104,15 +104,18 @@ export function AppPreview({ d }: { d: DisplayContent }) {
                 </div>
               </div>
               <div className="ap-cta-bar">
-                <span className="ap-cta" style={{ background: d.color }}>
-                  {d.ctaText}
-                </span>
+                {d.ctaText && (
+                  <span className="ap-cta" style={{ background: d.color }}>
+                    {d.ctaText}
+                  </span>
+                )}
               </div>
             </div>
           </div>
         )}
       </div>
-      {d.defaulted.length > 0 && <p className="ap-note">Some display content isn't written yet, so the offer's own words show instead.</p>}
+      {d.defaulted.length > 0 && <p className="ap-note">Display content isn't written yet.</p>}
+      {actions && <div className="ap-actions">{actions}</div>}
     </aside>
   );
 }

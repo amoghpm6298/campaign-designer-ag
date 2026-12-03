@@ -114,7 +114,6 @@ export const LIBRARY: BankEvent[] = [
   ev('autopay_pre_debit_notice', 'Autopay Due Tomorrow', 'Payment Events', 'An autopay debit is due within 24 hours (the notice RBI requires).', 'At least 24 hours before the debit.', 'If the balance is short, ask them to add money now.', [t('biller'), n('amount', '₹'), yn('balance covers it')]),
   ev('card_bill_due_soon', 'Card Bill Due in 3 Days', 'Payment Events', 'The credit card bill is due in 3 days and is unpaid.', 'Three days before the due date.', 'Remind them, with autopay and EMI on the bill as options.', [n('amount due', '₹'), n('minimum due', '₹'), yn('autopay set up')]),
   ev('bill_payment_missed', 'Bill Payment Missed', 'Payment Events', 'A bill they usually pay through the bank went past its due date.', 'The day after the due date.', 'Suggest autopay for that biller.', [t('biller'), n('days overdue', 'days'), n('amount', '₹')]),
-  ev('large_purchase', 'Large Purchase', 'Payment Events', 'A card purchase above ₹10,000 (worked out from transactions).', 'At the transaction.', 'Offer EMI on that purchase while it is fresh.', [n('amount', '₹'), t('merchant category'), yn('EMI eligible')]),
   ev('new_subscription', 'New Subscription Detected', 'Payment Events', 'A new monthly charge from a merchant appeared (worked out from transactions).', 'At the second charge from the same merchant.', 'Suggest the card\'s subscription rewards, or autopay.', [t('merchant'), n('amount', '₹')]),
   ev('duplicate_charge', 'Possible Double Charge', 'Payment Events', 'Two identical charges close together (worked out from transactions).', 'At the second charge.', 'Tell them before they find it; show how to dispute it.', [t('merchant'), n('amount', '₹')]),
 
@@ -144,7 +143,9 @@ export const LIBRARY: BankEvent[] = [
   ev('life_event', 'Life Event Recorded', 'Life Events', 'A life event was recorded for the customer, by them or their relationship manager.', 'When it is recorded.', 'Marriage, a baby, a home or a car: the products that fit the moment.', [t('type', ['Marriage', 'New baby', 'Home purchase', 'Car purchase', 'Retirement', 'Graduation'])]),
 
   // Transactions
-  ev('transaction', 'Transaction', 'Transaction Events', 'A credit card transaction.', 'At each transaction.', 'React to a purchase: its category, size or merchant.', [n('amount', '₹'), t('category'), t('merchant'), yn('is_emi')]),
+  // One generic event for every card transaction (Nimit, 2026-12-03): a journey filters it (a domestic purchase of
+  // ₹10,000 or more on electronics) instead of the library holding a special event per case. "Large Purchase" is gone.
+  ev('transaction', 'Transaction', 'Transaction Events', 'Every credit card transaction: purchases, refunds and system entries (fees, interest, cashback credited). A journey filters it by amount, category, merchant, region and type, e.g. a domestic purchase of ₹10,000 or more.', 'At each transaction.', 'React to a payment: filter on its size, category, merchant, domestic or international, purchase or refund. Never ask for a special event for one case.', [n('amount', '₹'), t('category'), t('merchant'), t('region', ['domestic', 'international']), t('type', ['purchase', 'refund', 'system']), yn('is_emi')]),
   ev('debit_card_transaction', 'Debit Card Transaction', 'Debit Card Events', 'A purchase with a debit card, in a store or online.', 'At each purchase.', 'Encourage debit card use over UPI; celebrate a first online purchase.', [n('amount', '₹'), t('channel', ['POS', 'ECOM']), t('category')]),
 ];
 

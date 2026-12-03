@@ -25,6 +25,8 @@ const tmp = (p: string) => {
   return d;
 };
 beforeAll(() => {
+  // The starting menu, not whatever this machine's Yes Bank menu holds (its demo set changes).
+  process.env.INCENTIVES_DIR = tmp('cd-inc-');
   process.env.RESULTS_DIR = tmp('cd-res-');
   process.env.DASHBOARDS_DIR = tmp('cd-db-');
   process.env.ANALYST_CHATS_DIR = tmp('cd-ac-');

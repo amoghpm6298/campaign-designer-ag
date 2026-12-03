@@ -50,11 +50,11 @@ export function bannerPrompt(d: { label: string; title: string; description?: st
     .join(' ');
 }
 
-async function openaiImage(prompt: string): Promise<Buffer> {
+async function openaiImage(prompt: string, size = '1536x1024'): Promise<Buffer> {
   const res = await fetch('https://api.openai.com/v1/images/generations', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${keyOf('OPENAI_API_KEY')}` },
-    body: JSON.stringify({ model: process.env.OPENAI_IMAGE_MODEL?.trim() || 'gpt-image-2', prompt, size: '1536x1024', quality: process.env.OPENAI_IMAGE_QUALITY?.trim() || 'medium', n: 1 }),
+    body: JSON.stringify({ model: process.env.OPENAI_IMAGE_MODEL?.trim() || 'gpt-image-2', prompt, size, quality: process.env.OPENAI_IMAGE_QUALITY?.trim() || 'medium', n: 1 }),
     signal: AbortSignal.timeout(120_000),
   });
   const json = (await res.json().catch(() => ({}))) as { data?: { b64_json?: string }[]; error?: { message?: string } };
@@ -108,6 +108,30 @@ export async function makeBanner(tenantId: string, offerId: string, prompt: stri
   renameSync(`${file}.tmp`, file);
   // A version in the path, so a regenerated image is not served from the browser's cache.
   return `/api/offer-assets/${tenantId}/${offerId}-banner.${ext}?v=${Date.now().toString(36)}`;
+}
+
+/** The logo brief (Nimit, 2026-12-03): a simple square mark for the offer's tile, in the bank's colour, never text. */
+export function logoPrompt(d: { label: string; title: string; color: string }): string {
+  return [
+    `A simple, bold app-icon style mark for a bank's in-app offer tile. Theme: ${d.label.toLowerCase()}, ${d.title}.`,
+    `One clear symbol centred on a plain light background, flat vector style, a palette built around ${d.color}, readable at 48 pixels.`,
+    'Absolutely no text, letters, numbers, logos, brand names, trademarks or currency symbols.',
+  ].join(' ');
+}
+
+/** Makes and saves an offer's logo (a square mark, served at 256 px); returns its app path. OpenAI or Gemini only. */
+export async function makeLogo(tenantId: string, offerId: string, prompt: string): Promise<string> {
+  if (!SAFE.test(tenantId) || !SAFE.test(offerId)) throw new Error('Not a valid id.');
+  const provider = imageProvider();
+  if (provider === 'claude') throw new Error('No image model is set up (OpenAI or Gemini), so a logo cannot be drawn.');
+  const data = provider === 'openai' ? await openaiImage(prompt, '1024x1024') : await geminiImage(prompt);
+  const dir = join(assetsDir(), tenantId);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${offerId}-logo.png`);
+  writeFileSync(join(dir, `${offerId}-logo-full.png`), data);
+  writeFileSync(`${file}.tmp`, await shrinkBanner(data, 256));
+  renameSync(`${file}.tmp`, file);
+  return `/api/offer-assets/${tenantId}/${offerId}-logo.png?v=${Date.now().toString(36)}`;
 }
 
 /**

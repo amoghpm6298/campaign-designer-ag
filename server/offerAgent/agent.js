@@ -85,7 +85,7 @@ const TOOLS = [
   },
   {
     name: "list_cohorts",
-    description: "Every one of the bank's Certified Cohorts (approved customer groups, the platform's smart tags): id, name and who is in it. For customer eligibility: customerEligibility.cohorts = [{id, rule: IN | NOT_IN}].",
+    description: "Every one of the bank's Certified Cohorts (approved customer groups): id, name and who is in it. For customer eligibility: customerEligibility.cohorts = [{id, rule: IN | NOT_IN}].",
     input_schema: { type: "object", properties: {} },
   },
   {

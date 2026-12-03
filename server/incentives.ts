@@ -401,7 +401,9 @@ export function incentivesFor(tenant: MenuTenant | null | undefined, dir = incen
   if (existsSync(p)) {
     try {
       const saved = (JSON.parse(readFileSync(p, 'utf8')) as Incentive[]).map(settleKind);
-      // A menu saved before savings and debit existed gets their examples added (offers are never deleted, so a missing id was never there).
+      // A menu saved before savings and debit existed gets their examples added. Only then: a menu that already has a
+      // savings or debit offer of its own has chosen its own (2026-12-03: deleted examples stayed deleted).
+      if (saved.some((i) => (i.line ?? 'credit_card') !== 'credit_card')) return saved;
       const have = new Set(saved.map((i) => i.id));
       return [...saved, ...casaExamples(tenant).filter((i) => !have.has(i.id))];
     } catch {

@@ -312,12 +312,9 @@ export async function* offerTurn(tenantId: string, chatId: string | null, text: 
     saveDraft: (o: ChatOffer) => {
       const r = saveAgentDraft(t, specToIncentive(o, t, s!.id, s!.kind ?? 'offer'), by);
       if (!r.ok || !r.incentive) throw new Error(`Not saved: ${(r.problems ?? [r.error]).join(' ')}`);
-      // The customer-facing display and its banner (2026-12-03): written in the background after the save, so the manager
-      // never waits on it; a failure leaves the offer's own words as the display. Only for a NEW offer (no display yet):
-      // later saves of the same draft never redo it, and existing offers are never backfilled (Nimit, 2026-12-03).
+      // The customer-facing display and its banner are NOT written on save (Nimit, 2026-12-03): the manager taps "Write
+      // the display" or "Generate new image" on the offer's page (server/offerAgent/creative.ts). Until then it is blank.
       const saved = r.incentive;
-      if (!(saved.spec as { display?: { title?: string } } | undefined)?.display?.title)
-        void import('./creative').then((m) => m.writeDisplay(t.tenantId, saved.id, { content: true, image: true })).catch((e) => console.warn('[offer display]', (e as Error).message));
       return saved;
     },
     onEvent: (e: { type: string; name?: string; id?: string }) => {

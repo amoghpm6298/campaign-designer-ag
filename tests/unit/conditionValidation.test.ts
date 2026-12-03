@@ -113,12 +113,12 @@ describe('attributes, operators and values', () => {
 
   it('states a limitation where the platform holds no values, instead of passing silently', () => {
     const { issues, limitations } = validateCondition('Account', {
-      attribute: 'Smart Tag',
+      attribute: 'Account Block Codes',
       operator: 'Equals',
       value: 'whatever-the-issuer-configured',
     });
     expect(issues).toEqual([]);
-    expect(limitations[0].note).toMatch(/cannot be verified/i);
+    expect(limitations[0].note).toMatch(/cannot be checked/i);
   });
 });
 
@@ -239,16 +239,16 @@ describe('the builder refuses to construct an invalid condition', () => {
     expect(cond.values).toEqual(['APPROVED']);
   });
 
-  it('reports a Smart Tag as unverifiable rather than passing it as checked', () => {
+  // 2026-12-03: groups are Certified Cohorts; the old Smart Tag field is gone, and a rule that uses it is refused.
+  it('refuses a Smart Tag rule and points at Certified Cohorts', () => {
     const r = buildFromBlueprint(
       {
         ...base,
-        entry: { kind: 'audience', entity: 'Account', conditions: [{ attribute: 'Smart Tag', operator: 'Equals', value: 'VIP' }] },
-      },
+        entry: { kind: 'audience', entity: 'Account', groups: [{ entity: 'Account', conditions: [{ attribute: 'Smart Tag', operator: 'Equals', value: 'VIP' }] }] },
+      } as never,
       CHANNELS,
     );
-    expect(r.issues).toEqual([]);
-    expect(r.limitations[0].note).toMatch(/Smart Tag/);
+    expect((r.issues ?? []).map((i) => i.problem).join(' ')).toMatch(/Certified Cohorts/);
   });
 });
 

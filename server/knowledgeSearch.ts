@@ -17,7 +17,10 @@ import { knowledgeForPrompt, type KnowledgeBase, type KnowledgeEntry } from './k
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RRF_K = 60;
-const TOP_K = 5;
+/** The model that picks knowledge for a question (Claude Haiku 5.5). */
+const SEARCH_MODEL = 'claude-haiku-5-5';
+/** How many the designer gets back: the 3 most relevant (Nimit, 2026-12-03). */
+const HAIKU_TOP_K = 3;
 const PASSAGE = 1500;
 const OVERLAP = 200;
 /** bge cosines sit high even for unrelated text; below this a meaning-only match is noise. */
@@ -215,9 +218,43 @@ const rankPositions = (scores: number[]) => {
   return pos;
 };
 
-/** The notes and document passages that best answer the query, best first. Never throws: [] on any failure. */
-export async function searchKnowledge(tenantId: string, query: string, topK = TOP_K): Promise<KnowledgeHit[]> {
-  return rankItems(tenantId, undefined, query, topK);
+/**
+ * The notes and document passages that best answer the query, best first. Never throws: [] on any failure.
+ * Haiku picks the 3 most relevant (Nimit, 2026-12-03: "just use haiku"): it reads the title and first line of every
+ * searchable note and document passage and returns the ids that answer the question, so a document isn't crowded out by notes that share its words. The ranked search
+ * below is the fallback when Haiku fails, and in tests.
+ */
+export async function searchKnowledge(tenantId: string, query: string, topK = HAIKU_TOP_K): Promise<KnowledgeHit[]> {
+  const q = String(query ?? '').trim();
+  if (!q) return [];
+  if (!process.env.VITEST) {
+    try {
+      const items = itemsFor(tenantId);
+      if (!items.length) return [];
+      // Haiku reads each item's title and first line only (Nimit, 2026-12-03): short, and enough to choose.
+      const firstLine = (t: string) => (t.trim().split(/\n|(?<=[.!?])\s/)[0] ?? '').slice(0, 220);
+      const list = items.map((i) => `[${i.id}] ${i.kind === 'document' ? 'DOCUMENT' : 'NOTE'} ${i.title} (${i.from}): ${firstLine(i.text)}`).join('\n');
+      const { callClaude } = await import('./anthropic');
+      const r = await callClaude({
+        model: SEARCH_MODEL,
+        maxTokens: 1_000,
+        timeoutMs: 20_000,
+        system: `You search a bank's knowledge base for a campaign designer. Return the ids of up to ${topK} notes or document passages that help answer the question, best first. Prefer what is specific to the question over general background. A document passage is as good as a note. Return none rather than something unrelated.`,
+        messages: [{ role: 'user', content: `Question: ${q}\n\nKnowledge base (one item per line, [id] first):\n${list}` }],
+        outputConfig: { effort: 'low', format: { type: 'json_schema', schema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } }, required: ['ids'], additionalProperties: false } } },
+      });
+      const ids = [...new Set((JSON.parse(r.text) as { ids: string[] }).ids)].slice(0, topK);
+      return ids
+        .map((id, n) => {
+          const it = items.find((x) => x.id === id);
+          return it ? { id: it.id, kind: it.kind, title: it.title, from: it.from, text: it.text, score: Math.round((1 / (n + 1)) * 100) / 100 } : null;
+        })
+        .filter((h): h is KnowledgeHit => !!h);
+    } catch (e) {
+      console.warn('[knowledgeSearch] Haiku failed, using ranked search:', (e as Error).message);
+    }
+  }
+  return rankItems(tenantId, undefined, q, topK);
 }
 
 /**

@@ -15,11 +15,13 @@
 //   Personal Loan Application Started / Abandoned / Submitted, Personal Loan Decision, Card Upgrade Abandoned,
 //   Credit Limit Increase Requested, FD Booking Abandoned, Video KYC Dropped, EMI Conversion Abandoned
 //   Card Declined, Card Added to Wallet, International Use Turned On, Foreign Transaction
-//   UPI Payment Failed, Autopay Bounced, Card Bill Due in 3 Days, Large Purchase
+//   UPI Payment Failed, Autopay Bounced, Card Bill Due in 3 Days
 //   Login Failed, Support Ticket Raised, Support Ticket Closed, Chatbot Couldn't Help, Credit Score Checked,
 //   Rewards Redeemed, NPS Answered, Replied, Offer Viewed
 // Each with the attributes the library gives it (server/eventLibrary.ts), so a journey can filter on them.
-//   Transaction             credit card transactions, last 92 days      {amount, category, merchant, is_emi}
+//   Transaction             credit card transactions, last 92 days      {amount, category, merchant, region, type, is_emi}
+//     One generic event (2026-12-03): region domestic | international, type purchase | refund | system. A journey
+//     filters it ("a domestic purchase of ₹10,000 or more"); there is no special event per case (Large Purchase is gone).
 //   Debit Card Transaction  debit card purchases, last 92 days          {amount, channel, category}
 // The event names are the library's (server/eventLibrary.ts). Safe to re-run (the table is rebuilt).
 import { DatabaseSync } from 'node:sqlite';
@@ -170,10 +172,16 @@ const fromSql = (event, category, select) => {
   db.exec(`INSERT INTO events (customer_id, event, category, occurred_at, attributes) ${select}`);
   counts[event] = db.prepare('SELECT COUNT(*) n FROM events').get().n - before;
 };
-if (has('transactions'))
-  fromSql('Transaction', 'Transaction Events', `SELECT customer_id, 'Transaction', 'Transaction Events', transaction_date, json_object('amount', amount, 'category', category, 'merchant', merchant, 'is_emi', is_emi) FROM transactions WHERE transaction_date >= date((SELECT MAX(transaction_date) FROM transactions), '-92 days')`);
-if (has('transactions'))
-  fromSql('Large Purchase', 'Payment Events', `SELECT customer_id, 'Large Purchase', 'Payment Events', transaction_date, json_object('amount', amount, 'merchant category', category, 'EMI eligible', json(CASE WHEN amount >= 2500 THEN 'true' ELSE 'false' END)) FROM transactions WHERE amount > 10000 AND transaction_date >= date((SELECT MAX(transaction_date) FROM transactions), '-92 days')`);
+if (has('transactions')) {
+  const recent = `transaction_date >= date((SELECT MAX(transaction_date) FROM transactions), '-92 days')`;
+  // Seeded from the transaction id, so a re-run gives the same: travel is abroad 1 in 5 times, anything else 1 in 50.
+  const nn = `CAST(substr(transaction_id, -2) AS INTEGER)`;
+  const region = `CASE WHEN (category = 'travel' AND ${nn} < 20) OR ${nn} < 2 THEN 'international' ELSE 'domestic' END`;
+  fromSql('Transaction', 'Transaction Events', `SELECT customer_id, 'Transaction', 'Transaction Events', transaction_date, json_object('amount', amount, 'category', category, 'merchant', merchant, 'region', ${region}, 'type', 'purchase', 'is_emi', is_emi) FROM transactions WHERE ${recent}`);
+  // Refunds: about 2 in 100 purchases, 3 days later. System entries: a fee, interest or cashback credited, about 1 in 200.
+  fromSql('Transaction (refunds)', 'Transaction Events', `SELECT customer_id, 'Transaction', 'Transaction Events', date(transaction_date, '+3 days'), json_object('amount', amount, 'category', category, 'merchant', merchant, 'region', ${region}, 'type', 'refund', 'is_emi', 0) FROM transactions WHERE ${recent} AND ${nn} IN (7, 57) AND date(transaction_date, '+3 days') <= (SELECT MAX(transaction_date) FROM transactions)`);
+  fromSql('Transaction (system)', 'Transaction Events', `SELECT customer_id, 'Transaction', 'Transaction Events', transaction_date, json_object('amount', CASE substr(transaction_id, -3, 1) WHEN '1' THEN 499 WHEN '2' THEN round(amount * 0.035, 2) ELSE round(amount * 0.01, 2) END, 'category', 'fees and charges', 'merchant', 'YES BANK', 'region', 'domestic', 'type', 'system', 'is_emi', 0) FROM transactions WHERE ${recent} AND substr(transaction_id, -3) IN ('123', '456')`);
+}
 if (has('account_txns'))
   fromSql('Debit Card Transaction', 'Debit Card Events', `SELECT customer_id, 'Debit Card Transaction', 'Debit Card Events', txn_date, json_object('amount', amount, 'channel', channel, 'category', category) FROM account_txns WHERE debit_card_id IS NOT NULL AND txn_date >= date((SELECT MAX(txn_date) FROM account_txns), '-92 days')`);
 

@@ -53,7 +53,7 @@ export function basics({ s, lane, errors, warnings, missing }) {
   if (!pt) errors.push(`programType must be ${Object.keys(PROGRAM_TYPES).join(", ")}`);
   else if (lane && !pt.lanes.includes(lane.id)) errors.push(`A ${lane.label.split(" (")[0]} offer isn't for ${pt.label.toLowerCase()} programs (${pt.label} takes ${pt.lanes.filter((l) => !["DISPLAY_ONLY", "GAMIFIED", "EMI_CONVERSION"].includes(l)).join(", ")})`);
   if (!Array.isArray(s.programs) || s.programs.length === 0) missing.push("programs");
-  if (!OUTCOME_TYPES.includes(s.outcomeType)) errors.push(`outcomeType must be ${OUTCOME_TYPES.join(" or ")} (voucher / smart tag not supported yet)`);
+  if (!OUTCOME_TYPES.includes(s.outcomeType)) errors.push(`outcomeType must be ${OUTCOME_TYPES.join(" or ")} (vouchers are not supported yet)`);
 }
 
 // transaction eligibility conditions and saved lists

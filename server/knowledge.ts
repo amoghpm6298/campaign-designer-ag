@@ -114,9 +114,7 @@ export function loadCapabilities(): Capabilities {
       Object.entries(ELIGIBILITY_META).map(([entity, attrs]) => [entity, Object.keys(attrs)]),
     ),
     issuers: PROGRAM_OPTIONS,
-    // Smart Tags are issuer-dependent in the product, but the application
-    // models them only as an input TYPE — there is no issuer keying in
-    // src/. Listed so the agent knows they exist; not presented as resolved.
+    // Issuer-configured fields (none since 2026-12-03: groups are Certified Cohorts). Kept for the shape.
     smartTagAttributes: Object.entries(ELIGIBILITY_META).flatMap(([entity, attrs]) =>
       Object.entries(attrs)
         .filter(([, meta]) => (meta as { type: string }).type === 'smartTag')

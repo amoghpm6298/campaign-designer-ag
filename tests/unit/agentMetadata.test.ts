@@ -119,9 +119,8 @@ describe('audience attributes expose what a condition actually needs', () => {
         expect(got.valuesNote, `${entity}.${name}`).toBeTruthy();
       }
     }
-    // A Smart Tag's real values are issuer-configured and not modelled here.
-    // That limitation must be stated, not implied by omission.
-    expect(reported.Account.attributes['Smart Tag'].valuesNote).toMatch(/cannot be verified/i);
+    // There is no Smart Tag field (2026-12-03): groups are Certified Cohorts.
+    expect(reported.Account.attributes['Smart Tag']).toBeUndefined();
   });
 
   it('surfaces the promoted attribute from the application\'s own map', () => {

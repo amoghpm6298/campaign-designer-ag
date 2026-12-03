@@ -589,3 +589,6 @@
 .bg-rowact button { font: inherit; font-size: 13px; border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; }
 .bg-rowact button.on { font-weight: 600; }
 .bg-none { color: var(--text-faint); }
+
+.ap-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 12px 14px 14px; border-top: 1px solid var(--border); }
+.ap-actions .od-warn { flex-basis: 100%; margin: 0; }

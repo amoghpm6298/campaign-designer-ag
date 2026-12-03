@@ -71,7 +71,9 @@ describe.runIf(hasYes)('budgets', () => {
     const wide = B.statusFor(t, ['yes_ace', 'yes_marquee'], null);
     expect(wide.status).not.toBe('spent');
     expect(B.budgetBrief(wide)!.stoppedFor).toBeTruthy();
-    expect(B.statusFor(t, ['yes_marquee'], { name: 'Own', cap: 1 }, 'points_2x_category').status).toBe('spent');
+    // Its own cap: any item that has spent something, with a cap of ₹1, is spent (whatever this machine's menu holds).
+    const spender = B.spendOf('TEN-YES')!.rows.find((r) => r.net > 1)!.item;
+    expect(B.statusFor(t, ['yes_marquee'], { name: 'Own', cap: 1 }, spender).status).toBe('spent');
   });
 
   it('the page agent cannot approve or delete a budget, and its changes are logged with undo', async () => {

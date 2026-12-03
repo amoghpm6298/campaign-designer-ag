@@ -125,7 +125,6 @@ export const ELIGIBILITY_META: Record<string, Record<string, AttrMeta>> = {
   },
   Account: {
     Status: { type: 'select', options: ['Active', 'Charge off', 'Pending closure', 'Closed', 'Dormant', 'Suspended', 'Forced suspended'] },
-    'Smart Tag': { type: 'smartTag' },
     'Statement Due Date': { type: 'date' },
     'Created On': { type: 'date' },
     'Last Updated On': { type: 'date' },
@@ -133,7 +132,6 @@ export const ELIGIBILITY_META: Record<string, Record<string, AttrMeta>> = {
   },
   Card: {
     Status: { type: 'select', options: ['Active', 'Inactive'] },
-    'Smart Tag': { type: 'smartTag' },
     'Card Expiry': { type: 'date' },
     'Card Type': { type: 'select', options: ['Physical', 'Virtual', 'Virtual Upgrade To Physical', 'Phygital'] },
     'Physically Issued': { type: 'bool' },

@@ -139,17 +139,17 @@ export function OfferDetail(props: {
     ...(basicText('How it starts') ? [['How it starts', basicText('How it starts')!] as [string, string]] : []),
     ['Used in', usedInWords(props.usedIn)],
   ];
-  const [writing, setWriting] = useState<'content' | 'image' | null>(null);
+  const [writing, setWriting] = useState<'content' | 'image' | 'logo' | null>(null);
   const [writeErr, setWriteErr] = useState<string | null>(null);
-  const writeDisplay = async (what: { content: boolean; image: boolean }) => {
-    setWriting(what.content ? 'content' : 'image');
+  const writeDisplay = async (what: { content?: boolean; image?: boolean; logo?: boolean }) => {
+    setWriting(what.content ? 'content' : what.image ? 'image' : 'logo');
     setWriteErr(null);
     const r = await fetch(apiUrl('/api/incentives/display'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId: props.tenantId, id: o.id, ...what }) })
       .then((x) => x.json())
       .catch(() => ({ ok: false, error: 'Could not reach the server.' }));
     setWriting(null);
     if (!r.ok) setWriteErr(String(r.error ?? 'Not written.'));
-    else if (r.imageError) setWriteErr(`The words are written; the image wasn't: ${r.imageError}`);
+    else if (r.imageError) setWriteErr(`Not drawn: ${r.imageError}`);
     props.onChanged?.();
   };
 
@@ -170,6 +170,20 @@ export function OfferDetail(props: {
     return () => ro.disconnect();
   }, [hasOverview]);
 
+  // The same two buttons on the Display step and under the app preview (Nimit, 2026-12-03).
+  const displayButtons = (
+    <>
+      <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ content: true })}>
+        <AgentStar size={13} /> {writing === 'content' ? 'Writing…' : setup.display.defaulted.includes('title') ? 'Write the copy' : 'Rewrite the copy'}
+      </button>
+      <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ image: true })}>
+        <ImageIcon size={13} aria-hidden="true" /> {writing === 'image' ? 'Generating…' : setup.display.imageUrl ? 'New banner' : 'Generate banner'}
+      </button>
+      <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ logo: true })}>
+        <ImageIcon size={13} aria-hidden="true" /> {writing === 'logo' ? 'Generating…' : setup.display.logoUrl ? 'New logo' : 'Generate logo'}
+      </button>
+    </>
+  );
   return (
     <div className="cd-page od" style={{ ['--od-top-h' as string]: `${topH}px` }}>
       {/* Breadcrumb, title and tabs stay on screen while the page scrolls (Nimit, 2026-12-03). A draft's header is
@@ -311,12 +325,7 @@ export function OfferDetail(props: {
                   <h2>{step.title}</h2>
                   {step.key === 'display' && (
                     <span className="od-step-act">
-                      <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ content: true, image: false })}>
-                        <AgentStar size={13} /> {writing === 'content' ? 'Writing…' : setup.display.defaulted.includes('title') ? 'Write the display' : 'Rewrite the display'}
-                      </button>
-                      <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ content: false, image: true })}>
-                        <ImageIcon size={13} aria-hidden="true" /> {writing === 'image' ? 'Generating…' : 'Generate new image'}
-                      </button>
+                      {displayButtons}
                     </span>
                   )}
                 </header>
@@ -381,7 +390,15 @@ export function OfferDetail(props: {
               )}
             </section>
           </div>
-          <AppPreview d={setup.display} />
+          <AppPreview
+            d={setup.display}
+            actions={
+              <>
+                {displayButtons}
+                {writeErr && <p className="od-warn">{writeErr}</p>}
+              </>
+            }
+          />
         </div>
       )}
     </div>

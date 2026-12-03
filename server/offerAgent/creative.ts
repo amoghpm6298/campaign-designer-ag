@@ -8,7 +8,7 @@ import { incentivesFor, setIncentiveDisplay, type Incentive } from '../incentive
 import { resolveTenant } from '../tenants';
 import { logosFor } from '../logos';
 import { offerSetup } from '../../src/data/offerSetup';
-import { bannerPrompt, makeBanner } from '../offerImages';
+import { bannerPrompt, logoPrompt, makeBanner, makeLogo } from '../offerImages';
 
 export interface DisplayBlock {
   bannerTitle: string;
@@ -58,7 +58,9 @@ function factsOf(i: Incentive, bankName: string, cards: string[]): string {
 }
 
 /** Writes (or rewrites) an offer's display block, and its banner when an image model is set up. */
-export async function writeDisplay(tenantId: string, id: string, opts: { image?: boolean; content?: boolean } = { image: true, content: true }): Promise<{ ok: boolean; error?: string; display?: DisplayBlock; imageError?: string }> {
+export async function writeDisplay(tenantId: string, id: string, opts: { image?: boolean; content?: boolean; logo?: boolean } = { content: true }): Promise<{ ok: boolean; error?: string; display?: DisplayBlock; imageError?: string }> {
+  // Three separate jobs, each on its own button (Nimit, 2026-12-03): the copy, the banner and the logo. Nothing is
+  // written when an offer is saved; each runs only when asked, and changes only its own part of the display.
   const tenant = resolveTenant(tenantId);
   if (!tenant) return { ok: false, error: 'Unknown bank.' };
   const i = incentivesFor(tenant).find((x) => x.id === id);
@@ -66,8 +68,9 @@ export async function writeDisplay(tenantId: string, id: string, opts: { image?:
   const logos = logosFor(tenant);
   const sc = i.scope as { logos?: string[] } | undefined;
   const cards = sc?.logos?.length ? sc.logos.map((l) => logos.find((x) => x.logo_id === l)?.name ?? l) : ['All'];
-  let display = ((i.spec as { display?: DisplayBlock } | undefined)?.display ?? null) as DisplayBlock | null;
-  if (opts.content !== false || !display?.title) {
+  const before = ((i.spec as { display?: DisplayBlock } | undefined)?.display ?? null) as DisplayBlock | null;
+  const patch: Partial<DisplayBlock> = {};
+  if (opts.content) {
     const r = await callClaude({
       system: SYSTEM,
       messages: [{ role: 'user', content: `Write the display content for this offer.\n\n${factsOf(i, tenant.displayName, cards)}` }],
@@ -79,17 +82,29 @@ export async function writeDisplay(tenantId: string, id: string, opts: { image?:
     });
     const parsed = extractJson<DisplayBlock>(r.text, r.stopReason);
     if (!parsed.ok) return { ok: false, error: `The display could not be written: ${parsed.error}` };
-    display = { ...parsed.value, about: parsed.value.about.slice(0, 3), ...(display?.illustrationUrl ? { illustrationUrl: display.illustrationUrl } : {}) };
+    Object.assign(patch, { ...parsed.value, about: parsed.value.about.slice(0, 3) });
+    delete (patch as { illustrationUrl?: string }).illustrationUrl;
+    delete (patch as { logoUrl?: string }).logoUrl;
   }
+  // The images draw on the copy when it is written, else on the offer's own name and line.
+  const brief = { label: patch.label ?? before?.label ?? (i.trigger?.category || i.label), title: patch.title ?? before?.title ?? i.offerLine ?? i.label, description: patch.description ?? before?.description ?? i.mechanic, color: patch.displayColor ?? before?.displayColor ?? '#1D4ED8' };
   let imageError: string | undefined;
-  if (opts.image !== false && display) {
+  if (opts.image) {
     try {
-      display.illustrationUrl = await makeBanner(tenantId, id, bannerPrompt({ label: display.label, title: display.title, description: display.description, color: display.displayColor }));
+      patch.illustrationUrl = await makeBanner(tenantId, id, bannerPrompt(brief));
     } catch (e) {
       imageError = (e as Error).message;
     }
   }
-  const saved = setIncentiveDisplay(tenant, id, display! as unknown as Record<string, unknown>);
+  if (opts.logo) {
+    try {
+      (patch as { logoUrl?: string }).logoUrl = await makeLogo(tenantId, id, logoPrompt(brief));
+    } catch (e) {
+      imageError = (e as Error).message;
+    }
+  }
+  if (!Object.keys(patch).length) return { ok: false, error: imageError ?? 'Nothing was written.' };
+  const saved = setIncentiveDisplay(tenant, id, patch as unknown as Record<string, unknown>);
   if (!saved.ok) return { ok: false, error: saved.error };
-  return { ok: true, display: display!, ...(imageError ? { imageError } : {}) };
+  return { ok: true, display: { ...(before ?? {}), ...patch } as DisplayBlock, ...(imageError ? { imageError } : {}) };
 }

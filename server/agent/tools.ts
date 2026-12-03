@@ -281,7 +281,7 @@ const BASE_TOOLS: ToolDef[] = [
     name: 'list_cohorts',
     title: 'Checking the cohorts',
     description:
-      'Every one of the bank\'s Certified Cohorts (approved customer groups, the core platform\'s smart tags): id, name and who is in it. find_cohorts searches them; get_cohort_detail gives one\'s size, trend and query. To target a cohort, use the rule block {entity: "Cohort", cohort: <id>} in a bucket or entry rule (ANDed with any Signal or Product blocks); it is sized from the cohort\'s approved query. You can still build your own groups from data: use a cohort when one already says what you mean.',
+      'Every one of the bank\'s Certified Cohorts (approved customer groups): id, name and who is in it. find_cohorts searches them; get_cohort_detail gives one\'s size, trend and query. To target a cohort, use the rule block {entity: "Cohort", cohort: <id>} in a bucket or entry rule (ANDed with any Signal or Product blocks); it is sized from the cohort\'s approved query. You can still build your own groups from data: use a cohort when one already says what you mean.',
     input_schema: { type: 'object', properties: {} },
   },
   {
@@ -318,7 +318,7 @@ const BASE_TOOLS: ToolDef[] = [
     name: 'search_knowledge',
     title: "Searching the bank's knowledge",
     description:
-      "Search the bank's knowledge base: its general notes (market facts, savings and debit account rules, past learnings, the team's own notes) and its uploaded documents. Keyword (BM25), meaning and title match, with the bank's glossary (dormant = inactive, AMB = average balance, FD = fixed deposit). Returns the best notes and document passages with their ids. Search for what the design depends on before you design; one focused query at a time.",
+      "Search the bank's knowledge base: its general notes (market facts, savings and debit account rules, past learnings, the team's own notes) and its uploaded documents. Returns the 3 notes or document passages most relevant to your question, with their ids. Ask a plain question. Search for what the design depends on before you design; one focused query at a time.",
     input_schema: { type: 'object', properties: { query: { type: 'string', description: 'What you need to know, in a few words, e.g. "inoperative accounts reactivation rules" or "Diwali timing".' } }, required: ['query'] },
   },
   {

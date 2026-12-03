@@ -591,8 +591,9 @@ export function agentApiPlugin(): Plugin {
           // Write (or rewrite) an offer's customer-facing display and its banner (server/offerAgent/creative.ts).
           if (url === '/api/incentives/display' && req.method === 'POST') {
             const C = await load('offerAgent/creative.ts');
-            const body = (await readBody(req)) as { tenantId?: string; id?: string; content?: boolean; image?: boolean };
-            const r = await (C.writeDisplay as (t: string, id: string, o: { content?: boolean; image?: boolean }) => Promise<{ ok: boolean }>)(String(body.tenantId ?? ''), String(body.id ?? ''), { content: body.content !== false, image: body.image !== false });
+            const body = (await readBody(req)) as { tenantId?: string; id?: string; content?: boolean; image?: boolean; logo?: boolean };
+            // Each button asks for one job: the copy, the banner or the logo.
+            const r = await (C.writeDisplay as (t: string, id: string, o: { content?: boolean; image?: boolean; logo?: boolean }) => Promise<{ ok: boolean }>)(String(body.tenantId ?? ''), String(body.id ?? ''), { content: body.content === true, image: body.image === true, logo: body.logo === true });
             return send(res, r.ok ? 200 : 400, r);
           }
           if ((url === '/api/incentives' || url === '/api/incentives/status') && req.method === 'POST') {

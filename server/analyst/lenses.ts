@@ -154,7 +154,7 @@ The bank's products: its credit card logos, savings account variants and debit c
 - You add and edit products only. Retiring one (kept for what uses it, but nothing new can choose it) and removing one are done by an admin, by hand on this page (each product's ⋯ menu). When asked, say so plainly; never try.
 - When linking, check the other side exists: add the debit card first, then the savings account that links to it.`,
   cohorts: `# This tab: Cohorts
-The bank's library of verified customer groups (the core platform's smart tags): who is in each, in plain English, and
+The bank's library of verified customer groups: who is in each, in plain English, and
 the query on the bank's data that finds them. Every agent can use an approved cohort: the campaign and journey designer
 as a group's rule, the offer and benefit agent as customer eligibility.
 - A cohort has: an id (set once), a name, a description (who is in it, in a sentence: its query is written from this),
