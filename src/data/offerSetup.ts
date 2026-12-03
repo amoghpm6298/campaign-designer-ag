@@ -1,0 +1,325 @@
+// The translation layer for an offer or benefit (Nimit, 2026-12-03: "we haven't built a proper translation layer").
+// One function, offerSetup(), turns an offer, made by the offer creation agent (its full spec, defined in
+// server/offerAgent/offerSpec.js) or by ops and the starting menu (the flat Incentive fields), into:
+//   - steps: the Setup page as the Hyperface dashboard lays it out (Basic details, Set-up offer, Display elements,
+//     Cost, Terms), each made of rows with typed values (text, chips, allowed/denied rules, a slab table, a colour);
+//   - display: what the customer sees in the app (home card and offer page), with every missing piece filled from
+//     the offer's own words and listed in `defaulted`.
+// The Setup view renders only this, so every offer reads the same way, and nothing here is stored.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+export type SetupValue =
+  | { kind: 'text'; text: string }
+  | { kind: 'chips'; chips: string[] }
+  | { kind: 'rule'; subject: string; verb: string; chips: string[]; tag?: 'allowed' | 'denied' }
+  | { kind: 'slabs'; rows: { range: string; reward: string }[] }
+  | { kind: 'color'; hex: string }
+  | { kind: 'link'; text: string; href: string }
+  | { kind: 'image'; url: string | null };
+export interface SetupRow {
+  label: string;
+  value: SetupValue;
+  note?: string;
+}
+export interface SetupGroup {
+  title: string;
+  rows: SetupRow[];
+  /** Rows are alternatives ("or"), as transaction-eligibility groups are. */
+  joiner?: 'or';
+  empty?: string;
+}
+export interface SetupStep {
+  key: 'basics' | 'setup' | 'display' | 'cost' | 'terms';
+  title: string;
+  groups: SetupGroup[];
+}
+export interface DisplayContent {
+  bannerTitle: string;
+  bannerDescription: string;
+  /** The home card's small line above the title: the brand or category. */
+  label: string;
+  title: string;
+  description: string;
+  about: string[];
+  terms: string;
+  ctaText: string;
+  ctaLink: string | null;
+  color: string;
+  /** One or two letters for the drawn logo tile. */
+  logoText: string;
+  logoUrl: string | null;
+  imageUrl: string | null;
+  /** A milestone's target, for the "Spend ₹X more to unlock" bar. */
+  milestone: { threshold: number; measure: 'SPEND' | 'COUNT'; period: string } | null;
+  /** Display fields that were not set and show the offer's own words instead. */
+  defaulted: string[];
+}
+export interface OfferSetup {
+  lane: string | null;
+  steps: SetupStep[];
+  display: DisplayContent;
+}
+
+/** The parts of an offer this needs (an Incentive, or the browser's copy of one). */
+export interface OfferLike {
+  id: string;
+  label: string;
+  offerLine: string;
+  terms: string;
+  mechanic: string;
+  line?: string;
+  kind?: string;
+  status?: string;
+  startsOn?: string;
+  joinBy?: string;
+  validFrom: string;
+  validTo: string;
+  trigger: { action: string; minAmount?: number; withinDays: number; category?: string };
+  eligibility: { attribute?: string; operator?: string; value?: string }[];
+  requires: { attribute?: string; operator?: string; value?: string }[];
+  maxCostPerCustomer: number;
+  spec?: Record<string, unknown>;
+}
+export interface SetupContext {
+  bankName: string;
+  /** The cards or accounts it is for, by name ("All cards" for all). */
+  cards: string[];
+  /** The cost in a sentence (worked out by the caller's cost code). */
+  costText: string;
+  /** A signal rule in words, for ops-made eligibility. */
+  ruleText?: (c: { attribute?: string; operator?: string; value?: string }) => string;
+  /** Formats an ISO date or date-time for people. */
+  fmtDate?: (iso: string) => string;
+}
+
+export const LANE: Record<string, string> = { TRANSACTION: 'Transaction offer', MILESTONE: 'Milestone offer', BALANCE_BUILDER: 'Balance Builder', EVENT_BASED: 'Event offer', DISPLAY_ONLY: 'Display offer', GAMIFIED: 'Gamified offer', EMI_CONVERSION: 'EMI conversion offer' };
+const OUTCOME: Record<string, string> = { REWARDS: 'Reward points', CASHBACK: 'Cashback', ACCELERATED_REWARDS: 'Accelerated rewards' };
+const PERIOD: Record<string, string> = { DAY: 'Day', WEEK: 'Week', CALENDAR_MONTH: 'Calendar month', BILLING_MONTH: 'Billing month', MONTH: 'Month', BILLING_CYCLE: 'Billing cycle', QUARTER: 'Quarter', ANNUAL: 'Year', CALENDAR_YEAR: 'Calendar year', ANNIVERSARY_YEAR: 'Card anniversary year', ACCOUNT_CREATION_DATE: 'From account opening', CUSTOMER_WINDOW: "The customer's own window", LIFETIME: 'Lifetime' };
+const ATTR: Record<string, string> = { MCC: 'Merchant category (MCC)', MID: 'Merchant (MID)', TID: 'Terminal (TID)', POS: 'POS entry mode', TXN_AMOUNT: 'Transaction value', TXN_TYPE: 'Transaction type', TXN_CODE: 'Transaction code', SOV_IND: 'Domestic or international', PAYER_VPA: 'Payer UPI ID', PAYEE_VPA: 'Payee UPI ID' };
+const MEASURE: Record<string, string> = { AMB: 'Average monthly balance', EOD_HELD: 'End-of-day balance, kept every day', NET_INFLOW: 'Net money in' };
+const EVENT: Record<string, string> = { SALARY_CREDIT: 'Salary credited', FIRST_FUNDING: 'New account funded', MANDATE_SETUP: 'Autopay set up', FIRST_UPI: 'First UPI payment', REACTIVATION: 'Account reactivated', DEBIT_ACTIVATION: 'Debit card activated' };
+const ACTION: Record<string, string> = { spend: 'Spend', first_spend: 'A first spend', emi_conversion: 'Converting a purchase to EMI', deposit: 'Growing the balance', balance_maintained: 'Keeping the balance', first_funding: 'Funding a new account', salary_credit: 'A salary credit', mandate_setup: 'Setting up autopay', reactivation: 'Reactivating the account', debit_activation: 'Activating the debit card', debit_spend: 'Debit card spend', sign_up: 'Signing up' };
+const LINE_COLOR: Record<string, string> = { credit_card: '#1D4ED8', savings: '#047857', debit_card: '#7C3AED' };
+
+const inr = (n: unknown) => (Number.isFinite(Number(n)) ? `₹${Math.round(Number(n)).toLocaleString('en-IN')}` : String(n ?? ''));
+const t = (text: string): SetupValue => ({ kind: 'text', text });
+const present = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length);
+
+/** The agent's calculation in words ("Give 5% of the transaction value as cashback, at most ₹200."). */
+export function calcText(s: Record<string, any>): string {
+  const c = s.calculation ?? {};
+  const unit = s.outcomeType === 'CASHBACK' ? 'cashback' : s.rewardCurrency || 'points';
+  const money = (n: unknown) => (s.outcomeType === 'CASHBACK' ? inr(n) : `${Number(n).toLocaleString('en-IN')} ${unit}`);
+  if (s.milestone && c.type === 'FLAT') return `Give ${money(c.points)} once per cycle when the milestone is reached.`;
+  if (s.balance && c.type === 'FLAT') return `Give ${money(c.points)} once per cycle when the balance target is met.`;
+  if (s.balance && c.percent != null) return `Give ${c.percent}% of the growth${s.outcomeType === 'CASHBACK' ? '' : ` as ${unit}`}${c.maxPoints ? `, up to ${money(c.maxPoints)}` : ''}, once per cycle.`;
+  if (s.event && c.type === 'FLAT') return `Give ${money(c.points)} once for the event.`;
+  switch (c.type) {
+    case 'FLAT':
+      return `Give ${money(c.points)} on each eligible transaction.`;
+    case 'FLAT_MULTIPLIER':
+      return `Give ${c.points} ${unit} for every ₹${c.perAmount} of an eligible transaction.`;
+    case 'PERCENTAGE':
+      return `Give ${c.percent}% of the transaction value as ${unit}.`;
+    case 'HIGHER_OF_PCT_OR_X':
+      return `Give ${c.percent}% of the transaction value as ${unit}, at least ${money(c.minPoints)}.`;
+    case 'LOWER_OF_PCT_OR_X':
+      return `Give ${c.percent}% of the transaction value as ${unit}, at most ${money(c.maxPoints)}.`;
+    case 'PERCENT_WITH_MIN_MAX':
+      return `Give ${c.percent}% of the transaction value as ${unit}, between ${money(c.minPoints)} and ${money(c.maxPoints)}.`;
+    case 'SLAB':
+      return 'By transaction value, in slabs:';
+    case 'OUTCOME_MULTIPLIER':
+      return `${c.multiplier}× the card's usual ${unit}.`;
+    default:
+      return '';
+  }
+}
+
+/** One transaction condition as a sentence with chips and an Allowed / Denied tag ("MCC in [Dining] are Allowed"). */
+export function conditionValue(c: Record<string, any>): SetupValue {
+  const subject = ATTR[c.attribute] ?? String(c.attribute ?? '');
+  if (c.attribute === 'TXN_AMOUNT') return { kind: 'rule', subject, verb: c.operator === 'LTE' ? 'at most' : 'at least', chips: [inr(c.value)] };
+  const chips: string[] = c.list ? [String(c.list), ...(Array.isArray(c.listItems) ? c.listItems.slice(0, 6).map(String) : [])] : Array.isArray(c.values) ? c.values.map(String) : [];
+  const more = c.list && Array.isArray(c.listItems) && c.listItems.length > 6 ? [`+${c.listItems.length - 6} more`] : [];
+  return { kind: 'rule', subject, verb: 'in', chips: [...chips, ...more], tag: c.operator === 'NOT_IN' ? 'denied' : 'allowed' };
+}
+
+/** A cap's period in words; on an opt-in or given offer a lifetime cap covers the customer's own window. */
+function capPeriod(s: Record<string, any>, period: string): string {
+  const own = (s.startsOn === 'OPT_IN' || s.startsOn === 'GIVEN') && s.windowDays;
+  if (own && (period === 'LIFETIME' || period === 'CUSTOMER_WINDOW')) return `for ${s.windowDays} days from ${s.startsOn === 'OPT_IN' ? 'opt-in' : 'getting the offer'}`;
+  return `a ${(PERIOD[period] ?? period).toLowerCase()}`;
+}
+
+export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
+  const s = (o.spec ?? {}) as Record<string, any>;
+  const agent = !!(s.offerType || s.calculation || s.transactionEligibility || s.milestone || s.balance || s.event);
+  const fmt = ctx.fmtDate ?? ((iso: string) => iso);
+  const when = (v: unknown) => (v ? `${fmt(String(v).slice(0, 10))}${String(v).length > 10 ? `, ${String(v).slice(11, 16)}` : ''}` : '');
+  const lane = agent && s.offerType ? (LANE[s.offerType] ?? null) : null;
+  const lineName = o.line === 'savings' ? 'Savings account' : o.line === 'debit_card' ? 'Debit card' : 'Credit card';
+  const cardsLabel = !o.line || o.line === 'credit_card' ? 'Cards' : o.line === 'savings' ? 'Savings accounts' : 'Debit cards';
+
+  // ---- Basic details
+  const basics: SetupRow[] = [
+    { label: 'Offer duration', value: t(`${when(s.startAt ?? o.validFrom)} → ${when(s.endAt ?? o.validTo)}`) },
+    { label: 'Issuer', value: t(s.issuer || ctx.bankName) },
+    { label: cardsLabel, value: { kind: 'chips', chips: ctx.cards.length ? ctx.cards : ['All'] } },
+    { label: 'Program type', value: t(lineName) },
+    ...(agent && s.outcomeType ? [{ label: 'Outcome type', value: t(OUTCOME[s.outcomeType] ?? s.outcomeType) }] : []),
+    ...(agent && s.eligibilityLevel ? [{ label: 'Eligibility level', value: t(s.eligibilityLevel === 'CUSTOMER' ? 'Customer level' : 'Account level') }] : []),
+    ...(o.startsOn === 'opt_in' || o.startsOn === 'given'
+      ? [
+          { label: 'How it starts', value: t(`${o.trigger.withinDays} days for each customer, from when ${o.startsOn === 'opt_in' ? 'they opt in' : 'a journey or campaign gives it'}`) },
+          ...(o.joinBy ? [{ label: o.startsOn === 'opt_in' ? 'Opt-ins close on' : 'Can be given until', value: t(when(o.joinBy)) }] : []),
+        ]
+      : [{ label: 'How it starts', value: t('On the offer dates, for every eligible customer') }]),
+    ...(agent && s.description ? [{ label: 'Description', value: t(String(s.description)) }] : []),
+  ];
+
+  // ---- Set-up offer
+  const setup: SetupGroup[] = [];
+  const allOf = ctx.cards[0]?.startsWith('All');
+  const customerRows: SetupRow[] = [{ label: 'Who', value: allOf ? t(`Every ${o.line === 'savings' ? 'savings account holder' : o.line === 'debit_card' ? 'debit cardholder' : 'cardholder'}`) : { kind: 'rule', subject: 'Holders of', verb: '', chips: ctx.cards, tag: 'allowed' } }];
+  for (const r of [...(o.requires ?? []), ...(o.eligibility ?? [])]) customerRows.push({ label: 'Rule', value: t(ctx.ruleText ? ctx.ruleText(r) : `${r.attribute} ${r.operator} ${r.value}`) });
+  setup.push({ title: 'Customer eligibility', rows: customerRows });
+
+  if (s.milestone) {
+    const m = s.milestone;
+    setup.push({
+      title: 'Milestone',
+      rows: [
+        { label: 'Aggregate by', value: t(m.measure === 'COUNT' ? 'Count of transactions' : 'Total spend') },
+        { label: 'Threshold', value: t(`${m.comparator === 'GT' ? 'More than' : 'At least'} ${m.measure === 'COUNT' ? `${m.threshold} transactions` : inr(m.threshold)}`) },
+        { label: 'Cycle period', value: t(PERIOD[m.period] ?? m.period) },
+        { label: 'Number of cycles', value: t(m.cycles ? String(m.cycles) : 'Until the offer ends') },
+        ...(m.windowDays ? [{ label: 'Window', value: t(`${m.windowDays} days from account opening`) }] : []),
+        ...(m.lockOnAchievement ? [{ label: 'Once reached', value: t('Locked: later reversals do not undo it') }] : []),
+        ...(m.partialCycle ? [{ label: 'Partial cycle', value: t('Counts a first cycle that starts mid-period') }] : []),
+      ],
+    });
+  }
+  if (s.balance) {
+    const b = s.balance;
+    setup.push({
+      title: 'Balance target',
+      rows: [
+        { label: 'Measured on', value: t(MEASURE[b.measure] ?? b.measure) },
+        { label: 'Target', value: t(b.measure === 'NET_INFLOW' ? `Net money in of ${inr(b.threshold)} or more` : b.basis === 'GROWTH' ? `Grow by ${inr(b.threshold)} or more over the starting balance` : `${inr(b.threshold)} or more`) },
+        { label: 'Cycle period', value: t(PERIOD[b.period] ?? b.period) },
+        { label: 'Number of cycles', value: t(String(b.cycles ?? 1)) },
+        ...(b.holdDays ? [{ label: 'Held for', value: t(`${b.holdDays} days`) }] : []),
+      ],
+    });
+  }
+  if (s.event) setup.push({ title: 'Event', rows: [{ label: 'When', value: t(`${EVENT[s.event.type] ?? s.event.type}${s.event.minAmount ? `, of ${inr(s.event.minAmount)} or more` : ''}`) }] });
+
+  if (!s.balance && !s.event) {
+    const groups: Record<string, any>[][] = Array.isArray(s.transactionEligibility?.groups) ? s.transactionEligibility.groups : [];
+    if (agent) {
+      const rows: SetupRow[] = groups.map((g, i) => ({ label: groups.length > 1 ? `Group ${i + 1}` : 'Transactions', value: g.length === 1 ? conditionValue(g[0]) : t(''), note: undefined, ...(g.length > 1 ? { value: { kind: 'chips', chips: [] } as SetupValue } : {}) }));
+      // A group of several conditions reads as its conditions, one per row, all of which must hold.
+      const flat: SetupRow[] = [];
+      groups.forEach((g, i) => g.forEach((c, j) => flat.push({ label: j === 0 ? (groups.length > 1 ? `Group ${i + 1}` : 'Transactions') : 'and', value: conditionValue(c) })));
+      void rows;
+      setup.push({
+        title: 'Transaction eligibility',
+        rows: [...flat, ...(s.transactionEligibility?.processingDate ? [{ label: 'Counted on', value: t(s.transactionEligibility.processingDate === 'POSTING_DATE' ? 'The posting date' : 'The transaction date') }] : [])],
+        ...(groups.length > 1 ? { joiner: 'or' as const } : {}),
+        empty: 'Every transaction on these cards counts.',
+      });
+    } else {
+      setup.push({ title: 'Transaction eligibility', rows: [{ label: 'Earned by', value: t(`${ACTION[o.trigger.action] ?? 'Spend'}${o.trigger.minAmount ? ` of ${inr(o.trigger.minAmount)} or more` : ''}${o.trigger.category ? ` on ${o.trigger.category}` : ''}, within ${o.trigger.withinDays} days`) }] });
+    }
+  }
+
+  const calc = agent ? calcText(s) : o.mechanic;
+  const calcRows: SetupRow[] = [{ label: 'Reward', value: t(calc || o.mechanic) }];
+  if (agent && s.calculation?.type === 'SLAB' && Array.isArray(s.calculation.slabs)) {
+    calcRows.push({ label: 'Slabs', value: { kind: 'slabs', rows: s.calculation.slabs.map((x: any) => ({ range: `${inr(x.from)} – ${x.to != null ? inr(x.to) : 'and above'}`, reward: x.percent != null ? `${x.percent}%` : s.outcomeType === 'CASHBACK' ? inr(x.points) : `${x.points} points` })) } });
+  }
+  if (agent && s.rewardCurrency) calcRows.push({ label: 'Reward currency', value: t(String(s.rewardCurrency)) });
+  if (agent && s.fundingAccount) calcRows.push({ label: 'Funding account', value: t(String(s.fundingAccount)) });
+  if (agent && s.baseOffer) calcRows.push({ label: 'Base offer', value: t(String(s.baseOffer)) });
+  setup.push({ title: 'Offer calculation', rows: calcRows });
+
+  if (agent && Array.isArray(s.usageLimits) && s.usageLimits.length)
+    setup.push({
+      title: 'Usage limit',
+      rows: s.usageLimits.map((u: any) => ({
+        label: PERIOD[u.period] ?? u.period,
+        value: t(`Up to ${[u.maxCount ? `${u.maxCount} times` : null, u.maxPoints ? `${Number(u.maxPoints).toLocaleString('en-IN')} points` : null, u.maxAmount ? inr(u.maxAmount) : null].filter(Boolean).join(' and ')} ${capPeriod(s, u.period)}`),
+      })),
+    });
+  if (agent && s.posting) {
+    const p = s.posting;
+    const rows: SetupRow[] =
+      p.enabled === false
+        ? [{ label: 'Posting', value: t('Shown to the customer only; nothing is credited') }]
+        : [
+            { label: 'Posting', value: t(p.mode === 'IMMEDIATELY' ? 'Credited immediately' : `Credited ${p.daysAfter ?? 0} days after the ${p.trigger === 'BILLING' ? 'bill' : p.trigger === 'SUBSCRIPTION_END' ? 'subscription ends' : 'transaction'}`) },
+            ...(p.expiryDays ? [{ label: 'Expires', value: t(`${p.expiryDays} days after it is credited`) }] : []),
+            ...(p.narration ? [{ label: 'Statement line', value: t(String(p.narration)) }] : []),
+            ...(p.reversalNarration ? [{ label: 'Reversal line', value: t(String(p.reversalNarration)) }] : []),
+          ];
+    setup.push({ title: 'Posting', rows });
+  }
+  const capped = s.skipCapping && Object.entries(s.skipCapping).filter(([, v]) => v).map(([k]) => ({ programLevel: 'program', transactionLevel: 'transaction', mcc: 'MCC', mid: 'MID', currencyLevel: 'currency' } as Record<string, string>)[k] ?? k);
+  if (agent && (capped?.length || s.allowReversal != null))
+    setup.push({
+      title: 'Other rules',
+      rows: [
+        ...(capped?.length ? [{ label: 'Skips caps at', value: { kind: 'chips', chips: capped } as SetupValue }] : []),
+        ...(s.allowReversal != null ? [{ label: 'Refunds and reversals', value: t(s.allowReversal ? 'Take the reward back' : 'Keep the reward') }] : []),
+      ],
+    });
+
+  // ---- Display
+  const d = (s.display ?? {}) as Record<string, any>;
+  const defaulted: string[] = [];
+  const pick = (key: string, fallback: string) => {
+    if (present(d[key])) return String(d[key]);
+    defaulted.push(key);
+    return fallback;
+  };
+  const words = o.label.replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w));
+  const display: DisplayContent = {
+    bannerTitle: pick('bannerTitle', o.label),
+    bannerDescription: pick('bannerDescription', o.offerLine),
+    label: pick('label', (o.trigger.category || lane || (o.kind === 'cvp' ? 'Card benefit' : 'Offer')).toUpperCase()),
+    title: pick('title', o.offerLine.replace(/\s*T&Cs apply\.?\s*$/i, '').replace(/\.\s*$/, '')),
+    description: pick('description', o.mechanic),
+    about: Array.isArray(d.about) && d.about.length ? d.about.map(String) : (defaulted.push('about'), [o.mechanic, `${ACTION[o.trigger.action] ?? 'Spend'}${o.trigger.minAmount ? ` of ${inr(o.trigger.minAmount)} or more` : ''}${o.trigger.category ? ` on ${o.trigger.category}` : ''}`, `Valid till ${fmt(o.validTo)}`].filter(Boolean)),
+    terms: o.terms,
+    ctaText: pick('ctaText', s.milestone ? 'Track progress' : 'Know more'),
+    ctaLink: present(d.ctaLink) ? String(d.ctaLink) : null,
+    color: present(d.displayColor) ? String(d.displayColor) : (defaulted.push('displayColor'), LINE_COLOR[o.line ?? 'credit_card'] ?? '#1D4ED8'),
+    logoText: (words[0]?.[0] ?? 'O').toUpperCase() + (words[1]?.[0] ?? '').toUpperCase(),
+    logoUrl: present(d.logoUrl) ? String(d.logoUrl) : null,
+    imageUrl: present(d.illustrationUrl) ? String(d.illustrationUrl) : null,
+    milestone: s.milestone ? { threshold: Number(s.milestone.threshold), measure: s.milestone.measure === 'COUNT' ? 'COUNT' : 'SPEND', period: PERIOD[s.milestone.period] ?? s.milestone.period } : null,
+    defaulted,
+  };
+  const displayRows: SetupRow[] = [
+    { label: 'Banner title', value: t(display.bannerTitle), ...(defaulted.includes('bannerTitle') ? { note: 'Not set: shows the offer name' } : {}) },
+    { label: 'Banner description', value: t(display.bannerDescription), ...(defaulted.includes('bannerDescription') ? { note: 'Not set: shows the offer line' } : {}) },
+    { label: 'Card label', value: t(display.label) },
+    { label: 'Display title', value: t(display.title) },
+    { label: 'Description', value: t(display.description) },
+    { label: 'About the offer', value: { kind: 'chips', chips: display.about } },
+    { label: 'Button', value: display.ctaLink ? { kind: 'link', text: display.ctaText, href: display.ctaLink } : t(display.ctaText) },
+    { label: 'Colour', value: { kind: 'color', hex: display.color } },
+    { label: 'Illustration', value: { kind: 'image', url: display.imageUrl } },
+    ...(Array.isArray(d.labels) && d.labels.length ? [{ label: 'Labels', value: { kind: 'chips', chips: d.labels.map(String) } as SetupValue }] : []),
+  ];
+
+  const steps: SetupStep[] = [
+    { key: 'basics', title: 'Basic details', groups: [{ title: '', rows: basics }] },
+    { key: 'setup', title: 'Set-up offer', groups: setup },
+    { key: 'display', title: 'Display elements', groups: [{ title: '', rows: displayRows }] },
+    { key: 'cost', title: 'Cost to the bank', groups: [{ title: '', rows: [{ label: 'Cost', value: t(ctx.costText) }, { label: 'Most for one customer', value: t(inr(o.maxCostPerCustomer)) }] }] },
+    { key: 'terms', title: 'Full terms', groups: [{ title: '', rows: [{ label: 'Terms', value: t(o.terms) }] }] },
+  ];
+  return { lane, steps, display };
+}
