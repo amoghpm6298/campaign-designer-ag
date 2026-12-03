@@ -78,9 +78,6 @@ export interface OfferLike {
   eligibility: { attribute?: string; operator?: string; value?: string }[];
   requires: { attribute?: string; operator?: string; value?: string }[];
   maxCostPerCustomer: number;
-  /** Starting-menu offers: how their cost is worked out, used to state their cap in the engine's terms. */
-  costType?: string;
-  cost?: { capPerCustomer?: number };
   spec?: Record<string, unknown>;
 }
 export interface SetupContext {
@@ -249,7 +246,7 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
 
   // ---- Capping: the engine's own cap fields, always shown (Nimit, 2026-12-03: "usage capping should have been shown").
   // An agent offer: its usage limits, the per-transaction ceiling in its calculation, and which bank caps it skips.
-  // A starting-menu offer has none of these fields, so its own terms are stated in the same shape.
+  // A starting-menu offer has none of these fields: it says so, nothing is derived from its terms.
   const capRows: SetupRow[] = [];
   if (agent) {
     const limits = Array.isArray(s.usageLimits) ? s.usageLimits : [];
@@ -263,14 +260,11 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
     const ceil = s.calculation?.maxPoints;
     if (Number(ceil) > 0) capRows.push({ label: 'Per-transaction ceiling', value: t(s.outcomeType === 'CASHBACK' ? inr(ceil) : `${Number(ceil).toLocaleString('en-IN')} points`) });
   } else {
-    const cap = Number(o.cost?.capPerCustomer);
-    capRows.push({
-      label: 'Usage limit',
-      value: t(cap > 0 ? `Up to ${inr(cap)} per customer, over the offer` : o.costType === 'cardFee' ? 'Once per customer, a year' : 'Once per customer'),
-    });
+    // A starting-menu offer has no engine capping set: say so rather than derive one from its terms (Nimit, 2026-12-03).
+    capRows.push({ label: 'Engine capping', value: t('No engine capping set (example offer)') });
   }
   const skipped = s.skipCapping ? Object.entries(s.skipCapping).filter(([, v]) => v).map(([k]) => ({ programLevel: 'program', transactionLevel: 'transaction', mcc: 'MCC', mid: 'MID', currencyLevel: 'currency' } as Record<string, string>)[k] ?? k) : [];
-  capRows.push({ label: 'Bank-wide caps', value: t(skipped.length ? `Skips the bank's ${skipped.join(', ')} caps` : "Follows the bank's caps") });
+  if (agent) capRows.push({ label: 'Bank-wide caps', value: t(skipped.length ? `Skips the bank's ${skipped.join(', ')} caps` : "Follows the bank's caps") });
   setup.push({ title: 'Capping', rows: capRows });
   if (agent && s.posting) {
     const p = s.posting;

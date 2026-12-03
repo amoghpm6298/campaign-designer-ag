@@ -502,6 +502,6 @@ latest message for that reason.
   setup" block at the end of Overview is gone. Drafts keep the line and actions in the open. No ✦ on Journeys/Campaigns.
 - **Capping in Setup, always shown** (Set-up offer › Capping): the engine's usage limits per period (or "No usage
   limit"), the per-transaction ceiling from the calculation, and the bank-wide caps (skipCapping: "Follows the bank's
-  caps" or which it skips). Starting-menu offers state their own terms in the same shape (capPerCustomer, once a year
-  for a fee waiver, once per customer). The "Cost to the bank" step is gone: cost is Smart Engage's estimate for
+  caps" or which it skips). Only what the offer agent sends is shown: a starting-menu offer says "No engine capping set
+  (example offer)"; nothing is derived from its terms (Nimit's choice). The "Cost to the bank" step is gone: cost is Smart Engage's estimate for
   budgets, not an engine field, shown in About as "Estimated cost to the bank" and "Most one customer can cost".
