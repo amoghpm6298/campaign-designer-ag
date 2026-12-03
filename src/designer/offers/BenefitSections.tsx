@@ -20,6 +20,14 @@ export interface BenefitData {
   payouts: { postingOff: boolean; qualifiers: number; pending: number; beneficiaries: number; posted: number; clawback: number; series: { at: string; pending: number; posted: number; clawback: number }[] };
   comms: { at: string; sent: number; by: string }[];
 }
+/** An offer's Overview (server/offerOverview.ts): counted from the customers given it. */
+export interface OfferData extends Omit<BenefitData, 'products' | 'engagement'> {
+  base: 'given';
+  givers: { id: string; name: string; kind: string; state: string }[];
+  waiting: string | null;
+  engagement: { given: number; optedIn: number | null; started: number; achieved: number | null; nearMiss: number | null; months: { month: string; partial: boolean; values: Record<string, number> }[] };
+  budget: { id: string; name: string; state: string; cap: number | null; usedByThisOffer: number; usedByAllOffers: number }[];
+}
 export interface BenefitParams {
   period: '30' | '90' | 'all';
   grain: 'day' | 'week';
@@ -43,7 +51,7 @@ const inr = (v: number) => {
 };
 const inrTick = (v: number) => {
   const a = Math.abs(v);
-  return a >= 1e7 ? `₹${+(v / 1e7).toFixed(1)}Cr` : a >= 1e5 ? `₹${+(v / 1e5).toFixed(1)}L` : a >= 1e3 ? `₹${+(v / 1e3).toFixed(0)}k` : `₹${Math.round(v)}`;
+  return a >= 1e7 ? `₹${+(v / 1e7).toFixed(1)}Cr` : a >= 1e5 ? `₹${+(v / 1e5).toFixed(1)}L` : a >= 1e3 ? `₹${+(v / 1e3).toFixed(1)}k` : `₹${Math.round(v)}`;
 };
 const num = (v: number) => Math.round(v).toLocaleString('en-IN');
 const pctOf = (a: number, b: number) => (b > 0 ? `${((100 * a) / b).toLocaleString('en-IN', { maximumFractionDigits: 1 })}%` : '—');
@@ -90,19 +98,44 @@ const legendOf = (items: [string, string][]) => (
   />
 );
 
-export function BenefitSections({ b, params, onParams, onNudge }: { b: BenefitData; params: BenefitParams; onParams: (p: Partial<BenefitParams>) => void; onNudge: (count: number) => void }) {
+export function BenefitSections({ b: data, params, onParams, onNudge }: { b: BenefitData | OfferData; params: BenefitParams; onParams: (p: Partial<BenefitParams>) => void; onNudge: (count: number) => void }) {
+  // One set of sections for a benefit (every holder) and an offer (those a journey or campaign gave it).
+  const offer = 'base' in data ? (data as OfferData) : null;
+  const b = data as BenefitData & Partial<OfferData>;
+  const baseCount = offer ? offer.engagement.given : (b as BenefitData).engagement.eligible;
+  const thing = offer ? 'offer' : 'benefit';
+  const empty = !!offer?.waiting;
   const ms = b.shape === 'milestone' || b.shape === 'threshold';
   const at = (iso: string) => (b.grain === 'week' ? `Week of ${day(iso)}` : day(iso));
   const commsOn = params.comms && b.comms.length > 0;
   const commDays = [...new Set(b.comms.map((c) => (b.grain === 'week' ? weekOf(c.at) : c.at)))];
-  const spendRows = b.spend.series.map((r) => ({ at: r.at, Eligible: r.eligible, Other: r.total - r.eligible, All: r.total }));
+  // Every chart draws its full time axis, at zero where there is no data yet: an empty chart shows the tracking is
+  // in place (Nimit, 2026-12-03), which a line of text doesn't.
+  const axis = timeAxis(b.from, b.to, b.grain);
+  const spendBy = new Map(b.spend.series.map((r) => [r.at, r]));
+  const spendRows = axis.map((at) => {
+    const r = spendBy.get(at);
+    return { at, Eligible: r?.eligible ?? 0, Other: r ? r.total - r.eligible : 0, All: r?.total ?? 0 };
+  });
+  // An empty chart keeps a ₹ scale (the chart library drops the axis when every value is zero).
+  const EMPTY_SCALE = { domain: [0, 10000] as [number, number], ticks: [0, 2500, 5000, 7500, 10000], allowDataOverflow: true };
+  const spendEmpty = spendRows.every((r) => !r.All);
+  const payRowsEmpty = !b.payouts.series.some((r) => r.pending || r.posted || r.clawback);
+  const payRows = b.payouts.series.length ? b.payouts.series : payoutAxis(b.from, b.to, b.grain).map((at) => ({ at, pending: 0, posted: 0, clawback: 0 }));
   const lift = b.spend.lift;
   const change = lift && lift.before > 0 ? (lift.after - lift.before) / lift.before : null;
   const latest = b.engagement.months[b.engagement.months.length - 1];
-  const keys = ms ? ['Not started', '1–49%', '50–89%', '90–99%', 'Achieved'] : ['Participating', 'Not started'];
-  const engRows = b.engagement.months
+  const keys = ms ? ['Not started', '1–49%', '50–89%', '90–99%', 'Achieved'] : offer ? ['Earned', 'Started, not earned', 'Not started'] : ['Participating', 'Not started'];
+  const keyColour = (k: string) => (ms ? BAND_COLOUR[k] : k === 'Participating' || k === 'Earned' ? BLUE : k === 'Started, not earned' ? '#86b6ef' : BAND_COLOUR['Not started']);
+  const monthsShown = b.engagement.months.length
+    ? b.engagement.months
+    : [...new Set(axis.map((d) => d.slice(0, 7)))].map((month) => ({ month, partial: false, values: {} as Record<string, number> }));
+  const engRows = monthsShown
     .filter((m) => ms || !m.partial)
-    .map((m) => ({ at: m.month, partial: m.partial, ...Object.fromEntries(keys.map((k) => [k, b.engagement.eligible ? (100 * (m.values[k] ?? 0)) / b.engagement.eligible : 0])) }));
+    .map((m) => {
+      const total = Object.values(m.values).reduce((s, x) => s + x, 0) || 1; // all zero: empty bars, axis kept
+      return { at: m.month, partial: m.partial, ...Object.fromEntries(keys.map((k) => [k, (100 * (m.values[k] ?? 0)) / total])) };
+    });
   const where = b.allPurchases ? 'every purchase' : `spend on ${String(b.category).replace(/_/g, ' ')}`;
   return (
     <>
@@ -122,12 +155,25 @@ export function BenefitSections({ b, params, onParams, onNudge }: { b: BenefitDa
             <option value="week">Weekly</option>
           </select>
         </label>
-        {b.products.length > 1 && (
+        {offer && offer.givers.length > 1 && (
+          <label>
+            Given by
+            <select value={params.product} onChange={(e) => onParams({ product: e.target.value })}>
+              <option value="">Every journey and campaign</option>
+              {offer.givers.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!offer && (b.products ?? []).length > 1 && (
           <label>
             Product
             <select value={params.product} onChange={(e) => onParams({ product: e.target.value })}>
               <option value="">All products</option>
-              {b.products.map((p) => (
+              {(b.products ?? []).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
@@ -139,10 +185,17 @@ export function BenefitSections({ b, params, onParams, onNudge }: { b: BenefitDa
           <input type="checkbox" checked={params.comms} disabled={!b.comms.length} onChange={(e) => onParams({ comms: e.target.checked })} /> Show communications
         </label>
       </div>
+      {offer?.waiting && <div className="bo-waiting">{offer.waiting}</div>}
 
       <section className="bo-sec">
         <h2>Spend impact</h2>
-        <p className="bo-sub">{b.allPurchases ? 'Every purchase on the cards it is on counts toward it.' : `It earns on ${where}, out of all spend on the cards it is on.`}</p>
+        <p className="bo-sub">
+          {offer
+            ? `Spend by the customers given it, from the day they got it${b.allPurchases ? '' : `: it earns on ${where}`}.`
+            : b.allPurchases
+              ? 'Every purchase on the cards it is on counts toward it.'
+              : `It earns on ${where}, out of all spend on the cards it is on.`}
+        </p>
         <div className="bo-k">{b.allPurchases ? 'Spend' : 'All spend'}</div>
         <div className="bo-tiles">
           <Tile value={inr(b.spend.total)} label="total spend" />
@@ -159,26 +212,27 @@ export function BenefitSections({ b, params, onParams, onNudge }: { b: BenefitDa
             </div>
           </>
         )}
-        <div className="bo-k">Before vs after joining</div>
+        <div className="bo-k">{offer ? 'Before vs after being given it' : 'Before vs after joining'}</div>
         {lift ? (
           <div className="bo-tiles">
             <Tile value={inr(lift.before)} label="a week, 4 weeks before" />
             <Tile value={inr(lift.after)} label="a week, 4 weeks after" />
             <Tile value={change == null ? '—' : `${change >= 0 ? '+' : ''}${(change * 100).toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`} label="change in spend per customer" tone={change != null && change < 0 ? 'bad' : undefined} />
-            <Tile value={num(lift.measured)} label={`customers measured, of ${num(lift.joined)} who joined`} />
+            <Tile value={num(lift.measured)} label={`customers measured, of ${num(lift.joined)} ${offer ? 'given it' : 'who joined'}`} />
           </div>
         ) : (
-          <p className="bo-note">Not enough history in this period: it needs 4 weeks of data before and after a customer joins.</p>
+          <p className="bo-note">{empty ? 'No one has been given it yet.' : `Not enough history in this period: it needs 4 weeks of data before and after a customer ${offer ? 'is given it' : 'joins'}.`}</p>
         )}
         <p className="bo-note">
-          Joining is a customer's first {b.allPurchases ? 'purchase' : 'eligible purchase'} in the period. {b.allPurchases && 'When every purchase counts, a late joiner is often someone who wasn\'t spending before, so the change reads high. '}
+          {offer ? 'Measured from the day each customer was given it.' : `Joining is a customer's first ${b.allPurchases ? 'purchase' : 'eligible purchase'} in the period. `}
+          {!offer && b.allPurchases && 'When every purchase counts, a late joiner is often someone who wasn\'t spending before, so the change reads high. '}
         </p>
         <div className="bo-ch" role="img" aria-label="Eligible and other spend by period">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={spendRows} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
               <CartesianGrid vertical={false} stroke={grid} strokeDasharray="3 3" />
               <XAxis dataKey="at" tickFormatter={day} tick={ink} tickLine={false} axisLine={{ stroke: grid }} minTickGap={20} />
-              <YAxis tickFormatter={inrTick} tick={ink} tickLine={false} axisLine={false} width={56} />
+              <YAxis type="number" {...(spendEmpty ? EMPTY_SCALE : {})} tickFormatter={inrTick} tick={ink} tickLine={false} axisLine={false} width={56} />
               <Tooltip content={<Tip fmt={inr} labelFmt={at} />} cursor={{ fill: 'rgba(16,24,40,.04)' }} />
               {legendOf(b.allPurchases ? [['Spend', BLUE]] : [['Eligible spend', BLUE], ['Other spend', OTHER]])}
               {commsOn && commDays.map((d) => <ReferenceLine key={d} x={d} stroke={ORANGE} strokeDasharray="3 3" />)}
@@ -187,32 +241,47 @@ export function BenefitSections({ b, params, onParams, onNudge }: { b: BenefitDa
             </BarChart>
           </ResponsiveContainer>
         </div>
-        {commsOn && <p className="bo-note">Dashed lines: days {[...new Set(b.comms.map((c) => c.by))].join(', ')} sent a message carrying this benefit.</p>}
+        {commsOn && <p className="bo-note">Dashed lines: days {[...new Set(b.comms.map((c) => c.by))].join(', ')} sent a message carrying this {thing}.</p>}
       </section>
 
       <section className="bo-sec">
         <h2>Engagement</h2>
         <p className="bo-sub">
-          {ms
-            ? `Each eligible customer by how far along they are toward ${inr(b.threshold)} in the current ${b.cycleDays === 90 ? 'quarter' : `${b.cycleDays}-day window`}, at the end of each month.`
-            : 'Eligible customers who made at least one eligible purchase, by month.'}
+          {offer
+            ? ms
+              ? `Each customer given it by how far along they are toward ${inr(b.threshold)} within ${b.cycleDays} days of getting it, at the end of each month.`
+              : 'Each customer given it: earned it, started (an eligible purchase since), or not started, at the end of each month.'
+            : ms
+              ? `Each eligible customer by how far along they are toward ${inr(b.threshold)} in the current ${b.cycleDays === 90 ? 'quarter' : `${b.cycleDays}-day window`}, at the end of each month.`
+              : 'Eligible customers who made at least one eligible purchase, by month.'}
         </p>
         <div className="bo-tiles">
-          <Tile value={num(b.engagement.eligible)} label="eligible customers (hold the product)" />
-          <Tile value={num(b.engagement.started)} label={ms ? 'have started' : 'took part in the period'} />
-          <Tile value={pctOf(b.engagement.started, b.engagement.eligible)} label={ms ? 'started' : 'participation rate'} />
-          {ms && <Tile value={num(b.engagement.achieved ?? 0)} label="achieved" />}
+          {offer ? (
+            <>
+              <Tile value={num(offer.engagement.given)} label="given it" />
+              {offer.engagement.optedIn != null && <Tile value={num(offer.engagement.optedIn)} label={`opted in (${pctOf(offer.engagement.optedIn, offer.engagement.given)})`} />}
+              <Tile value={num(offer.engagement.started)} label="started (an eligible purchase since)" />
+              <Tile value={num(offer.engagement.achieved ?? 0)} label={`${ms ? 'achieved' : 'earned'} (${pctOf(offer.engagement.achieved ?? 0, offer.engagement.given)})`} />
+            </>
+          ) : (
+            <>
+              <Tile value={num(baseCount)} label="eligible customers (hold the product)" />
+              <Tile value={num(b.engagement.started)} label={ms ? 'have started' : 'took part in the period'} />
+              <Tile value={pctOf(b.engagement.started, baseCount)} label={ms ? 'started' : 'participation rate'} />
+              {ms && <Tile value={num(b.engagement.achieved ?? 0)} label="achieved" />}
+            </>
+          )}
         </div>
-        <div className="bo-ch" role="img" aria-label="Share of eligible customers by state, each month">
+        <div className="bo-ch" role="img" aria-label={`Share of ${offer ? 'customers given it' : 'eligible customers'} by state, each month`}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={engRows} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
               <CartesianGrid vertical={false} stroke={grid} strokeDasharray="3 3" />
               <XAxis dataKey="at" tickFormatter={(m: string) => `${mon(m)}${engRows.find((r) => r.at === m)?.partial && m === latest?.month ? ` (to ${day(b.to)})` : ''}`} tick={ink} tickLine={false} axisLine={{ stroke: grid }} />
-              <YAxis domain={[0, 100]} tickFormatter={(v: number) => `${v}%`} tick={ink} tickLine={false} axisLine={false} width={44} />
+              <YAxis type="number" allowDataOverflow domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v: number) => `${v}%`} tick={ink} tickLine={false} axisLine={false} width={44} />
               <Tooltip content={<Tip fmt={(v) => `${v.toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`} labelFmt={(m) => mon(m)} />} cursor={{ fill: 'rgba(16,24,40,.04)' }} />
-              {legendOf(keys.map((k) => [k, ms ? BAND_COLOUR[k] : k === 'Participating' ? BLUE : BAND_COLOUR['Not started']] as [string, string]))}
+              {legendOf(keys.map((k) => [k, keyColour(k)] as [string, string]))}
               {keys.map((k) => (
-                <Bar key={k} dataKey={k} name={k} stackId="e" fill={ms ? BAND_COLOUR[k] : k === 'Participating' ? BLUE : BAND_COLOUR['Not started']} />
+                <Bar key={k} dataKey={k} name={k} stackId="e" fill={keyColour(k)} />
               ))}
             </BarChart>
           </ResponsiveContainer>
@@ -222,7 +291,7 @@ export function BenefitSections({ b, params, onParams, onNudge }: { b: BenefitDa
             → Nudge the {num(b.engagement.nearMiss)} customers at 90–99%
           </button>
         )}
-        {!ms && <p className="bo-note">Whole months only: the first and last months of the data are partial.</p>}
+        {!ms && !offer && <p className="bo-note">Whole months only: the first and last months of the data are partial.</p>}
       </section>
 
       <section className="bo-sec">
@@ -243,10 +312,10 @@ export function BenefitSections({ b, params, onParams, onNudge }: { b: BenefitDa
             </div>
             <div className="bo-ch" role="img" aria-label="Pending balance, posted and clawed back over time">
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={b.payouts.series} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
+                <ComposedChart data={payRows} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
                   <CartesianGrid vertical={false} stroke={grid} strokeDasharray="3 3" />
                   <XAxis dataKey="at" tickFormatter={day} tick={ink} tickLine={false} axisLine={{ stroke: grid }} minTickGap={20} />
-                  <YAxis tickFormatter={inrTick} tick={ink} tickLine={false} axisLine={false} width={56} />
+                  <YAxis type="number" {...(payRowsEmpty ? EMPTY_SCALE : {})} tickFormatter={inrTick} tick={ink} tickLine={false} axisLine={false} width={56} />
                   <Tooltip content={<Tip fmt={inr} labelFmt={(d) => day(d)} />} cursor={{ stroke: 'var(--text-faint, #98a2b3)' }} />
                   {legendOf([['Pending (owed, not paid)', BLUE], ['Posted, to date', ORANGE], ['Clawed back, to date', AQUA]])}
                   <Area type="monotone" dataKey="pending" name="Pending (owed, not paid)" stroke={BLUE} fill={BLUE} fillOpacity={0.2} strokeWidth={2} />
@@ -259,6 +328,48 @@ export function BenefitSections({ b, params, onParams, onNudge }: { b: BenefitDa
           </>
         )}
       </section>
+
+      {offer && (
+        <section className="bo-sec">
+          <h2>Budget</h2>
+          <p className="bo-sub">Each journey or campaign that gives it has its own budget for offers. What this offer has cost it, and all its offers together, against that budget.</p>
+          {!offer.budget.length ? (
+            <p className="bo-note">No journey or campaign gives it yet.</p>
+          ) : (
+            <div className="bo-budget">
+              {offer.budget.map((g) => (
+                <div key={g.id} className="bo-budget-row">
+                  <div className="bo-budget-name">
+                    <b>{g.name}</b>
+                    <span>{g.state}</span>
+                  </div>
+                  {g.cap ? (
+                    <>
+                      <div className="bo-meter" role="img" aria-label={`${inr(g.usedByAllOffers)} of ${inr(g.cap)} used`}>
+                        <i style={{ width: `${Math.min(100, (100 * g.usedByAllOffers) / g.cap)}%` }} />
+                        <i className="mine" style={{ width: `${Math.min(100, (100 * g.usedByThisOffer) / g.cap)}%` }} />
+                      </div>
+                      <div className="bo-budget-nums">
+                        <span>
+                          <b>{inr(g.usedByThisOffer)}</b> this offer
+                        </span>
+                        <span>
+                          <b>{inr(g.usedByAllOffers)}</b> all its offers
+                        </span>
+                        <span>
+                          <b>{inr(Math.max(0, g.cap - g.usedByAllOffers))}</b> left of {inr(g.cap)}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="bo-note">No budget cap set: {inr(g.usedByThisOffer)} spent on this offer so far.</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </>
   );
 }
@@ -268,3 +379,24 @@ const weekOf = (iso: string) => {
   const wd = (t.getUTCDay() + 6) % 7;
   return new Date(t.getTime() - wd * 86_400_000).toISOString().slice(0, 10);
 };
+
+/** The chart's x positions from `from` to `to`: each day, or the Monday of each week. */
+function timeAxis(from: string, to: string, grain: 'day' | 'week'): string[] {
+  const out: string[] = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
+    const d = new Date(t).toISOString().slice(0, 10);
+    const k = grain === 'day' ? d : weekOf(d);
+    if (out[out.length - 1] !== k) out.push(k);
+  }
+  return out;
+}
+/** The payouts chart's days (each day, or each Sunday and the last day), as the server samples them. */
+function payoutAxis(from: string, to: string, grain: 'day' | 'week'): string[] {
+  const out: string[] = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
+    const d = new Date(t);
+    const iso = d.toISOString().slice(0, 10);
+    if (grain === 'day' || d.getUTCDay() === 0 || iso === to) out.push(iso);
+  }
+  return out;
+}

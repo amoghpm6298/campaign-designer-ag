@@ -56,6 +56,7 @@ export const RESULTS_TABLES: Record<string, string> = {
   conversions: "one row per customer who reached the flow's or campaign's goal: item_id, bucket_id, customer_id, converted_date, value (₹ spent on converting), arm (treatment | control). Treatment = got messages; control = the bucket's holdout.",
   journey_entries: 'one row per customer who entered a flow or campaign: item_id, bucket_id, customer_id, entered_date, arm (treatment | control). The denominator for conversion rates.',
   offer_events: "offers given, opted into and earned: offer_id, via_item_id (the flow or campaign that gave it), customer_id, event (given | opted_in | earned), event_date, reward (₹ to the customer, earned rows only), cost (₹ to the bank, earned rows only)",
+  offer_payouts: "each reward an offer earned, one row per earning: offer_id, via_item_id (the journey or campaign that gave it), customer_id, earned_date, posted_date (from the offer's posting rule; NULL = never), reward, cost (₹ to the bank), clawback (₹ taken back on a refunded purchase), clawback_date. Pending, posted and clawed back read as for benefit_payouts.",
   benefit_payouts: "each reward a benefit earned, one row per earning: benefit_id, customer_id, logo_id (the card or account product), earned_date, posted_date (when it is credited, from the benefit's posting rule; NULL = never: a display-only benefit), reward (₹ to the customer), cost (₹ to the bank), clawback (₹ taken back on refunded purchases), clawback_date. On a day D: pending = cost − clawback (if clawed by D) of rows earned by D and not posted by D; posted = the same of rows posted by D; earned to D = pending + posted + clawed back.",
   benefit_earnings: "what each benefit paid out, per customer, per card logo, per month: benefit_id, customer_id, logo_id (the card it was earned on: split by card with this, never by joining cards, which counts a customer with two cards twice), month (YYYY-MM), eligible_spend (₹ on the benefit's spend), reward (₹), cost (₹ to the bank)",
 };
@@ -134,7 +135,7 @@ function liveItems(tenantId: string) {
 function fingerprint(tenantId: string, bank: string): string {
   const { flows, incentives } = liveItems(tenantId);
   return createHash('sha1')
-    .update(JSON.stringify([8, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
+    .update(JSON.stringify([9, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
     .digest('hex');
 }
 
@@ -202,6 +203,7 @@ function build(tenantId: string, bank: string, file: string): void {
     CREATE TABLE conversions (item_id TEXT, bucket_id TEXT, customer_id TEXT, converted_date TEXT, value REAL, arm TEXT);
     CREATE TABLE offer_events (offer_id TEXT, via_item_id TEXT, customer_id TEXT, event TEXT, event_date TEXT, reward REAL, cost REAL);
     CREATE TABLE benefit_earnings (benefit_id TEXT, customer_id TEXT, logo_id TEXT, month TEXT, eligible_spend REAL, reward REAL, cost REAL);
+    CREATE TABLE offer_payouts (offer_id TEXT, via_item_id TEXT, customer_id TEXT, earned_date TEXT, posted_date TEXT, reward REAL, cost REAL, clawback REAL, clawback_date TEXT);
     CREATE TABLE benefit_payouts (benefit_id TEXT, customer_id TEXT, logo_id TEXT, earned_date TEXT, posted_date TEXT, reward REAL, cost REAL, clawback REAL, clawback_date TEXT);
   `);
   db.prepare('ATTACH DATABASE ? AS wh').run(warehousePath(bank));
@@ -219,6 +221,7 @@ function build(tenantId: string, bank: string, file: string): void {
   const send = db.prepare('INSERT INTO message_sends VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const conv = db.prepare('INSERT INTO conversions VALUES (?, ?, ?, ?, ?, ?)');
   const offer = db.prepare('INSERT INTO offer_events VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const offerPay = db.prepare('INSERT INTO offer_payouts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   db.exec('BEGIN');
 
   for (const f of flows) {
@@ -290,7 +293,14 @@ function build(tenantId: string, bank: string, file: string): void {
           if (optIn && joined) offer.run(g.offer.id, f.sessionId, id, 'opted_in', addDays(gDate, Math.floor(draw(g.offer.id, id, 'od') * 3)), null, null);
           if (joined && converts && convDate <= win.to && value >= (g.offer.trigger?.minAmount ?? 0) && draw(g.offer.id, id, 'earn') < 0.8) {
             const cost = earnedCost(g.offer, value, g.offer.costType === 'cardFee' ? customerFee(id) : undefined);
-            if (cost > 0) offer.run(g.offer.id, f.sessionId, id, 'earned', convDate, cost, cost);
+            if (cost > 0) {
+              offer.run(g.offer.id, f.sessionId, id, 'earned', convDate, cost, cost);
+              // Its payout (2026-12-03, offer Overview): credited on the offer's posting rule; a refunded purchase takes
+              // the reward back (the demo's seeded refunds, as for benefits).
+              const refund = takesBack(g.offer) ? refundOf(`${g.offer.id}|${id}|${convDate}`, convDate, value, categoryOf(g.offer), win.to) : null;
+              const claw = refund ? Math.min(cost, Math.round((cost * refund.amount) / Math.max(1, value))) : 0;
+              offerPay.run(g.offer.id, f.sessionId, id, convDate, postingDate(g.offer, convDate), cost, cost, claw, claw > 0 ? refund!.day : null);
+            }
           }
         }
       }

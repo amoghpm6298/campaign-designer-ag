@@ -76,14 +76,14 @@ export function EventsView({ tenant }: { tenant: Tenant | null }) {
   const shown = (data?.events ?? []).filter((e) => tab === 'all' || e.category === tab);
   return (
     <div className="cd-page">
+      {/* Header and tabs stay on screen while the page scrolls (Nimit, 2026-12-03) */}
+      <div className="pg-sticky">
       <div className="cd-page-head">
         <div>
           <h1>Events</h1>
           {data?.asOf && <p className="ev-asof">Counts are for the 30 days to {fmtDate(data.asOf)}.</p>}
         </div>
       </div>
-      {data === null && <div className="of-empty">Loading events…</div>}
-      {data && !data.events.length && <div className="of-empty">No events for this bank yet. Ask the agent to add the first one.</div>}
       {data && !!data.events.length && (
         <div className="lg-tabs ev-tabs" role="tablist" aria-label="Event group">
           <button role="tab" aria-selected={tab === 'all'} className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>
@@ -104,6 +104,9 @@ export function EventsView({ tenant }: { tenant: Tenant | null }) {
           )}
         </div>
       )}
+      </div>
+      {data === null && <div className="of-empty">Loading events…</div>}
+      {data && !data.events.length && <div className="of-empty">No events for this bank yet. Ask the agent to add the first one.</div>}
       {!!shown.length && (
         <section className="og-sec" role="tabpanel">
           <div className="lg-grid">

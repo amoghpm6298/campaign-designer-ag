@@ -76,6 +76,18 @@ const wide = (v: SetupValue) => (v.kind === 'text' ? v.text.length > 48 : v.kind
 
 export const laneOf = (o: Offer) => (o.spec?.offerType ? LANE[o.spec.offerType as string] ?? null : null);
 
+/** "1 live journey, 1 draft campaign": by state and kind, so a draft isn't read as running (Nimit, 2026-12-03). */
+function usedInWords(items: { kind: string; state: string }[]): string {
+  if (!items.length) return 'Not used yet';
+  const word: Record<string, string> = { active: 'live', scheduled: 'scheduled', draft: 'draft', ended: 'ended', stopped: 'stopped' };
+  const counts = new Map<string, number>();
+  for (const i of items) {
+    const k = `${word[i.state] ?? i.state} ${i.kind === 'flow' ? 'journey' : 'campaign'}`;
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  return [...counts].map(([k, n]) => `${n} ${k}${n === 1 ? '' : 's'}`).join(', ');
+}
+
 export function OfferDetail(props: {
   offer: Offer;
   /** The bank, for the Overview's results. */
@@ -124,7 +136,7 @@ export function OfferDetail(props: {
     ['Cards', props.cards.join(', ') || 'All cards'],
     ['Dates', `${fmtDate(o.validFrom)} to ${fmtDate(o.validTo)}`],
     ...(basicText('How it starts') ? [['How it starts', basicText('How it starts')!] as [string, string]] : []),
-    ['Used in', props.usedIn.length ? `${props.usedIn.length} journey${props.usedIn.length === 1 ? '' : 's'} or campaign${props.usedIn.length === 1 ? '' : 's'}` : 'Not used yet'],
+    ['Used in', usedInWords(props.usedIn)],
   ];
   const [writing, setWriting] = useState<'content' | 'image' | null>(null);
   const [writeErr, setWriteErr] = useState<string | null>(null);
@@ -148,6 +160,9 @@ export function OfferDetail(props: {
 
   return (
     <div className="cd-page od">
+      {/* Breadcrumb, title and tabs stay on screen while the page scrolls (Nimit, 2026-12-03). A draft's header is
+          tall (its line, Approve, the note), so it scrolls as before. */}
+      <div className={hasOverview ? 'od-top' : undefined}>
       <nav className="od-crumbs" aria-label="Breadcrumb">
         <button onClick={props.onBack}>
           <ChevronLeft aria-hidden="true" /> {o.kind === 'cvp' ? 'Benefits / CVP' : 'Offers'}
@@ -245,6 +260,7 @@ export function OfferDetail(props: {
           </button>
         </nav>
       )}
+      </div>
 
       {!showSetup && (
         <IncentiveOverview

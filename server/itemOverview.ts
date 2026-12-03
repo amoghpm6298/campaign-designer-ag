@@ -6,7 +6,9 @@
 //     the canvas, and this returns mode 'none'.
 import { loadStores, loadSubmission } from './campaignFiles';
 import { resolveTenant } from './tenants';
-import { ensureResults, resultsWindow } from './results/simulate';
+import { ensureResults, resultsPath, resultsWindow } from './results/simulate';
+import { incentivesFor } from './incentives';
+import { existsSync } from 'node:fs';
 import { runWithResults } from './warehouse';
 import type { CampaignObject } from './agent/types';
 
@@ -31,6 +33,11 @@ export interface Overview {
    *  each week's joiners. A campaign (everyone joins on day one): how conversions build up, against the control group. */
   trends?: { title: string; unit: string; rows: Record<string, string | number>[] }[];
   note?: string;
+  /**
+   * The offers and benefits its messages carry (2026-12-03): per offer, given → earned and what it cost (pending,
+   * posted, clawed back), against the item's budget. Zeros until it is live, so the tracking shows from the start.
+   */
+  incentives?: { budgetCap: number | null; rows: { id: string; label: string; kind: 'offer' | 'benefit'; given: number; earned: number; pending: number; posted: number; clawback: number }[] };
 }
 
 const pct = (a: number, b: number) => (b > 0 ? Math.round((1000 * a) / b) / 10 : null);
@@ -44,6 +51,51 @@ function bucketNames(c: CampaignObject): Record<string, string> {
 
 /** The Overview for one item: actuals when it has run, the designer's expectation when it hasn't. */
 export function itemOverview(sessionId: string, tenantId: string): Overview {
+  const base = itemOverviewCore(sessionId, tenantId);
+  try {
+    return { ...base, incentives: incentivesOf(sessionId, tenantId) };
+  } catch {
+    return base;
+  }
+}
+
+/** The offers and benefits an item's messages carry, with what each has done and cost through this item. */
+function incentivesOf(sessionId: string, tenantId: string): Overview['incentives'] {
+  const { campaign } = loadStores(sessionId);
+  const tenant = resolveTenant(tenantId);
+  if (!campaign || !tenant) return undefined;
+  const used = new Set<string>();
+  const walk = (list: unknown[] | undefined): void => {
+    for (const st of (list ?? []) as Record<string, unknown>[]) {
+      if (st.kind === 'send' && typeof st.incentive === 'string') used.add(st.incentive);
+      for (const k of ['yes', 'no', 'otherwise']) if (Array.isArray(st[k])) walk(st[k] as unknown[]);
+      for (const k of ['paths', 'arms']) if (Array.isArray(st[k])) for (const x of st[k] as { steps?: unknown[] }[]) walk(x.steps);
+    }
+  };
+  for (const b of campaign.buckets) walk(b.journey as unknown[]);
+  walk((campaign.everyoneElse as { journey?: unknown[] } | undefined)?.journey);
+  if (!used.size) return undefined;
+  const menu = incentivesFor(tenant);
+  const bank = tenant.warehouse?.bank;
+  const file = bank && loadSubmission(sessionId) ? resultsPath(tenantId) : null;
+  const ok = !!(bank && file && existsSync(file));
+  const run = (sql: string) => (ok ? runWithResults(bank!, sql, file!).rows : []);
+  const rows = [...used].map((id) => {
+    const inc = menu.find((m) => m.id === id);
+    const kind: 'offer' | 'benefit' = inc?.kind === 'cvp' ? 'benefit' : 'offer';
+    const ev = run(`SELECT COUNT(DISTINCT CASE WHEN event = 'given' THEN customer_id END) AS g, COUNT(DISTINCT CASE WHEN event = 'earned' THEN customer_id END) AS e FROM offer_events WHERE offer_id = ${q(id)} AND via_item_id = ${q(sessionId)}`)[0] ?? {};
+    const to = bank ? (resultsWindow(bank)?.to ?? '9999-12-31') : '9999-12-31';
+    const py = run(`SELECT
+        COALESCE(SUM(CASE WHEN posted_date IS NULL OR posted_date > ${q(to)} THEN cost - CASE WHEN clawback_date <= ${q(to)} THEN clawback ELSE 0 END END), 0) AS pend,
+        COALESCE(SUM(CASE WHEN posted_date <= ${q(to)} THEN cost - CASE WHEN clawback_date <= ${q(to)} THEN clawback ELSE 0 END END), 0) AS post,
+        COALESCE(SUM(CASE WHEN clawback_date <= ${q(to)} THEN clawback END), 0) AS claw
+      FROM offer_payouts WHERE offer_id = ${q(id)} AND via_item_id = ${q(sessionId)}`)[0] ?? {};
+    return { id, label: inc?.label ?? id, kind, given: Number(ev.g ?? 0), earned: Number(ev.e ?? 0), pending: Math.round(Number(py.pend ?? 0)), posted: Math.round(Number(py.post ?? 0)), clawback: Math.round(Number(py.claw ?? 0)) };
+  });
+  return { budgetCap: typeof campaign.budgetCap === 'number' ? campaign.budgetCap : null, rows };
+}
+
+function itemOverviewCore(sessionId: string, tenantId: string): Overview {
   const { campaign } = loadStores(sessionId);
   const empty: Overview = { mode: 'none', headline: { joined: 0, heldBack: 0, converted: 0, rate: null, uplift: null, spend: null }, funnel: [], buckets: [] };
   if (!campaign) return empty;

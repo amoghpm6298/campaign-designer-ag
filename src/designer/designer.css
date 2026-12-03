@@ -1617,3 +1617,11 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .kb-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
 .kb-tabs ~ .hf-section { border-top: 0; padding-top: 16px; margin-top: 0; }
 .kb-tabs ~ .hf-section h2.hf-h2 { display: none; }
+
+/* A page's header and its tabs stay on screen while it scrolls (Nimit, 2026-12-03): pinned to the scroller's top
+   edge, over its padding, on the page background. List pages pin their filter bar. */
+.pg-sticky { position: sticky; top: calc(-1 * var(--page-gutter, 24px)); z-index: 6; margin: calc(-1 * var(--page-gutter, 24px)) calc(-1 * var(--page-gutter, 24px)) 16px; padding: var(--page-gutter, 24px) var(--page-gutter, 24px) 0; background: var(--surface, #fff); }
+.pg-sticky .lg-tabs { margin-bottom: 0; }
+.of-page .fb-bar, .cv-home .fb-bar { position: sticky; top: calc(-1 * var(--page-gutter, 24px)); z-index: 6; background: var(--surface, #fff); padding-top: 10px; padding-bottom: 10px; }
+/* Journeys and Campaigns scroll .cv-home (28px top padding): the filter bar pins at its very top edge. */
+.cv-home .fb-bar { top: -28px; }

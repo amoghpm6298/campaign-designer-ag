@@ -570,3 +570,20 @@ model, the same for every benefit, filled from its own setup:
   reload. Offers keep their Overview: phase 2 (offers' base = customers given it; Budget; a campaign's offers).
 - Known: for benefits where every purchase counts, "joining" is the first purchase, so the before/after change
   reads high (a late joiner often wasn't spending); the page says so.
+
+## Offer Overview, empty charts, sticky headers (2026-12-03, phase 2)
+- **Offers** (`server/offerOverview.ts`): the benefit sections counted from the customers a journey or campaign GAVE the
+  offer (offer_events), from the day they got it: Spend impact (before vs after being given it), Engagement (given →
+  opted in → started → earned; milestone offers as progress bands within the offer's window, with the nudge), Cost &
+  payouts (new results table `offer_payouts`, results version 9), **Budget** (each giving item's `budgetCap` against
+  what this offer and all its offers cost), Split by journey or campaign. "Given by" filter. The givers are read fresh
+  (any state); the rest is disk-cached by the results key.
+- **Empty charts, not a sentence** (Nimit: "people need to see that tracking is in place"): every section draws with
+  zero tiles, a full time axis and a fixed ₹ / % scale (the chart library drops an all-zero axis), plus one line
+  saying when it starts ("Starts when <item> (campaign, now draft) goes live."). Same for a benefit with no earnings.
+  The split table lists the givers or products at zero.
+- **"Used in"** names states: "1 draft campaign", "2 live journeys".
+- **Campaign / journey Overview**: "Offers and benefits in this campaign": per offer given, earned, pending, posted,
+  clawed back through this item, and a budget meter against its `budgetCap`; zeros until live.
+- **Sticky headers**: offer/benefit pages pin breadcrumb, title and Overview/Setup tabs (`.od-top`); Accounts & cards,
+  Cross-sell catalogue, Knowledge Base and Events pin title + tabs (`.pg-sticky`); list pages pin their filter bar.

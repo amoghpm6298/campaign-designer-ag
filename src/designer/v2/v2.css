@@ -1414,3 +1414,12 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .cv-agent-clear-yes { border: 0; background: var(--accent, #1d4ed8); color: #fff; font-weight: 600; }
 .cv-agent-clear-no { border: 1px solid var(--border, #e4e7ec); background: var(--surface, #fff); color: var(--text, #101828); }
 .cv-agent-said { font-size: var(--t-xs, 12px); color: var(--text-muted, #667085); font-style: italic; padding: 2px 0; }
+
+/* Offers and benefits in a campaign or journey: its budget meter (src/designer/v2/OverviewView.tsx). */
+.pg-budget { padding: 14px 16px; margin-bottom: 12px; }
+.pg-budget-top { display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--text-muted, #667085); margin-bottom: 8px; }
+.pg-budget-top b { font-size: 16px; color: var(--text, #101828); }
+.pg-budget-top span { margin-left: auto; }
+.pg-budget .bo-meter { position: relative; height: 10px; border-radius: 6px; background: #eef1f5; overflow: hidden; }
+.pg-budget .bo-meter i { position: absolute; left: 0; top: 0; bottom: 0; background: #2a78d6; border-radius: 6px; }
+.pg-note-sm { font-size: 12.5px; color: var(--text-muted, #667085); margin: 8px 0 0; }

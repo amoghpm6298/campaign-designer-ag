@@ -160,46 +160,10 @@ function compute(tenant: TenantConfig, i: Incentive, file: string, bank: string,
     }
   }
 
-  // ---- Cost & payouts (benefit_payouts): pending is a balance on each day; posted and clawed back add up from `from`.
-  const bp = `SELECT * FROM benefit_payouts WHERE benefit_id = ${lit(i.id)}${product ? ` AND logo_id = ${lit(product)}` : ''}`;
+  // ---- Cost & payouts (benefit_payouts)
   const postingOff = (i.spec as { posting?: { enabled?: boolean } } | undefined)?.posting?.enabled === false;
-  const pt = one(`SELECT
-      COUNT(DISTINCT CASE WHEN earned_date BETWEEN ${lit(from)} AND ${lit(to)} THEN customer_id END) AS q,
-      COUNT(DISTINCT CASE WHEN posted_date BETWEEN ${lit(from)} AND ${lit(to)} THEN customer_id END) AS b,
-      COALESCE(SUM(CASE WHEN earned_date <= ${lit(to)} AND (posted_date IS NULL OR posted_date > ${lit(to)}) THEN cost - CASE WHEN clawback_date <= ${lit(to)} THEN clawback ELSE 0 END END), 0) AS pend,
-      COALESCE(SUM(CASE WHEN posted_date BETWEEN ${lit(from)} AND ${lit(to)} THEN cost - CASE WHEN clawback_date <= ${lit(to)} THEN clawback ELSE 0 END END), 0) AS post,
-      COALESCE(SUM(CASE WHEN clawback_date BETWEEN ${lit(from)} AND ${lit(to)} THEN clawback END), 0) AS claw
-    FROM (${bp})`);
-  const pseries = run(`WITH RECURSIVE days(d) AS (SELECT ${lit(from)} UNION ALL SELECT date(d, '+1 day') FROM days WHERE d < ${lit(to)}),
-      pick AS (SELECT d FROM days WHERE ${grain === 'day' ? '1' : `strftime('%w', d) = '0' OR d = ${lit(to)}`})
-    SELECT pick.d AS at,
-      COALESCE(SUM(CASE WHEN p.earned_date <= pick.d AND (p.posted_date IS NULL OR p.posted_date > pick.d) THEN p.cost - CASE WHEN p.clawback_date <= pick.d THEN p.clawback ELSE 0 END END), 0) AS pending,
-      COALESCE(SUM(CASE WHEN p.posted_date BETWEEN ${lit(from)} AND pick.d THEN p.cost - CASE WHEN p.clawback_date <= pick.d THEN p.clawback ELSE 0 END END), 0) AS posted,
-      COALESCE(SUM(CASE WHEN p.clawback_date BETWEEN ${lit(from)} AND pick.d THEN p.clawback END), 0) AS clawback
-    FROM pick LEFT JOIN (${bp}) p ON p.earned_date <= pick.d GROUP BY pick.d ORDER BY pick.d`).map((r) => ({ at: String(r.at), pending: Math.round(Number(r.pending)), posted: Math.round(Number(r.posted)), clawback: Math.round(Number(r.clawback)) }));
-
-  // ---- Days a journey or campaign promoted it (messages whose step carries this benefit)
-  const comms: BenefitOverviewData['comms'] = [];
-  for (const c of listCampaigns(tenant.tenantId)) {
-    let steps: string[] = [];
-    try {
-      const camp = loadStores(c.sessionId).campaign as { buckets?: { journey?: unknown[] }[]; everyoneElse?: { journey?: unknown[] } } | null;
-      const walk = (list: unknown[] | undefined): void => {
-        for (const s of (list ?? []) as Record<string, unknown>[]) {
-          if (s.kind === 'send' && s.incentive === i.id && typeof s.id === 'string') steps.push(s.id);
-          for (const k of ['yes', 'no', 'otherwise']) if (Array.isArray(s[k])) walk(s[k] as unknown[]);
-          for (const k of ['paths', 'arms']) if (Array.isArray(s[k])) for (const q of s[k] as { steps?: unknown[] }[]) walk(q.steps);
-        }
-      };
-      for (const b of camp?.buckets ?? []) walk(b.journey);
-      walk(camp?.everyoneElse?.journey);
-    } catch {
-      steps = [];
-    }
-    if (!steps.length) continue;
-    for (const r of run(`SELECT sent_date AS at, COUNT(*) AS n FROM message_sends WHERE item_id = ${lit(c.sessionId)} AND step_id IN (${steps.map(lit).join(',')}) AND sent_date BETWEEN ${lit(from)} AND ${lit(to)} GROUP BY 1 ORDER BY 1`))
-      comms.push({ at: String(r.at), sent: Number(r.n), by: c.name ?? 'A journey or campaign' });
-  }
+  const pay = payoutSummary(run, `SELECT * FROM benefit_payouts WHERE benefit_id = ${lit(i.id)}${product ? ` AND logo_id = ${lit(product)}` : ''}`, from, to, grain);
+  const comms = commsFor(tenant.tenantId, i.id, from, to, run);
 
   return {
     shape,
@@ -214,7 +178,58 @@ function compute(tenant: TenantConfig, i: Incentive, file: string, bank: string,
     products,
     spend: { total: Math.round(Number(tot.s)), txns: Number(tot.n), eligible: Math.round(Number(tot.es)), eligibleTxns: Number(tot.en), days, series, lift },
     engagement: { eligible, started, achieved, nearMiss, months },
-    payouts: { postingOff, qualifiers: Number(pt.q), pending: Math.round(Number(pt.pend)), beneficiaries: Number(pt.b), posted: Math.round(Number(pt.post)), clawback: Math.round(Number(pt.claw)), series: pseries },
+    payouts: { postingOff, ...pay },
     comms,
   };
+}
+
+type Run = (sql: string) => Record<string, unknown>[];
+
+/**
+ * Pending, posted and clawed back from a payouts table (benefit_payouts or offer_payouts, filtered by `rowsSql`): the
+ * tiles for the period and a series. Pending is a balance on each day; posted and clawed back add up from `from`.
+ * On any day, what was earned = pending + posted + clawed back.
+ */
+export function payoutSummary(run: Run, rowsSql: string, from: string, to: string, grain: Grain) {
+  const pt = run(`SELECT
+      COUNT(DISTINCT CASE WHEN earned_date BETWEEN ${lit(from)} AND ${lit(to)} THEN customer_id END) AS q,
+      COUNT(DISTINCT CASE WHEN posted_date BETWEEN ${lit(from)} AND ${lit(to)} THEN customer_id END) AS b,
+      COALESCE(SUM(CASE WHEN earned_date <= ${lit(to)} AND (posted_date IS NULL OR posted_date > ${lit(to)}) THEN cost - CASE WHEN clawback_date <= ${lit(to)} THEN clawback ELSE 0 END END), 0) AS pend,
+      COALESCE(SUM(CASE WHEN posted_date BETWEEN ${lit(from)} AND ${lit(to)} THEN cost - CASE WHEN clawback_date <= ${lit(to)} THEN clawback ELSE 0 END END), 0) AS post,
+      COALESCE(SUM(CASE WHEN clawback_date BETWEEN ${lit(from)} AND ${lit(to)} THEN clawback END), 0) AS claw
+    FROM (${rowsSql})`)[0] ?? {};
+  const series = run(`WITH RECURSIVE days(d) AS (SELECT ${lit(from)} UNION ALL SELECT date(d, '+1 day') FROM days WHERE d < ${lit(to)}),
+      pick AS (SELECT d FROM days WHERE ${grain === 'day' ? '1' : `strftime('%w', d) = '0' OR d = ${lit(to)}`})
+    SELECT pick.d AS at,
+      COALESCE(SUM(CASE WHEN p.earned_date <= pick.d AND (p.posted_date IS NULL OR p.posted_date > pick.d) THEN p.cost - CASE WHEN p.clawback_date <= pick.d THEN p.clawback ELSE 0 END END), 0) AS pending,
+      COALESCE(SUM(CASE WHEN p.posted_date BETWEEN ${lit(from)} AND pick.d THEN p.cost - CASE WHEN p.clawback_date <= pick.d THEN p.clawback ELSE 0 END END), 0) AS posted,
+      COALESCE(SUM(CASE WHEN p.clawback_date BETWEEN ${lit(from)} AND pick.d THEN p.clawback END), 0) AS clawback
+    FROM pick LEFT JOIN (${rowsSql}) p ON p.earned_date <= pick.d GROUP BY pick.d ORDER BY pick.d`).map((r) => ({ at: String(r.at), pending: Math.round(Number(r.pending)), posted: Math.round(Number(r.posted)), clawback: Math.round(Number(r.clawback)) }));
+  return { qualifiers: Number(pt.q ?? 0), pending: Math.round(Number(pt.pend ?? 0)), beneficiaries: Number(pt.b ?? 0), posted: Math.round(Number(pt.post ?? 0)), clawback: Math.round(Number(pt.claw ?? 0)), series };
+}
+
+/** Days a journey or campaign sent a message carrying this offer or benefit (its step's `incentive`). */
+export function commsFor(tenantId: string, incentiveId: string, from: string, to: string, run: Run): BenefitOverviewData['comms'] {
+  const comms: BenefitOverviewData['comms'] = [];
+  for (const c of listCampaigns(tenantId)) {
+    const steps: string[] = [];
+    try {
+      const camp = loadStores(c.sessionId).campaign as { buckets?: { journey?: unknown[] }[]; everyoneElse?: { journey?: unknown[] } } | null;
+      const walk = (list: unknown[] | undefined): void => {
+        for (const s of (list ?? []) as Record<string, unknown>[]) {
+          if (s.kind === 'send' && s.incentive === incentiveId && typeof s.id === 'string') steps.push(s.id);
+          for (const k of ['yes', 'no', 'otherwise']) if (Array.isArray(s[k])) walk(s[k] as unknown[]);
+          for (const k of ['paths', 'arms']) if (Array.isArray(s[k])) for (const q of s[k] as { steps?: unknown[] }[]) walk(q.steps);
+        }
+      };
+      for (const b of camp?.buckets ?? []) walk(b.journey);
+      walk(camp?.everyoneElse?.journey);
+    } catch {
+      /* an item that can't be read promoted nothing */
+    }
+    if (!steps.length) continue;
+    for (const r of run(`SELECT sent_date AS at, COUNT(*) AS n FROM message_sends WHERE item_id = ${lit(c.sessionId)} AND step_id IN (${steps.map(lit).join(',')}) AND sent_date BETWEEN ${lit(from)} AND ${lit(to)} GROUP BY 1 ORDER BY 1`))
+      comms.push({ at: String(r.at), sent: Number(r.n), by: c.name ?? 'A journey or campaign' });
+  }
+  return comms;
 }

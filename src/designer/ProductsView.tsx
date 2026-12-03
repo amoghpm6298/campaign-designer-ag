@@ -139,6 +139,8 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
 
   return (
     <div className="cd-page">
+      {/* Header and tabs stay on screen while the page scrolls (Nimit, 2026-12-03) */}
+      <div className="pg-sticky">
       <div className="cd-page-head">
         <div>
           <h1>Cross-sell catalogue</h1>
@@ -146,6 +148,16 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
         <button className="of-create hf-cta" onClick={() => open(blank(lineTab), true)}>
           Add product
         </button>
+      </div>
+      {!loading && !!products.length && (
+        <div className="lg-tabs" role="tablist" aria-label="Product type">
+          {LINE_TABS.map(({ line, title, Icon }) => (
+            <button key={line} role="tab" aria-selected={lineTab === line} className={lineTab === line ? 'on' : ''} onClick={() => setLineTab(line)}>
+              <Icon size={15} aria-hidden="true" /> {title} <span>{products.filter((p) => offeringLine(p) === line).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
       </div>
 
       {editing && (
@@ -176,15 +188,6 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
       {loading && <div className="of-empty">Loading the catalogue…</div>}
       {!loading && !products.length && <div className="of-empty">Nothing in the catalogue yet. Add the first product to cross-sell.</div>}
       {/* Split by the product type each offering is for, like Accounts & cards (Nimit, 2026-12-03). */}
-      {!loading && !!products.length && (
-        <div className="lg-tabs" role="tablist" aria-label="Product type">
-          {LINE_TABS.map(({ line, title, Icon }) => (
-            <button key={line} role="tab" aria-selected={lineTab === line} className={lineTab === line ? 'on' : ''} onClick={() => setLineTab(line)}>
-              <Icon size={15} aria-hidden="true" /> {title} <span>{products.filter((p) => offeringLine(p) === line).length}</span>
-            </button>
-          ))}
-        </div>
-      )}
       {!loading && !!products.length && !sorted.some((p) => offeringLine(p) === lineTab) && (
         <div className="of-empty">No {LINE_TABS.find((t) => t.line === lineTab)!.title.toLowerCase()} to cross-sell yet.</div>
       )}

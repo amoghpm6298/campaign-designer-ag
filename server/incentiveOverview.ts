@@ -10,6 +10,7 @@ import { resolveTenant } from './tenants';
 import { ensureResults, resultsWindow } from './results/simulate';
 import { runWithResults } from './warehouse';
 import { benefitOverview, type BenefitOverviewData } from './benefitOverview';
+import { offerOverview, type OfferOverviewData } from './offerOverview';
 
 export interface IncentiveOverview {
   mode: 'actual' | 'none';
@@ -25,6 +26,8 @@ export interface IncentiveOverview {
   note?: string;
   /** A benefit's Spend impact, Engagement and Cost & payouts (server/benefitOverview.ts); the funnel and groups above are its Split by product. */
   benefit?: BenefitOverviewData | null;
+  /** An offer's sections (server/offerOverview.ts), drawn even before anyone is given it. */
+  offer?: OfferOverviewData | null;
 }
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
@@ -47,7 +50,8 @@ export function incentiveOverview(id: string, tenantId: string, opts: { period?:
 
   if (kind === 'offer') {
     const rows = run(`SELECT via_item_id AS g, event, COUNT(DISTINCT customer_id) AS n, COALESCE(SUM(cost), 0) AS cost FROM offer_events WHERE offer_id = ${q(id)} GROUP BY 1, 2`);
-    if (!rows.length) return none('Results start once a journey or campaign gives it.');
+    const offer = offerOverview(tenant, inc, file, { period: opts.period, grain: opts.grain, via: opts.product });
+    if (!rows.length) return { ...none('Results start once a journey or campaign gives it.'), offer };
     const names = Object.fromEntries(listCampaigns(tenantId).map((c) => [c.sessionId, c.name]));
     const ids = [...new Set(rows.map((r) => String(r.g)))];
     const n = (g: string, ev: string) => Number(rows.find((r) => String(r.g) === g && r.event === ev)?.n ?? 0);
@@ -78,6 +82,7 @@ export function incentiveOverview(id: string, tenantId: string, opts: { period?:
       ],
       funnel,
       groups: ids.map((g) => ({ id: g, name: names[g] ?? 'A journey or campaign no longer here', cells: [n(g, 'given'), n(g, 'earned'), pct(n(g, 'earned'), n(g, 'given')), Math.round(costOf(g))] })),
+      offer,
       groupHead: ['Given by', 'Given', 'Earned', 'Take-up', 'Cost'],
       groupUnits: ['count', 'count', '%', '₹'],
       trends: [
@@ -89,7 +94,8 @@ export function incentiveOverview(id: string, tenantId: string, opts: { period?:
 
   // A benefit: per card, holders and the customers who earned it in the latest month; monthly trends.
   const rows = run(`SELECT logo_id AS g, month, COUNT(DISTINCT customer_id) AS n, COALESCE(SUM(cost), 0) AS cost, COALESCE(SUM(reward), 0) AS reward FROM benefit_earnings WHERE benefit_id = ${q(id)} GROUP BY 1, 2 ORDER BY 2`);
-  if (!rows.length) return none('No one has earned it yet in the results window.');
+  // No one has earned it yet: its sections still draw (empty charts show the tracking is in place).
+  if (!rows.length) return { ...none('No one has earned it yet in the results window.'), benefit: benefitOverview(tenant, inc, file, opts) };
   // Whole months only: the data's last month is cut short (it ends on the data's last day), so it would read as a
   // collapse in cost. It is left out of the numbers and the trends.
   const lastDay = window?.to ?? '';
@@ -98,7 +104,7 @@ export function incentiveOverview(id: string, tenantId: string, opts: { period?:
   const firstDay = window?.from ?? '';
   const partialStart = firstDay && Number(firstDay.slice(8, 10)) > 1 ? firstDay.slice(0, 7) : null;
   const months = [...new Set(rows.map((r) => String(r.month)))].filter((m) => m !== partial && m !== partialStart).sort();
-  if (!months.length) return none('No whole month of results yet.');
+  if (!months.length) return { ...none('No whole month of results yet.'), benefit: benefitOverview(tenant, inc, file, opts) };
   const latest = months[months.length - 1];
   const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const logos = logosFor(tenant);

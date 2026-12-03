@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { load, peek } from '../swr';
 import { LineChart } from '../v2/Charts';
 import { GroupTable, StageFunnel, Tiles, fmtCount, fmtInr, fmtPct, type FunnelStage } from '../v2/overviewParts';
-import { BenefitSections, type BenefitData, type BenefitParams } from './BenefitSections';
+import { BenefitSections, type BenefitData, type BenefitParams, type OfferData } from './BenefitSections';
 import './benefit.css';
 
 interface Data {
@@ -21,6 +21,7 @@ interface Data {
   trends?: { title: string; unit: string; rows: Record<string, string | number>[] }[];
   note?: string;
   benefit?: BenefitData | null;
+  offer?: OfferData | null;
 }
 
 const fmt = (v: number | null, unit: 'count' | '%' | '₹') => (unit === '%' ? fmtPct(v) : unit === '₹' ? fmtInr(v) : fmtCount(v));
@@ -54,12 +55,13 @@ export function IncentiveOverview({ id, tenantId, about, name, debit = false }: 
       {about}
       {error && <div className="ov-note bad">{error}</div>}
       {!data && !error && <div className="ov-note">Loading…</div>}
-      {data?.mode === 'none' && <div className="ov-note">{data.note}</div>}
-      {data?.mode === 'actual' && data.benefit && (
+      {data?.mode === 'none' && !data.offer && !data.benefit && <div className="ov-note">{data.note}</div>}
+      {/* The sections always draw, empty until there is data: empty charts show the tracking is in place (Nimit). */}
+      {(data?.benefit || data?.offer) && (
         <>
           {updating && <div className="bo-updating" role="status">Updating…</div>}
           <BenefitSections
-            b={data.benefit}
+            b={(data.offer ?? data.benefit)!}
             params={params}
             onParams={(p) => setParams((x) => ({ ...x, ...p }))}
             onNudge={(n) =>
@@ -68,21 +70,38 @@ export function IncentiveOverview({ id, tenantId, about, name, debit = false }: 
                   // A journey for the near-misses (DesignerShell opens it with this brief as its first message).
                   detail: {
                     intent: debit ? 'debit_usage' : 'usage',
-                    brief: `Nudge the ${n.toLocaleString('en-IN')} customers who are 90–99% of the way to the ₹${(data.benefit?.threshold ?? 0).toLocaleString('en-IN')} milestone of the benefit "${name ?? id}" ${data.benefit?.cycleDays === 90 ? 'this quarter' : 'in this window'}, so they reach it before it resets.`,
+                    brief: data.offer
+                      ? `Nudge the ${n.toLocaleString('en-IN')} customers who were given the offer "${name ?? id}" and are 90–99% of the way to its ₹${data.offer.threshold.toLocaleString('en-IN')} target, so they reach it within its ${data.offer.cycleDays ?? 30} days.`
+                      : `Nudge the ${n.toLocaleString('en-IN')} customers who are 90–99% of the way to the ₹${(data.benefit?.threshold ?? 0).toLocaleString('en-IN')} milestone of the benefit "${name ?? id}" ${data.benefit?.cycleDays === 90 ? 'this quarter' : 'in this window'}, so they reach it before it resets.`,
                   },
                 }),
               )
             }
           />
           <section className="bo-sec">
-            <h2>Split by product</h2>
-            <p className="bo-sub">Holders of the products it is on, and who earned it, split by product.</p>
-            <StageFunnel stages={data.funnel} groups={groups} />
-            <GroupTable groups={groups} head={data.groupHead} rows={data.groups.map((g) => ({ id: g.id, name: g.name, cells: g.cells.map((c, i) => fmt(c, data.groupUnits[i])) }))} />
+            <h2>{data.offer ? 'Split by journey or campaign' : 'Split by product'}</h2>
+            <p className="bo-sub">{data.offer ? 'Who gave it, how many got it and earned it, and what it cost.' : 'Holders of the products it is on, and who earned it, split by product.'}</p>
+            {(() => {
+              // Empty: one row per giver (an offer) or product (a benefit), at zero, so the table shows what it tracks.
+              const zeroRows = data.offer
+                ? data.offer.givers.map((g) => ({ id: g.id, name: g.name }))
+                : (data.benefit?.products ?? []).map((p) => ({ id: p.id, name: p.name }));
+              const rows = data.groups.length ? data.groups : zeroRows.map((g) => ({ ...g, cells: [0, 0, null, 0] as (number | null)[] }));
+              const gs = data.groups.length ? groups : zeroRows;
+              const head = data.groupHead.length ? data.groupHead : data.offer ? ['Given by', 'Given', 'Earned', 'Take-up', 'Cost'] : ['Product', 'Holders', 'Earned', 'Share', 'Cost'];
+              const units = (data.groupUnits.length ? data.groupUnits : ['count', 'count', '%', '₹']) as ('count' | '%' | '₹')[];
+              const stages = data.funnel.length ? data.funnel : (data.offer ? ['Given', 'Earned'] : ['Hold the card', 'Earned']).map((name) => ({ name, total: 0, byBucket: Object.fromEntries(gs.map((g) => [g.id, 0])) }));
+              return (
+                <>
+                  <StageFunnel stages={stages} groups={gs} />
+                  {rows.length ? <GroupTable groups={gs} head={head} rows={rows.map((g) => ({ id: g.id, name: g.name, cells: g.cells.map((c, i) => fmt(c, units[i])) }))} /> : <p className="bo-note">No journey or campaign gives it yet.</p>}
+                </>
+              );
+            })()}
           </section>
         </>
       )}
-      {data?.mode === 'actual' && !data.benefit && (
+      {data?.mode === 'actual' && !data.benefit && !data.offer && (
         <>
           <div className="ov-kicker">
             <span className="ov-pill">Actual{data.window ? `, ${day(data.window.from)} to ${day(data.window.to)}` : ''}</span>

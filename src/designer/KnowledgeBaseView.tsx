@@ -204,6 +204,8 @@ export function KnowledgeBaseView({ knowledge, seed, overrides, onOverrides, onR
   const nothing = !shown.length && !shownDocs.length;
   return (
     <div className="cd-page kn-page">
+      {/* Header and tabs stay on screen while the page scrolls (Nimit, 2026-12-03) */}
+      <div className="pg-sticky">
       <div className="cd-page-head kn-head">
         <div>
           <h1>Knowledge Base</h1>
@@ -235,6 +237,14 @@ export function KnowledgeBaseView({ knowledge, seed, overrides, onOverrides, onR
           </button>
         </div>
       </div>
+      <div className="lg-tabs kn-tabs" role="tablist" aria-label="Kind of knowledge">
+        {([...KINDS.map((k) => [k.key, k.key === 'note' ? 'General notes' : k.key === 'about' ? 'About the bank' : `${k.label}s`, k.Icon] as const), ['docs', 'Documents', FileText] as const]).map(([key, label, Icon]) => (
+          <button key={key} role="tab" aria-selected={kbTab === key} className={kbTab === key ? 'on' : ''} onClick={() => setKbTab(key)}>
+            <Icon size={15} aria-hidden="true" /> {label} <span>{key === 'docs' ? shownDocs.length : shown.filter((e) => kindOf(e) === key).length}</span>
+          </button>
+        ))}
+      </div>
+      </div>
 
       <input ref={fileInput} type="file" multiple accept={SUPPORTED_DOC_TYPES.join(',')} style={{ display: 'none' }} onChange={(e) => void handleFiles(e.target.files)} />
 
@@ -254,13 +264,6 @@ export function KnowledgeBaseView({ knowledge, seed, overrides, onOverrides, onR
         </div>
       )}
 
-      <div className="lg-tabs kn-tabs" role="tablist" aria-label="Kind of knowledge">
-        {([...KINDS.map((k) => [k.key, k.key === 'note' ? 'General notes' : k.key === 'about' ? 'About the bank' : `${k.label}s`, k.Icon] as const), ['docs', 'Documents', FileText] as const]).map(([key, label, Icon]) => (
-          <button key={key} role="tab" aria-selected={kbTab === key} className={kbTab === key ? 'on' : ''} onClick={() => setKbTab(key)}>
-            <Icon size={15} aria-hidden="true" /> {label} <span>{key === 'docs' ? shownDocs.length : shown.filter((e) => kindOf(e) === key).length}</span>
-          </button>
-        ))}
-      </div>
       {/* One flat set of notes per tab: your own newest first, then the rest as shipped. */}
       <div className="kn-grid">
         {kbTab === 'docs'

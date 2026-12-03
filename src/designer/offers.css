@@ -487,3 +487,9 @@
 .pr-sql:hover { border-color: var(--accent-edge, #c7d7fe); }
 .pr-sql.open { max-height: none; }
 .pr-foot .of-when { margin-top: 2px; }
+
+/* The sticky top of an offer or benefit page: pinned to the scroller's top edge (over its padding), on the page's own
+   background, above the charts. */
+.od-top { position: sticky; top: calc(-1 * var(--page-gutter, 24px)); z-index: 6; margin: calc(-1 * var(--page-gutter, 24px)) calc(-1 * var(--page-gutter, 24px)) 0; padding: var(--page-gutter, 24px) var(--page-gutter, 24px) 0; background: var(--surface, #fff); }
+.od-top .od-pgtabs { margin-bottom: 0; }
+.od-top + * { margin-top: 22px; }

@@ -70,3 +70,41 @@ describe.runIf(hasYes)('the numbers reconcile on the demo data', () => {
     }
   }, 120_000);
 });
+
+describe.runIf(hasYes)('an offer, counted from those given it', () => {
+  it('given → started → earned reconcile, bands add up to those given, and earned = pending + posted + clawed back', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const { offerOverview } = await import('../../server/offerOverview');
+    const { warehousePath: wp } = await import('../../server/warehouse');
+    const tenant = resolveTenant('TEN-YES')!;
+    const offer = incentivesFor(tenant).find((i) => i.id === 'milestone_25k_voucher_500');
+    if (!offer) return;
+    // A small results file: 300 real cardholders given it on 1 March by one campaign; 40 of them earned it.
+    const dir = mkdtempSync(join(tmpdir(), 'oo-'));
+    const file = join(dir, 'r.db');
+    writeFileSync(`${file}.json`, JSON.stringify({ key: `t${Date.now()}` }));
+    const wh = new DatabaseSync(wp('yesbank'), { readOnly: true });
+    const ids = (wh.prepare('SELECT DISTINCT customer_id AS id FROM cards LIMIT 300').all() as { id: string }[]).map((r) => String(r.id));
+    wh.close();
+    const db = new DatabaseSync(file);
+    db.exec(`CREATE TABLE offer_events (offer_id TEXT, via_item_id TEXT, customer_id TEXT, event TEXT, event_date TEXT, reward REAL, cost REAL);
+      CREATE TABLE offer_payouts (offer_id TEXT, via_item_id TEXT, customer_id TEXT, earned_date TEXT, posted_date TEXT, reward REAL, cost REAL, clawback REAL, clawback_date TEXT);
+      CREATE TABLE message_sends (item_id TEXT, bucket_id TEXT, step_id TEXT, message TEXT, channel TEXT, link TEXT, customer_id TEXT, sent_date TEXT, delivered INTEGER, opened INTEGER, clicked INTEGER);`);
+    for (const id of ids) db.prepare("INSERT INTO offer_events VALUES (?, 'cv-test', ?, 'given', '2026-03-01', NULL, NULL)").run(offer.id, id);
+    ids.slice(0, 40).forEach((id, k) => db.prepare("INSERT INTO offer_payouts VALUES (?, 'cv-test', ?, '2026-03-20', ?, 500, 500, ?, ?)").run(offer.id, id, k < 30 ? '2026-04-05' : null, k === 0 ? 500 : 0, k === 0 ? '2026-03-25' : null));
+    db.close();
+    const o = offerOverview(tenant, offer, file)!;
+    expect(o.engagement.given).toBe(300);
+    expect(o.engagement.started).toBeLessThanOrEqual(300);
+    for (const m of o.engagement.months) expect(Object.values(m.values).reduce((s, x) => s + x, 0)).toBe(300);
+    // 40 × ₹500 earned: one clawed back before posting; 29 posted; 10 never posted (pending).
+    expect(o.payouts.clawback).toBe(500);
+    expect(o.payouts.posted).toBe(29 * 500);
+    expect(o.payouts.pending).toBe(10 * 500);
+    expect(o.payouts.posted + o.payouts.pending + o.payouts.clawback).toBe(40 * 500);
+    expect(o.waiting).toBeNull();
+  }, 120_000);
+});

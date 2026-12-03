@@ -72,10 +72,22 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
   const nameOf = (id?: string) => (logos ?? []).find((x) => x.logo_id === id)?.name ?? id ?? '';
   return (
     <div className="cd-page">
+      {/* Header and tabs stay on screen while the page scrolls (Nimit, 2026-12-03) */}
+      <div className="pg-sticky">
       <div className="cd-page-head">
         <div>
           <h1>Accounts &amp; cards</h1>
         </div>
+      </div>
+      {logos && !!logos.length && (
+        <div className="lg-tabs" role="tablist" aria-label="Product type">
+          {SECTIONS.map(({ line, title, Icon }) => (
+            <button key={line} role="tab" aria-selected={tab === line} className={tab === line ? 'on' : ''} onClick={() => setTab(line)}>
+              <Icon size={15} aria-hidden="true" /> {title} <span>{(logos ?? []).filter((l) => lineOf(l) === line).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
       </div>
       {notice && (
         <div className={`lg-notice${notice.ok ? '' : ' bad'}`} role="status">
@@ -136,15 +148,6 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
         )}
       {logos === null && <div className="of-empty">Loading products…</div>}
       {logos && !logos.length && <div className="of-empty">No products for this bank yet.</div>}
-      {logos && !!logos.length && (
-        <div className="lg-tabs" role="tablist" aria-label="Product type">
-          {SECTIONS.map(({ line, title, Icon }) => (
-            <button key={line} role="tab" aria-selected={tab === line} className={tab === line ? 'on' : ''} onClick={() => setTab(line)}>
-              <Icon size={15} aria-hidden="true" /> {title} <span>{(logos ?? []).filter((l) => lineOf(l) === line).length}</span>
-            </button>
-          ))}
-        </div>
-      )}
       {SECTIONS.filter((sec) => sec.line === tab).map((sec) => {
         const items = (logos ?? []).filter((l) => lineOf(l) === sec.line);
         if (!items.length) return logos?.length ? <div key={sec.line} className="of-empty">No {sec.title.toLowerCase()} for this bank yet.</div> : null;

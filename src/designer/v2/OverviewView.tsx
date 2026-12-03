@@ -24,6 +24,7 @@ interface Overview {
   buckets: { id: string; name: string; joined: number; converted: number; rate: number | null; control?: { joined: number; converted: number; rate: number | null } }[];
   trends?: { title: string; unit: string; rows: Record<string, string | number>[] }[];
   note?: string;
+  incentives?: { budgetCap: number | null; rows: { id: string; label: string; kind: 'offer' | 'benefit'; given: number; earned: number; pending: number; posted: number; clawback: number }[] };
 }
 
 const day = (d: string, year = false) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' });
@@ -166,6 +167,41 @@ export function OverviewView(props: { sessionId: string; tenantId: string; kind:
             </Section>
           )}
         </>
+      )}
+
+      {/* What its offers have done and cost, against its budget: zeros until it is live (the tracking shows from day one). */}
+      {data?.incentives && (
+        <Section title={`Offers and benefits in this ${noun}`} sub={`What each offer its messages carry has been given, earned and cost through this ${noun}${data.incentives.budgetCap ? ', against its budget' : ''}.`}>
+          {(() => {
+            const inc = data.incentives!;
+            const used = inc.rows.reduce((t, r) => t + r.pending + r.posted, 0);
+            return (
+              <>
+                {inc.budgetCap ? (
+                  <div className="pg-card pg-budget">
+                    <div className="pg-budget-top">
+                      <b>{fmtInr(used)}</b> of {fmtInr(inc.budgetCap)} budget used
+                      <span>{fmtInr(Math.max(0, inc.budgetCap - used))} left</span>
+                    </div>
+                    <div className="bo-meter" role="img" aria-label={`${fmtInr(used)} of ${fmtInr(inc.budgetCap)} used`}>
+                      <i className="mine" style={{ width: `${Math.min(100, (100 * used) / inc.budgetCap)}%` }} />
+                    </div>
+                  </div>
+                ) : null}
+                <GroupTable
+                  groups={inc.rows.map((r) => ({ id: r.id }))}
+                  head={['Offer', 'Given', 'Earned', 'Pending', 'Posted', 'Clawed back']}
+                  rows={inc.rows.map((r) => ({
+                    id: r.id,
+                    name: `${r.label}${r.kind === 'benefit' ? ' (benefit: mentioned)' : ''}`,
+                    cells: r.kind === 'benefit' ? ['—', '—', '—', '—', '—'] : [fmtCount(r.given), fmtCount(r.earned), fmtInr(r.pending), fmtInr(r.posted), fmtInr(r.clawback)],
+                  }))}
+                />
+                {data.mode !== 'actual' && <p className="pg-note-sm">Zeros until it goes live: each offer is tracked from the day a customer is given it.</p>}
+              </>
+            );
+          })()}
+        </Section>
       )}
 
       <Section title={`Custom ${noun} analytics`} sub={`Charts the designer built for this ${noun}'s own questions, from the bank's data. Everything above is the same for every ${noun}.`}>
