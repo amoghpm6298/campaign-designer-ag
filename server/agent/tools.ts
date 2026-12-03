@@ -4,6 +4,7 @@
 // tenant that has a warehouse: that is a capability the tenant lacks, not a
 // stage gate.
 
+import { budgetBrief, budgetStatusOf } from '../budgets';
 import { cohortBrief, cohortDetail, findCohorts, liveCohorts } from '../cohorts';
 import { productForAgent, productsFor } from '../products';
 import { AGENT_TOOLS, runTool, type ToolDef } from '../agentTools';
@@ -428,7 +429,7 @@ const INCENTIVE_TOOLS: ToolDef[] = [
     name: 'list_incentives',
     title: "Checking the bank's offers",
     description:
-      "The bank's incentive menu: its card benefits and special offers (each marked Benefit or Offer), any of which a campaign may attach, cheapest first, valid for the campaign's dates. Each has its mechanic, trigger (what the customer must do), the goals it fits, its cost to the bank, what it requires (product eligibility set by the bank: a campaign never grants it), who it is meant for, rules only the engine can check, and its exact terms. Never invent an offer, amount or term; use only these, by id. Give bucketId (with data access, once the bucket is sized) to see how many of that bucket meet each offer's requirements and targeting.",
+      "The bank's incentive menu: its card benefits and special offers (each marked Benefit or Offer), any of which a campaign may attach, cheapest first, valid for the campaign's dates. Each has its mechanic, trigger (what the customer must do), the goals it fits, its cost to the bank, what it requires (product eligibility set by the bank: a campaign never grants it), who it is meant for, rules only the engine can check, and its exact terms. Never invent an offer, amount or term; use only these, by id. Give bucketId (with data access, once the bucket is sized) to see how many of that bucket meet each offer's requirements and targeting. Each also has its budget, when one applies: its own cap and the tightest bank, portfolio or program budget above it (allowed, consumed, remaining, % used, when it runs out at the current rate). Use them when choosing: prefer offers with room, keep this campaign's estimated offer cost within what is left, and never attach one whose budget status is spent (new issuing has stopped; the build refuses it).",
     input_schema: { type: 'object', properties: { bucketId: { type: 'string', description: 'Optional: a sized bucket, to count who qualifies.' } } },
   },
 ];
@@ -811,7 +812,9 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
       if (bucketId && !env.warehouseBank) note = ' This bank has no data access, so who qualifies can only be judged from the rules; the engine checks each customer when it issues an offer.';
       else if (bucketId && !sizing) note = ` Bucket "${bucketId}" has no sizing query yet, so who qualifies can't be counted. Size it first (add_context kind "sizing").`;
       const list = valid.map((i) => {
-        const base = incentiveForAgent(i, signals);
+        // Its budgets (2026-12-03): its own cap and the tightest bank, portfolio or program budget above it.
+        const budget = budgetBrief(budgetStatusOf(env.tenant.tenantId, i.id));
+        const base = { ...incentiveForAgent(i, signals), ...(budget ? { budget } : {}) };
         if (!bucketId || !sizing || !env.warehouseBank) return base;
         const q = qualifyingShare(env.warehouseBank, signals, sizing, i, state.campaign.scope);
         if ('error' in q) return { ...base, qualifying: q.error };

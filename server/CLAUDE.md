@@ -631,3 +631,50 @@ Cohorts (`src/designer/CohortsView.tsx`), store and rules in `server/cohorts.ts`
   at a time; ~1 s a day for the heavier ones). The first version ran each point inside the server and stalled
   production; never run cohort queries in-process.
 - Not built: a cohort picker on the hand-made offer form; "in any one of these" cohorts.
+
+## Budgets (2026-12-03)
+
+Guardrails on what rewards cost the bank, at four levels (Nimit):
+1. **An item's own cap.** Each offer, benefit, journey or campaign can have one.
+   - On offers and benefits it is `Incentive.budgetCap`, in ₹ over the item's life. It is set by the offer agent (`set_offer_details budgetCap`) or by hand on Setup › Budget. It takes effect at once, because a cap only limits spend.
+   - On journeys and campaigns it is `budgetCap`, set in the cost panel.
+2. **Program:** one product from Accounts & cards.
+3. **Portfolio:** `credit_card`, or `casa` (savings accounts and debit cards together).
+4. **Bank.**
+
+**The budget object.** Levels 2–4 live in `server/budgets.ts`, stored in `<data>/budgets/<tenantId>.json`.
+- Each budget is a fixed amount for some dates, with alert thresholds (default 50/80/100).
+- A scope can have several budgets. Spend must fit every one in force.
+- The lifecycle has no drafts (Nimit): saving sends a budget for approval. On the page it reads Pending approval → Active → Expired/Archive. Expired means its dates have passed; Archive means it was retired.
+  - A person approves. The page agent can't approve or delete.
+  - Editing an approved budget keeps the approved version in force (`inForce`) until the new one is approved.
+
+**Spend.**
+- Spend is read from the results tables (`offer_payouts`, `benefit_payouts`) as of the data's last day, which counts as "today". It is cached on the results file. `spendOf` never triggers a results build when a results file already exists.
+- **Spent** is what customers earned, net of clawbacks, by earned date. **Disbursed** is what has been posted.
+- Projected spend is spent plus the last 4 weeks' daily rate times the days left.
+- Offers given by a journey or campaign have no `logo_id` on their payout. They are attributed when spend is read: the customer's product that the offer is for, or else the customer's first product. So the results tables don't change.
+
+**When a budget is spent, new issuing stops under it.**
+- Offers already given keep paying out.
+- Benefits keep running, because every holder was promised them.
+- A budget that covers only some of an item's products is `partial`. When it is spent, issuing stops for those products only, and the item is at risk, not stopped.
+- Nothing executes in this demo, so the stop shows up in four places:
+  - `offerChecks.ts`: a step giving an offer under a spent budget is a problem, and the campaign's estimate must fit the tightest budget above its scope ("BUDGET HEADROOM").
+  - The engine export: `budgets`, and each offer's `budgetCap`.
+  - The designer's `list_incentives`: each offer carries `budget` (from `budgetBrief`).
+  - The offer agent's `check_budgets`.
+
+**The Budgets page** (`BudgetsView.tsx`):
+- Level tabs: Bank, Portfolio, Program, and Offers & campaigns (the item caps, read-only).
+- Status filters, tiles, an alerts list, and a card per budget with a cumulative spend chart against the even pace.
+
+**The Budgets page agent** has these tools:
+- `get_budget`
+- `budget_spend` (any slice)
+- `budget_headroom`
+- `make_change`
+
+**Setup pages.** Each offer and benefit has a Budget step (`ItemBudget.tsx`). Caps can also be edited inline on the Offers & campaigns tab (`POST /api/budgets/cap`, which covers both items and campaigns; a submitted campaign is locked). The page is titled "Budget Tracking". There are no health labels: each card carries a day-by-day usage chart from the budget's start date to its end date. The campaign cost panel lists the budgets above the campaign.
+
+**Seeding.** `scripts/seed-budgets.ts` seeds Yes Bank's demo set. It makes no model calls and is sized on local results. On production, copy `data/budgets/`.

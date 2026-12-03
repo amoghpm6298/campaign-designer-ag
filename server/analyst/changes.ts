@@ -20,6 +20,7 @@ import { applyOverrides, overridesFor, setCatalogueItem } from '../catalogue';
 import { checkEvent, eventKeyOf, eventsFor, setEvent, type BankEvent } from '../eventLibrary';
 import { incentivesFor } from '../incentives';
 import { cohortsFor, putCohort, retireCohort, saveCohort, submitCohort, type Cohort } from '../cohorts';
+import { budgetsFor, putBudget, retireBudget, saveBudget, submitBudget, type Budget, type BudgetTerms } from '../budgets';
 import { PRODUCT_LINES, LINE_ITEM, type ProductLine } from '../productLines';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,8 +30,8 @@ const logFile = (tenantId: string) => {
   return join(changesDir(), `${tenantId}.jsonl`);
 };
 
-export type OpsTab = 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events' | 'cohorts';
-type Item = Product | BankLink | KnowledgeEntry | Logo | BankEvent | Cohort;
+export type OpsTab = 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events' | 'cohorts' | 'budgets';
+type Item = Product | BankLink | KnowledgeEntry | Logo | BankEvent | Cohort | Budget;
 export interface Change {
   id: string;
   tab: OpsTab;
@@ -73,13 +74,14 @@ export function logChange(tenantId: string, c: Omit<Change, 'id' | 'at'>): Chang
 }
 
 // ---------- each tab's items ----------
-const nameOf = (tab: OpsTab, i: Item | null): string => (!i ? '' : tab === 'cohorts' ? (i as Cohort).name : tab === 'events' ? (i as BankEvent).name : tab === 'catalogue' ? (i as Logo).name : tab === 'offerings' ? (i as Product).product_name : tab === 'links' ? (i as BankLink).label : `${(i as KnowledgeEntry).category}: ${(i as KnowledgeEntry).label}`);
-const idOf = (tab: OpsTab, i: Item): string => (tab === 'cohorts' ? (i as Cohort).id : tab === 'events' ? (i as BankEvent).key : tab === 'catalogue' ? (i as Logo).logo_id : tab === 'offerings' ? (i as Product).product_id : tab === 'links' ? (i as BankLink).ref : (i as KnowledgeEntry).id);
+const nameOf = (tab: OpsTab, i: Item | null): string => (!i ? '' : tab === 'budgets' ? (i as Budget).name : tab === 'cohorts' ? (i as Cohort).name : tab === 'events' ? (i as BankEvent).name : tab === 'catalogue' ? (i as Logo).name : tab === 'offerings' ? (i as Product).product_name : tab === 'links' ? (i as BankLink).label : `${(i as KnowledgeEntry).category}: ${(i as KnowledgeEntry).label}`);
+const idOf = (tab: OpsTab, i: Item): string => (tab === 'budgets' ? (i as Budget).id : tab === 'cohorts' ? (i as Cohort).id : tab === 'events' ? (i as BankEvent).key : tab === 'catalogue' ? (i as Logo).logo_id : tab === 'offerings' ? (i as Product).product_id : tab === 'links' ? (i as BankLink).ref : (i as KnowledgeEntry).id);
 
 /** The bank's catalogue as stored (shipped lineup plus its changes), without the holder counts from its data. */
 const catalogueOf = (tenant: TenantConfig): Logo[] => applyOverrides(shippedFor(tenant), overridesFor(catalogueKey(tenant)));
 
 export function getItem(tenant: TenantConfig, tab: OpsTab, id: string): Item | null {
+  if (tab === 'budgets') return budgetsFor(tenant.tenantId).find((b) => b.id === id) ?? null;
   if (tab === 'cohorts') return cohortsFor(tenant.tenantId).find((c) => c.id === id) ?? null;
   if (tab === 'catalogue') return catalogueOf(tenant).find((l) => l.logo_id === id) ?? null;
   if (tab === 'events') return eventsFor(tenant.tenantId).find((e) => e.key === id) ?? null;
@@ -96,6 +98,10 @@ export const essence = (i: Item | null) => JSON.stringify(stable(i));
 
 /** Puts an item exactly into the given state (null: gone). No checks: it is restoring a state that was valid. */
 function putState(tenant: TenantConfig, tab: OpsTab, id: string, state: Item | null, by: string): void {
+  if (tab === 'budgets') {
+    putBudget(tenant.tenantId, id, state as Budget | null);
+    return;
+  }
   if (tab === 'cohorts') {
     putCohort(tenant.tenantId, id, state as Cohort | null);
     return;
@@ -119,7 +125,7 @@ function putState(tenant: TenantConfig, tab: OpsTab, id: string, state: Item | n
 
 /** Which flows and campaigns (any state) use an offering or a link, and which offerings point at a link. */
 export function usedBy(tenant: TenantConfig, tab: OpsTab, id: string): string[] {
-  if (tab === 'knowledge') return [];
+  if (tab === 'knowledge' || tab === 'budgets') return [];
   if (tab === 'cohorts') {
     // A cohort is used by a journey or campaign rule that names it, and by an offer or benefit's customer eligibility.
     const out: string[] = [];
@@ -219,6 +225,7 @@ export function makeChange(tenantId: string, tab: OpsTab, action: string, id: st
   if (tab === 'catalogue') return catalogueChange(tenant, action, id, fields, by);
   if (tab === 'events') return eventChange(tenant, action, id, fields, by);
   if (tab === 'cohorts') return cohortChange(tenant, action, id, fields, by);
+  if (tab === 'budgets') return budgetChange(tenant, action, id, fields, by);
 
   const before = id ? getItem(tenant, tab, id) : null;
   if (action === 'create' && before) return { ok: false, error: `"${id}" already exists. Edit it instead.` };
@@ -418,6 +425,35 @@ function cohortChange(tenant: TenantConfig, action: string, id: string, fields: 
   else return { ok: false, error: `Unknown change "${action}" for a cohort: create, edit, submit, retire or unretire.` };
   if (!r.ok || !r.cohort) return { ok: false, error: r.error };
   return { ok: true, change: logChange(tenant.tenantId, { tab, itemId: r.cohort.id, itemName: r.cohort.name, by, action, summary, before, after: r.cohort }), usedBy: action === 'retire' ? usedBy(tenant, tab, r.cohort.id) : undefined };
+}
+
+/**
+ * A change to a budget by its page agent: add or edit (it goes straight to waiting for approval), retire or bring back. Approval is a
+ * person's, on the page: never here. Never deleted.
+ */
+function budgetChange(tenant: TenantConfig, action: string, id: string, fields: Record<string, unknown>, by: string): ChangeResult {
+  const tab: OpsTab = 'budgets';
+  const before = id ? (getItem(tenant, tab, id) as Budget | null) : null;
+  let r: { ok: boolean; error?: string; budget?: Budget; warnings?: string[] };
+  let summary: string;
+  if (action === 'create' || action === 'edit') {
+    if (action === 'edit' && !before) return { ok: false, error: `No budget "${id}". Use list_items for the ids.` };
+    const keys = ['name', 'level', 'ref', 'amount', 'from', 'to', 'alerts'] as const;
+    const input = Object.fromEntries(keys.filter((k) => fields[k] !== undefined).map((k) => [k, fields[k]])) as Partial<BudgetTerms>;
+    r = saveBudget(tenant, { ...input, id: action === 'edit' ? id : undefined }, by);
+    summary = action === 'create' ? 'Added, waiting for approval' : `Changed ${Object.keys(input).join(', ') || 'nothing'} (waiting for approval${before?.status === 'approved' ? ': the approved version stays in force until this is approved' : ''})`;
+  } else if (action === 'submit') {
+    r = submitBudget(tenant.tenantId, id, by);
+    summary = 'Sent for approval';
+  } else if (action === 'retire' || action === 'unretire') {
+    r = retireBudget(tenant.tenantId, id, by, action === 'unretire');
+    summary = action === 'retire' ? 'Retired' : 'Back, waiting for approval';
+  } else if (action === 'approve') return { ok: false, error: 'A person approves a budget, on the Budgets page. Send it for approval instead.' };
+  else if (action === 'delete') return { ok: false, error: 'Budgets are never removed (their history is the record of what was allowed). Retire it instead.' };
+  else return { ok: false, error: `Unknown change "${action}" for a budget: create, edit, submit, retire or unretire.` };
+  if (!r.ok || !r.budget) return { ok: false, error: r.error };
+  const change = logChange(tenant.tenantId, { tab, itemId: r.budget.id, itemName: r.budget.name, by, action, summary: r.warnings?.length ? `${summary}. ${r.warnings.join(' ')}` : summary, before, after: r.budget });
+  return { ok: true, change };
 }
 
 /** Undoes one change (or this tab's last): the item goes back to its before. Refused if it has changed since. */

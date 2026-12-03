@@ -5,6 +5,7 @@
 // A Claude tool-use loop, streamed. Each turn starts from the chat's text history (not the previous turns' tool
 // blocks), so a long chat stays cheap; every query, chart and draft is kept on the chat for the screen.
 import { REFRESH_EVERY, cohortTrend, cohortsFor, isWritingSql, refreshOf, type Cohort } from '../cohorts';
+import { budgetDetail, budgetStatusOf, budgetsPage, inForce, spendSlice, statusFor, type Budget } from '../budgets';
 import { eventsWithStats } from '../eventLibrary';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -240,6 +241,31 @@ export const ANALYST_TOOLS = [
   { name: 'size_cohort', description: "A cohort's size now, its query (with '{{ASOF}}' for the data's last day), and any part of its description the data can't check. Give its id.", input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'cohort_trend', description: "A cohort's size on each of the last 91 days (its query run as of each day). Give its id.", input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   {
+    name: 'get_budget',
+    description: "One budget in full: its terms (and the approved version in force, if a newer one waits), how it stands (spent, disbursed, left, % used, projected by its end, the day it runs out at the current rate, alerts crossed), its spend day by day (cumulative, against the straight line to its amount), the offers and benefits that used it, the journeys and campaigns that gave those offers, and the other budgets in force. Give its id.",
+    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  },
+  {
+    name: 'budget_spend',
+    description: "What rewards cost for any slice: within the bank, a portfolio (credit_card or casa) or a program (a product id), optionally one offer, benefit, journey or campaign (item: its id), over dates, grouped by day, week, month, product, portfolio or item. Spent is net of clawbacks; disbursed is what was posted.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        level: { type: 'string', enum: ['bank', 'portfolio', 'program'] },
+        ref: { type: 'string', description: 'portfolio: credit_card or casa · program: the product id' },
+        item: { type: 'string', description: 'An offer or benefit id, or a journey or campaign id (what it gave)' },
+        from: { type: 'string', description: 'YYYY-MM-DD' },
+        to: { type: 'string', description: 'YYYY-MM-DD (default: the data\'s last day)' },
+        by: { type: 'string', enum: ['day', 'week', 'month', 'product', 'portfolio', 'item', 'none'] },
+      },
+    },
+  },
+  {
+    name: 'budget_headroom',
+    description: "What is left under every budget in force that an offer, benefit, journey or campaign (item: its id) or a product (product: its id) falls under, its own cap included, and which is tightest. Status spent means new issuing has stopped under it.",
+    input_schema: { type: 'object', properties: { item: { type: 'string' }, product: { type: 'string' } } },
+  },
+  {
     name: 'size_eligibility',
     description: 'How many of the bank\'s customers an offering\'s eligibility picks: its English turned into SQL on the bank\'s data when it was saved (with the query, and any part the data can\'t check). Give the offering id.',
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
@@ -274,6 +300,7 @@ export const TOOLSETS: Record<Tab, string[]> = {
   catalogue: ['list_items', 'get_item', ...DATA, ...OPS],
   events: ['list_items', 'get_item', ...DATA, ...OPS],
   cohorts: ['list_items', 'get_item', ...DATA, 'size_cohort', 'cohort_trend', ...OPS],
+  budgets: ['list_items', 'get_item', ...DATA, 'get_budget', 'budget_spend', 'budget_headroom', ...OPS],
   links: ['list_items', 'get_item', 'check_links', 'run_sql_query', 'get_table_schema', ...OPS],
   knowledge: ['list_items', 'get_item', 'read_document', 'find_conflicts', ...OPS],
 };
@@ -379,7 +406,7 @@ function getItem(env: TurnEnv, id: string): unknown {
  * undo of its own add, or restoring a version).
  */
 const CATALOGUE_ADMIN = 'Retiring or removing a product is done by an admin, by hand on the Accounts & cards page (each product\'s ⋯ menu), not by the agent. Tell the person to do it there.';
-const agentName = (tab: Tab) => `${{ offerings: 'Cross-sell catalogue', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards', events: 'Events', cohorts: 'Cohorts' }[tab as 'offerings'] ?? tab} agent`;
+const agentName = (tab: Tab) => `${{ offerings: 'Cross-sell catalogue', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards', events: 'Events', cohorts: 'Cohorts', budgets: 'Budgets' }[tab as 'offerings'] ?? tab} agent`;
 const card = (c: Change, used?: string[]): ChangeCard => ({ id: c.id, tab: c.tab, itemId: c.itemId, itemName: c.itemName, summary: c.summary, before: c.before, after: c.after, ...(used?.length ? { usedBy: used } : {}) });
 
 async function* runTool(env: TurnEnv, name: string, input: Record<string, unknown>): AsyncGenerator<AnalystEvent, string> {
@@ -492,6 +519,23 @@ async function* runTool(env: TurnEnv, name: string, input: Record<string, unknow
       const daily = cohortTrend(env.tenant.tenantId, c);
       return JSON.stringify(daily ? { name: c.name, daily } : { name: c.name, note: 'Its day-by-day size is being worked out now (about a minute or two). Ask again shortly.' });
     }
+    case 'get_budget': {
+      const b = budgetsPage(env.tenant).budgets.find((x) => x.id === s(input.id));
+      if (!b) return `No budget "${s(input.id)}". Use list_items.`;
+      const t = inForce(b as Budget);
+      const detail = t ? budgetDetail(env.tenant, t) : null;
+      const daily = detail?.daily ?? [];
+      // Weekly points keep it short; the last day is always there.
+      const sampled = daily.filter((_, i) => i % 7 === 0 || i === daily.length - 1);
+      return JSON.stringify({ ...b, spendByDay: sampled, usedBy: detail?.top ?? [], givenBy: detail?.givers ?? [], others: t ? statusFor(env.tenant, b.level === 'program' ? [b.ref] : [], null).all.filter((x) => x.id !== b.id) : [] }).slice(0, 30_000);
+    }
+    case 'budget_spend':
+      return JSON.stringify(spendSlice(env.tenant, { level: (s(input.level) || undefined) as 'bank' | undefined, ref: s(input.ref), item: s(input.item) || undefined, from: s(input.from) || undefined, to: s(input.to) || undefined, by: (s(input.by) || 'none') as 'none' }));
+    case 'budget_headroom': {
+      if (s(input.item)) return JSON.stringify(budgetStatusOf(env.tenant.tenantId, s(input.item)));
+      if (s(input.product)) return JSON.stringify(statusFor(env.tenant, [s(input.product)], null));
+      return 'Give an item id or a product id.';
+    }
     case 'size_eligibility':
       return JSON.stringify(sizeEligibility(env.tenant.tenantId, String(input.id ?? '')));
     case 'make_change': {
@@ -546,10 +590,11 @@ async function* runTool(env: TurnEnv, name: string, input: Record<string, unknow
 }
 
 /** An Ops tab's item in full: what it is, what uses it, and (knowledge) how it shipped. */
-function getOpsDetail(env: TurnEnv, tab: 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events' | 'cohorts', id: string): unknown {
+function getOpsDetail(env: TurnEnv, tab: 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events' | 'cohorts' | 'budgets', id: string): unknown {
   const item = getOpsItem(env.tenant, tab, id);
   if (!item) return { error: `No item "${id}". Use list_items for this tab's ids.` };
   const versions = versionsOf(env.tenant.tenantId, tab, id).length;
+  if (tab === 'budgets') return { ...(budgetsPage(env.tenant).budgets.find((b) => b.id === id) ?? item), versions };
   if (tab === 'cohorts') {
     const c = item as Cohort;
     return { ...c, writingQuery: isWritingSql(env.tenant.tenantId, id), usedBy: opsUsedBy(env.tenant, tab, id), versions };

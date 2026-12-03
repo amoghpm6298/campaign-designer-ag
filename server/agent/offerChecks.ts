@@ -5,6 +5,7 @@ import type { CampaignContext, CampaignObject } from './types';
 import type { BpStep } from '../blueprint';
 import type { TenantConfig } from '../tenants';
 import { walkSteps } from './stepIds';
+import { budgetStatusOf, scopeBudgetStatus } from '../budgets';
 import { coversScope, offersFor, qualifyingShare, validFor, fitsLines, lineOfIncentive } from '../incentives';
 import { LINE_ITEM } from '../productLines';
 import { logosFor, scopeText } from '../logos';
@@ -49,6 +50,14 @@ export function offerProblems(campaign: CampaignObject, context: CampaignContext
         problems.push(`${step}: "${s.incentive}" is not an offer on this bank's menu. Use an id from list_incentives, or remove the offer.`);
         return;
       }
+      // Budgets (2026-12-03): an offer under a spent budget can't be given (new issuing has stopped).
+      if (tenant?.tenantId) {
+        const b = budgetStatusOf(tenant.tenantId, inc.id);
+        if (b.status === 'spent') {
+          const gone = [b.own, ...b.all].find((l) => l && l.health === 'spent');
+          problems.push(`${step}: "${inc.label}" can't be given: ${gone?.level === 'item' ? 'its own budget' : `the budget "${gone?.name}"`} is spent, so new issuing has stopped under it. Choose another offer from list_incentives, or remove it.`);
+        }
+      }
       if (!validFor(inc, campaign.schedule, todayIST())) problems.push(`${step}: the offer "${inc.label}" isn't valid for the campaign's dates (${inc.validFrom} to ${inc.joinBy ? `${inc.joinBy}, the last day it can be given so each customer gets the full ${inc.trigger.withinDays} days` : inc.validTo}) or is paused. Choose another offer or change the dates.`);
       if (inc.startsOn === 'opt_in' && !/opt[\s-]?in/i.test(String(s.cta ?? ''))) problems.push(`${step}: "${inc.label}" is an opt-in offer: customers earn it only after they opt in. Make this message's call to action an opt-in ("Opt in now").`);
       if (!fitsLines(inc, campaign.scope)) problems.push(`${step}: the offer "${inc.label}" is a ${LINE_ITEM[lineOfIncentive(inc)]} offer; this ${campaign.kind === 'flow' ? 'flow' : 'campaign'} is for ${scopeText(campaign.scope, logosFor(tenant as never))}. Choose an offer for its products, or remove it.`);
@@ -92,6 +101,12 @@ export function offerProblems(campaign: CampaignObject, context: CampaignContext
     problems.push('The campaign uses offers but the manager\'s speed vs spend appetite isn\'t on file (brief topic "Spend"). Ask them, or note your assumption ("cheapest first").');
   // The final budget pass: the estimated cost must fit the budget; the cap protects the max.
   if (cost.mode === 'totals' && cost.budgetCap != null && cost.total.expected > cost.budgetCap) problems.push(budgetPass(cost));
+  // And it must fit what is left in the bank, portfolio and program budgets above it.
+  if (cost.mode === 'totals' && tenant?.tenantId) {
+    const above = scopeBudgetStatus(tenant.tenantId, campaign.scope).tightest;
+    if (above && cost.total.expected > Math.max(0, above.remaining))
+      problems.push(`BUDGET HEADROOM: the offers' estimated cost is ${inr(cost.total.expected)}, more than the ${inr(Math.max(0, above.remaining))} left in "${above.name}" (${above.scope}, ${above.from} to ${above.to}). Cut offers to fit it (cheapest change first, as in a budget pass), and say so in the Offers and budget section of your campaign strategy.`);
+  }
   return { problems, cost };
 }
 

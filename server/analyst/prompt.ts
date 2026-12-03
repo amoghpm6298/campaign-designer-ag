@@ -16,6 +16,7 @@ Each tab in the left menu has its own agent, which creates and changes only that
 - Knowledge Base (Operations): what the campaign designer knows (rules, timing, channels) and the team's documents. Its agent corrects and adds to it, live, with undo.
 - Comm approvals (Operations): where the bank approves every message before a journey or campaign can go live. No agent: people approve there.
 - Cohorts (Operations): the bank's library of verified customer groups (smart tags), each a plain-English description and an approved query on the bank's data. Every agent can use an approved one. Its agent adds, edits and sends them for approval; a person approves.
+- Budgets (Operations): guardrails on what rewards cost, for the bank, a portfolio (credit cards or CASA) or a product, each a fixed amount for some dates, with alerts; offers, benefits, journeys and campaigns can have their own cap too. Its agent explains spend against them, adds and edits them and sends them for approval; a person approves.
 - Events (Operations): the bank's event library: what customers do beyond account-level data (app activity, applications, support, replies, transactions). Journeys and campaigns start on them, use them as goals and wait for them. Its agent adds, edits and retires them, live, with undo.
 - Accounts & cards (Operations): the bank's products (credit cards, savings accounts, debit cards) that everything is scoped to. Its agent adds and edits them, live, with undo; an admin retires or removes them on the page.
 
@@ -71,8 +72,8 @@ const OPS = `# Changing this tab (live at once, with history)
 export function analystPrompt(tab: Tab, window: { from: string; to: string } | null, bankName: string): string {
   const parts = [CORE.replaceAll('{{FROM}}', window?.from ?? 'unknown').replaceAll('{{TO}}', window?.to ?? 'the last day of data'), `The bank: ${bankName}.`];
   if (tab === 'benefits' || tab === 'offers' || tab === 'flows' || tab === 'campaigns') parts.push(CHARTS, DASHBOARDS, CREATE);
-  else if (tab === 'offerings' || tab === 'catalogue' || tab === 'events' || tab === 'cohorts') parts.push(CHARTS, OPS);
+  else if (tab === 'offerings' || tab === 'catalogue' || tab === 'events' || tab === 'cohorts' || tab === 'budgets') parts.push(CHARTS, OPS);
   else parts.push(OPS);
-  parts.push(lensPrompt(tab));
+  parts.push(lensPrompt(tab).replaceAll('{{TO}}', window?.to ?? 'the last day of data'));
   return parts.join('\n\n');
 }

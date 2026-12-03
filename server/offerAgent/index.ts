@@ -9,6 +9,7 @@ import { moduleOn, resolveTenant, type TenantConfig } from '../tenants';
 import { lineOf, logosFor, parseScope, scopeText, type Logo, type Scope } from '../logos';
 import { incentivesFor, kindOfIncentive, saveAgentDraft, type Incentive } from '../incentives';
 import { cohortBrief, cohortDetail, findCohorts, liveCohorts } from '../cohorts';
+import { statusFor } from '../budgets';
 // The copied agent is plain JS.
 // @ts-expect-error untyped JS module
 import { chatTurn, transcript, readiness, detailsMissing } from './agent.js';
@@ -24,7 +25,7 @@ type Spec = Record<string, any>;
 interface ChatOffer {
   id: string;
   spec: Spec;
-  details?: { customerLine?: string; terms?: string; earnsOn?: string; maxCostPerCustomer?: number };
+  details?: { customerLine?: string; terms?: string; earnsOn?: string; maxCostPerCustomer?: number; budgetCap?: number };
   replaces?: string;
   incentiveId?: string;
 }
@@ -217,6 +218,7 @@ export function specToIncentive(o: ChatOffer, t: TenantConfig, chatId: string, k
     ...(own && joinBy(s) ? { joinBy: joinBy(s) as string } : {}),
     terms: d.terms ?? '',
     offerLine: d.customerLine ?? '',
+    ...(Number(d.budgetCap) > 0 ? { budgetCap: Number(d.budgetCap) } : {}),
     status: 'draft',
     scope: scopeOfPrograms(s.programs ?? [], logos),
     ...(line !== 'credit_card' ? { line } : {}),
@@ -297,6 +299,13 @@ export async function* offerTurn(tenantId: string, chatId: string | null, text: 
     cohorts: () => liveCohorts(t.tenantId).map(cohortBrief),
     findCohorts: async (q: string) => (await findCohorts(t.tenantId, q)).map(cohortBrief),
     cohortDetail: (id: string) => cohortDetail(t.tenantId, id),
+    // The budgets an offer falls under (2026-12-03): its own cap and the bank, portfolio and program budgets over its programs.
+    budgets: (spec: { name?: string; programType?: string; programs?: string[] }, cap: number | undefined, incentiveId?: string) => {
+      const of = programsOfType(t, spec?.programType);
+      const sc = scopeOfPrograms(spec?.programs ?? [], of);
+      const products = 'logos' in sc ? sc.logos : of.map((l) => l.logo_id);
+      return statusFor(t, products, Number(cap) > 0 ? { name: String(spec?.name ?? 'This offer'), cap: Number(cap) } : null, incentiveId);
+    },
     setup: setupFor(t),
     existing: () => incentivesFor(t).filter((i) => kindOfIncentive(i) === (s!.kind ?? 'offer')),
     cardsText: (sc: Scope | undefined) => scopeText(sc ?? { all: true }, logos),

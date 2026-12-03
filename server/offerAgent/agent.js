@@ -65,6 +65,7 @@ list_existing_offers shows what is already on this tab. To change one, call base
 
 # Rules
 - Customer eligibility: who may earn it beyond holding the product. Use the bank's approved cohorts (list_cohorts), in customerEligibility.cohorts as [{id, rule: "IN" | "NOT_IN"}]: IN = only customers in it, NOT_IN = leave them out. Only when the manager asks for a group; never invent one. If no cohort fits, say a new one can be added and approved on the Cohorts page.
+- Budget: ask once whether it should have its own budget (optional: a rupee total over its life, set_offer_details budgetCap; once spent, new issuing stops). Before you summarise it for saving, call check_budgets and say in one line what is left in the tightest budget it falls under. If one is spent or runs out before the offer ends, say so plainly: the offer won't be issued to those customers once it is.
 - You can't make anything live, pause or delete anything. Only the manager can, with the buttons on the offer's page. If asked, say so plainly and point there.
 - Issuer, programs, reward currency and funding account come from this bank's setup (the tools) - never invent them.
 - Savings rules: never reward taking money out of an account, never ask someone with a low balance to move money, and say a reactivation is free. Debit cards: UPI and ATM withdrawals are not debit card purchases.
@@ -96,6 +97,11 @@ const TOOLS = [
     name: "get_cohort_detail",
     description: "One Certified Cohort in full: how many customers, its size a week for the last 90 days, what the data can't check, its query and who approved it. Give its id.",
     input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
+  {
+    name: "check_budgets",
+    description: "The budgets the ACTIVE offer falls under, as of the data's last day: its own budget (if set) and every bank, portfolio (credit cards or CASA) and program budget in force over its programs, each with what is allowed, spent, left and when it runs out at the current rate. Status spent = new issuing has stopped under it.",
+    input_schema: { type: "object", properties: {} },
   },
   {
     name: "list_reward_currencies",
@@ -172,7 +178,7 @@ const TOOLS = [
   {
     name: "set_offer_details",
     description:
-      "What the page needs beyond the configuration, for the ACTIVE offer: customerLine (the exact line customers read: at most 160 characters, no link), terms (full terms in plain words), and maxCostPerCustomer (rupees: the most one customer can cost the bank; needed when there is no usage cap). Send only what changes.",
+      "What the page needs beyond the configuration, for the ACTIVE offer: customerLine (the exact line customers read: at most 160 characters, no link), terms (full terms in plain words), maxCostPerCustomer (rupees: the most one customer can cost the bank; needed when there is no usage cap) and budgetCap (optional: rupees, the most it may cost the bank over its life; once spent, new issuing stops; 0 removes it). Send only what changes.",
     input_schema: {
       type: "object",
       properties: {
@@ -180,6 +186,7 @@ const TOOLS = [
         terms: { type: "string" },
         earnsOn: { type: "string", description: "What it earns on, in a few plain words, when only some spends count: \"dining\", \"fuel\", \"Swiggy and Zomato\"." },
         maxCostPerCustomer: { type: "number" },
+        budgetCap: { type: "number", description: "Optional: its own budget in rupees over its life. 0 removes it." },
       },
     },
   },
@@ -247,6 +254,11 @@ async function runTool(name, input, session, ctx) {
     case "list_cohorts": {
       const list = ctx.cohorts ? ctx.cohorts() : [];
       return list.length ? { cohorts: list } : { cohorts: [], note: "No approved cohorts for this bank yet. They are added and approved on the Cohorts page." };
+    }
+    case "check_budgets": {
+      const o = activeOffer(session);
+      if (!ctx.budgets) return { note: "Budgets can't be read for this bank." };
+      return ctx.budgets(o.spec, o.details?.budgetCap, o.incentiveId);
     }
     case "list_reward_currencies":
       return { currencies: ctx.setup.rewardCurrencies };
@@ -362,6 +374,12 @@ async function runTool(name, input, session, ctx) {
       if (input.terms != null) d.terms = String(input.terms).trim();
       if (input.earnsOn != null) d.earnsOn = String(input.earnsOn).trim();
       if (input.maxCostPerCustomer != null) d.maxCostPerCustomer = Number(input.maxCostPerCustomer);
+      if (input.budgetCap != null) {
+        const cap = Number(input.budgetCap);
+        if (!(cap >= 0)) throw new Error("A budget is in rupees: a number, or 0 to remove it.");
+        if (cap > 0) d.budgetCap = Math.round(cap);
+        else delete d.budgetCap;
+      }
       o.details = d;
       session.updatedAt = new Date().toISOString();
       return specView(o);

@@ -16,7 +16,7 @@ const OPEN_KEY = 'se.agentSidebar.open';
 /** The Ops tabs: their agents change things live, and have no dashboards. */
 /** A drafted item's kind in the manager's words: an always-on flow is a journey (2026-12-02). */
 const kindWord = (k: string) => (k === 'flow' ? 'journey' : k);
-const OPS_TABS = new Set<Tab>(['offerings', 'links', 'knowledge', 'catalogue', 'events', 'cohorts']);
+const OPS_TABS = new Set<Tab>(['offerings', 'links', 'knowledge', 'catalogue', 'events', 'cohorts', 'budgets']);
 const lastChatKey = (tenantId: string, tab: Tab) => `se.agentSidebar.chat.${tenantId}.${tab}`;
 const read = (k: string) => {
   try {
@@ -309,7 +309,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
         {!messages.length && !busy && (
           <div className="ag-empty">
             <b>Ask anything about your {noun}.</b>
-            <p>{tab === 'cohorts' ? 'Ask it to add a cohort from a description, check its size or trend, or send one for approval. A person approves cohorts on this page.' : tab === 'catalogue' ? 'Ask it to add a product or change one. Changes go live at once, and every one can be undone. Deactivating a product is done on the page, from its ⋯ menu.' : OPS_TABS.has(tab) ? 'Ask it to add, change or retire anything here. Changes go live at once, and every one can be undone.' : "How they're doing, what they cost, who uses them, what to try next. It can also build a dashboard, or draft a new one for you to approve."}</p>
+            <p>{tab === 'budgets' ? 'Ask why a budget is where it is, what to cut when one is at risk, or to add a budget from a sentence. A person approves budgets on this page.' : tab === 'cohorts' ? 'Ask it to add a cohort from a description, check its size or trend, or send one for approval. A person approves cohorts on this page.' : tab === 'catalogue' ? 'Ask it to add a product or change one. Changes go live at once, and every one can be undone. Deactivating a product is done on the page, from its ⋯ menu.' : OPS_TABS.has(tab) ? 'Ask it to add, change or retire anything here. Changes go live at once, and every one can be undone.' : "How they're doing, what they cost, who uses them, what to try next. It can also build a dashboard, or draft a new one for you to approve."}</p>
             <div className="ag-starters">
               {starters.map((s) => (
                 <button key={s} onClick={() => void send(s)}>

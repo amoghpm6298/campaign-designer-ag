@@ -51,6 +51,8 @@ export interface Incentive {
   cost: { perRedemption?: number; ratePct?: number; capPerCustomer?: number; interestDiscountPctPa?: number; feeByCardType?: Record<string, number>; bonusBps?: number };
   /** The most one customer can cost the bank, for ordering the menu. */
   maxCostPerCustomer: number;
+  /** Its own budget (₹, over its whole life; optional): once spent, new issuing stops (server/budgets.ts). */
+  budgetCap?: number | null;
   /** Product eligibility it depends on: set by the bank's policy, never granted by a campaign. */
   requires: SignalCondition[];
   /** Who the offer is meant for, beyond what it requires. */
@@ -565,6 +567,7 @@ export function checkIncentive(input: Partial<Incentive>, signals: Signal[]): { 
       ...(input.scope ? { scope: input.scope } : {}),
       ...(line !== 'credit_card' ? { line } : {}),
       ...(input.kind === 'cvp' || input.kind === 'offer' ? { kind: input.kind } : {}),
+      ...(Number(input.budgetCap) > 0 ? { budgetCap: Math.round(Number(input.budgetCap)) } : {}),
     },
   };
 }
@@ -594,6 +597,18 @@ export function setIncentiveDisplay(tenant: MenuTenant, id: string, display: Rec
   if (!cur) return { ok: false, error: `No offer "${id}".` };
   const spec = { ...(cur.spec ?? {}), display: { ...((cur.spec as { display?: object } | undefined)?.display ?? {}), ...display } };
   writeMenu(tenant.tenantId, menu.map((i) => (i.id === id ? { ...i, spec } : i)), dir);
+  return { ok: true };
+}
+
+/**
+ * Sets or clears an offer or benefit's own budget (₹ over its life; server/budgets.ts). A cap only ever limits spend,
+ * so it takes effect at once, without a new approval. Never touches anything else.
+ */
+export function setIncentiveBudgetCap(tenant: MenuTenant, id: string, cap: number | null, dir = incentivesDir()): { ok: boolean; error?: string } {
+  const menu = incentivesFor(tenant, dir);
+  if (!menu.some((i) => i.id === id)) return { ok: false, error: `No offer "${id}".` };
+  if (cap != null && !(Number(cap) > 0)) return { ok: false, error: 'A budget is in rupees and more than zero. Leave it empty for none.' };
+  writeMenu(tenant.tenantId, menu.map((i) => (i.id === id ? { ...i, budgetCap: cap == null ? null : Math.round(Number(cap)) } : i)), dir);
   return { ok: true };
 }
 

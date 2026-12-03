@@ -6,6 +6,7 @@
 // The engine's real input format isn't fixed yet; this list is the contract
 // until it is, and the one place to change when it is. Reasoning never goes
 // to the engine.
+import { scopeBudgetStatus } from './budgets';
 import { liveCohort } from './cohorts';
 import { eligibilityText, productEligibility, productsFor } from './products';
 import type { CampaignObject } from './agent/types';
@@ -85,11 +86,13 @@ export function toEngineCampaign(c: CampaignObject, tenant: Pick<TenantConfig, '
   buckets.forEach((b) => collect(b.journey));
   const eeJourney = ee?.approach === 'journey' ? exportSteps(ee.journey, problems, 'Everyone else') : [];
   collect(eeJourney);
+  const budgetsOver = tenant ? scopeBudgetStatus(tenant.tenantId, c.scope).all.map((b) => ({ id: b.id, name: b.name, level: b.level, scope: b.scope, amount: b.amount, from: b.from, to: b.to })) : [];
   const menu = incentivesFor(tenant);
   const offers = [...used].map((id) => {
     const i = menu.find((m) => m.id === id);
     if (!i) problems.push(`Offer "${id}" is not on the bank's menu.`);
-    return i ? { id: i.id, label: i.label, offerLine: i.offerLine, terms: i.terms, trigger: i.trigger, requires: i.requires, eligibility: i.eligibility, checkedByTheEngineOnly: i.unmatchedCriteria } : { id };
+    // Its own cap (₹, over its life): once spent, the engine stops issuing it.
+    return i ? { id: i.id, label: i.label, offerLine: i.offerLine, terms: i.terms, trigger: i.trigger, requires: i.requires, eligibility: i.eligibility, checkedByTheEngineOnly: i.unmatchedCriteria, ...(Number(i.budgetCap) > 0 ? { budgetCap: Number(i.budgetCap) } : {}) } : { id };
   });
   // Products named in a rule ({entity: "Product"}): the engine gets each one's eligibility, as English and as the
   // query generated from it (server/productEligibility.ts). One not checked on the data blocks the export.
@@ -135,6 +138,9 @@ export function toEngineCampaign(c: CampaignObject, tenant: Pick<TenantConfig, '
       ...(c.maxAttempts ? { maxAttempts: c.maxAttempts } : {}),
       ...(c.afterJourney ? { afterJourney: c.afterJourney } : {}),
       ...(typeof c.budgetCap === 'number' ? { budgetCap: c.budgetCap } : {}),
+      // The bank, portfolio and program budgets in force over its products (server/budgets.ts): the engine stops
+      // issuing offers to customers of a product whose budget is spent.
+      ...(tenant && budgetsOver.length ? { budgets: budgetsOver } : {}),
       buckets,
       everyoneElse: ee ? { approach: ee.approach, ...(ee.approach === 'journey' ? { journey: eeJourney } : {}) } : null,
       offers,

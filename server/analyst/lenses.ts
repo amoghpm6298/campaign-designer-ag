@@ -1,6 +1,7 @@
 // What each tab's agent looks at: its items, and a short prompt module saying what they are and how to read their
 // results. One engine (loop.ts), four lenses.
 import { REFRESH_EVERY, cohortsFor, refreshOf } from '../cohorts';
+import { budgetsPage } from '../budgets';
 import { eventsWithStats } from '../eventLibrary';
 import { listCampaigns } from '../campaignFiles';
 import { incentivesFor, kindOfIncentive } from '../incentives';
@@ -11,10 +12,10 @@ import { productsFor } from '../products';
 import { listLinks } from '../links';
 import { knowledgeFor } from '../knowledgeOverrides';
 
-export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events' | 'cohorts';
-export const TABS: Tab[] = ['benefits', 'offers', 'flows', 'campaigns', 'offerings', 'links', 'knowledge', 'catalogue', 'events', 'cohorts'];
+export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events' | 'cohorts' | 'budgets';
+export const TABS: Tab[] = ['benefits', 'offers', 'flows', 'campaigns', 'offerings', 'links', 'knowledge', 'catalogue', 'events', 'cohorts', 'budgets'];
 /** The Ops tabs: changes go live at once, kept with their history (server/analyst/changes.ts). */
-export const OPS_TABS = ['offerings', 'links', 'knowledge', 'catalogue', 'events', 'cohorts'] as const;
+export const OPS_TABS = ['offerings', 'links', 'knowledge', 'catalogue', 'events', 'cohorts', 'budgets'] as const;
 export const isOpsTab = (t: Tab): t is (typeof OPS_TABS)[number] => (OPS_TABS as readonly string[]).includes(t);
 export const isTab = (v: unknown): v is Tab => typeof v === 'string' && (TABS as string[]).includes(v);
 
@@ -61,6 +62,23 @@ export function itemsFor(tab: Tab, tenant: TenantConfig): ItemSummary[] {
       detail: `${l.tier}${l.network ? `, ${l.network}` : ''}; ${(l.cards ?? 0).toLocaleString('en-IN')} held`,
       updatedAt: '',
     }));
+  if (tab === 'budgets') {
+    const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+    const HEALTH = { on_track: 'on track', at_risk: 'at risk (runs out before its end at the current rate)', spent: 'SPENT: new issuing has stopped under it', not_started: 'not started' } as const;
+    return budgetsPage(tenant).budgets.map((b) => {
+      const f = b.inForce;
+      const v = f?.view;
+      return {
+        id: b.id,
+        name: b.name,
+        status: `${b.status === 'pending' ? 'pending approval' : b.status === 'approved' ? (b.view?.phase === 'ended' ? 'expired' : 'active') : b.status === 'retired' ? 'expired (retired)' : b.status}${b.approved ? ' (an approved version is in force)' : ''}`,
+        cards: `${b.level}: ${b.scopeName}`,
+        dates: `${b.from} to ${b.to}`,
+        detail: `${inr(b.amount)}${f && v ? `. In force: ${inr(f.amount)}, ${v.phase}; spent ${inr(v.spent)} (${v.used}%), ${inr(v.remaining)} left, projected ${inr(v.projected)} by ${f.to}${v.runsOutOn ? `, runs out ${v.runsOutOn}` : ''}; ${HEALTH[v.health]}${v.crossed.length ? `; alerts crossed: ${v.crossed.map((c) => `${c.at}% on ${c.on}`).join(', ')}` : ''}` : '. Not in force yet.'}`,
+        updatedAt: b.updatedAt,
+      };
+    });
+  }
   if (tab === 'cohorts')
     return cohortsFor(tenant.tenantId).map((c) => ({ id: c.id, name: c.name, status: `${c.status}${c.approved ? ' (an approved version is in use)' : ''}, refreshes ${REFRESH_EVERY[refreshOf(c)].label}`, cards: '', dates: c.countAsOf ? `count as of ${c.countAsOf}` : '', detail: `${c.description}${c.count != null ? ` ${c.count.toLocaleString('en-IN')} customers.` : c.error ? ` ${c.error}` : ' Its query is being written.'}`, updatedAt: c.updatedAt }));
   if (tab === 'events') {
@@ -152,6 +170,32 @@ as a group's rule, the offer and benefit agent as customer eligibility.
 - size_cohort gives the count, the query and the refresh; cohort_trend its size on each of the last 91 days.
 - Cohorts are never removed (journeys, campaigns and offers refer to them by id): retire one so nothing new uses it.
 - A cohort is a live rule: its members change with the data. Write descriptions precisely: amounts, periods, exclusions.`,
+  budgets: `# This tab: Budgets
+Guardrails on what rewards cost the bank, at four levels:
+1. An offer, benefit, journey or campaign's own cap: set during its setup, shown here read-only.
+2. Program: one product (a credit card, a savings account variant, a debit card): ref is its id from Accounts & cards.
+3. Portfolio: credit_card (Credit cards) or casa (savings accounts and debit cards together).
+4. Bank: the whole bank (ref '').
+- A budget (levels 2-4) is a fixed amount in rupees for a date range, with alert thresholds (% used, default 50, 80,
+  100). A scope can have several (an annual one and a festive-month one): spend must fit every one in force.
+- Spent = what customers earned, offers and benefits, net of clawbacks, by the day earned; disbursed = what has been
+  posted. "Today" is the data's last day ({{TO}}). Projected = spent + the last 4 weeks' daily rate × days left.
+- When a budget is spent, new issuing stops under it: journeys and campaigns stop giving its offers and opt-ins close;
+  offers already given keep paying, and benefits keep running (every holder was promised them).
+- Statuses: pending approval, active (approved and in its dates), expired (its dates have passed, or retired). No drafts:
+  adding one (make_change create with fields {name, level, ref, amount (₹), from, to (YYYY-MM-DD), alerts ([50, 80,
+  100])}) sends it straight for approval. A person approves it on this page, never you. Editing an approved one makes a
+  new version waiting for approval; the approved version stays in force until then. Never deleted: retire one instead.
+- Set one up from the person's words. If they leave out dates or alerts, propose them (the current quarter, 50/80/100)
+  in your answer and create it; they can change it before approving.
+- A program or portfolio budget bigger than what the budget above it has left gets a warning (make_change says so):
+  pass it on.
+- get_budget: one budget's daily spend, what used it (offers, benefits, and the journeys and campaigns that gave
+  offers) and the other budgets in force. budget_spend: spend by any slice (bank, portfolio, product, item; day, week or
+  month) over any dates. budget_headroom: what is left under every budget an item or product falls under.
+- Why a budget is where it is: name what drives it (top items with their share), the rate, and when it runs out.
+- What to cut when one is at risk: the items costing the most for the least (their results are on the Offers and
+  Benefits pages). You don't pause or change offers, benefits, journeys or campaigns: name them, and say where to change them.`,
   events: `# This tab: Events
 The bank's event library: what customers do that the bank tells us about, beyond account-level data. In the app (logins, pages viewed), on applications (started, abandoned at a step, submitted), with customer support, in reply to our messages, offers viewed, and every card and debit card transaction. Journeys and campaigns can START the moment one happens, use one as their goal, or wait for one.
 - Account-level facts (accounts opened, salary credits, autopay set up, FDs, cards activated) are not events: they flow in as the bank's data and are read from their own tables. They can still be a goal, measured from that data. If asked to add one as an event, say so plainly.
@@ -176,6 +220,7 @@ export const STARTERS: Record<Tab, string[]> = {
   offerings: ['Add a travel insurance offering for frequent travellers', 'How many customers qualify for the fixed deposit?', 'What changed on this tab this week?'],
   links: ['Which links would block a send?', 'Which links get the most clicks?', 'Add a link to the EMI conversion page'],
   catalogue: ['Which products have the most customers?', 'Add a Family savings account with a ₹25,000 minimum balance', 'What changed on this tab recently?'],
+  budgets: ['Which budgets are at risk, and why?', 'What is driving the Marquee budget?', 'Add a ₹50 lakh budget for ACE for June 2026'],
   cohorts: ['Add a cohort: cardholders with no spend in the last 90 days', 'Which cohorts are waiting for approval?', 'How has the high spenders cohort changed this quarter?'],
   events: ['How many customers abandoned a personal loan application, and at which step?', 'Which card declines could a message have prevented?', 'Add a Home Loan Application Abandoned event'],
   knowledge: ['Are any notes contradicting each other?', 'Add a definition: dormant means no card spend in 90 days', 'What did the team change recently?'],

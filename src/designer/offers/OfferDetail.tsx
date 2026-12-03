@@ -9,6 +9,7 @@ import { AgentStar } from '../analyst/AgentStar';
 import { apiUrl } from '../api';
 import { AppPreview } from './AppPreview';
 import { LANE, offerSetup, type SetupValue } from '../../data/offerSetup';
+import { ItemBudget } from '../ItemBudget';
 import { fmtDate } from '../time';
 import { IncentiveOverview } from './IncentiveOverview';
 import type { Offer } from '../OffersView';
@@ -345,6 +346,15 @@ export function OfferDetail(props: {
             <section className="od-step">
               <span className="od-step-mark" aria-hidden="true">
                 {setup.steps.length + 1}
+              </span>
+              <header className="od-step-head">
+                <h2>Budget</h2>
+              </header>
+              <ItemBudget tenantId={props.tenantId} id={o.id} editable noun={o.kind === 'cvp' ? 'benefit' : 'offer'} />
+            </section>
+            <section className="od-step">
+              <span className="od-step-mark" aria-hidden="true">
+                {setup.steps.length + 2}
               </span>
               <header className="od-step-head">
                 <h2>Used in</h2>

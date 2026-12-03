@@ -5,6 +5,7 @@
 // come from the server's cost calculator (code, never the AI). The manager can
 // change the designer's estimates on an offer message and the spending cap
 // here; those are direct edits, worked out again with no agent involved.
+import { ItemBudget } from '../ItemBudget';
 import { useState } from 'react';
 import { Gift } from 'lucide-react';
 import type { CostLineView, CostReportView, FunnelStepView } from './api';
@@ -209,7 +210,7 @@ function OfferFunnel({ l }: { l: CostLineView }) {
   );
 }
 
-export function CostPanel({ report, focusBucket, locked, onDirect, onClose }: { report: CostReportView; focusBucket?: string | null; locked: boolean; onDirect: (op: DirectOp) => Promise<{ ok: boolean; error?: string }>; onClose: () => void }) {
+export function CostPanel({ report, focusBucket, locked, onDirect, onClose, budgetOf }: { report: CostReportView; focusBucket?: string | null; locked: boolean; budgetOf?: { tenantId: string; id: string; noun: string }; onDirect: (op: DirectOp) => Promise<{ ok: boolean; error?: string }>; onClose: () => void }) {
   const [cap, setCap] = useState(report.budgetCap != null ? String(report.budgetCap) : '');
   const [msg, setMsg] = useState<string | null>(null);
   const [only, setOnly] = useState<string | null>(focusBucket ?? null);
@@ -251,6 +252,12 @@ export function CostPanel({ report, focusBucket, locked, onDirect, onClose }: { 
           {report.budgetCap != null && t.expected > report.budgetCap && <div className="cv-cost-warn">The estimated cost is over the cap. Ask the designer to cut offers to fit.</div>}
         </div>
         {msg && <div className="cv-muted">{msg}</div>}
+        {budgetOf && (
+          <div className="cv-budgets">
+            <b>Budgets it falls under</b>
+            <ItemBudget tenantId={budgetOf.tenantId} id={budgetOf.id} editable={false} noun={budgetOf.noun} />
+          </div>
+        )}
         {report.notes.map((n) => (
           <div key={n} className="cv-muted">
             {n}

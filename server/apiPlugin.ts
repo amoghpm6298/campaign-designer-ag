@@ -846,6 +846,83 @@ export function agentApiPlugin(): Plugin {
               return send(res, 400, { error: (e as Error).message });
             }
           }
+          // Budgets (2026-12-03): the page, one budget's day-by-day spend, and changes by hand (approval is a person's).
+          if (url === '/api/budgets' && req.method === 'GET') {
+            const B = await load('budgets.ts');
+            const T = await load('tenants.ts');
+            const tenant = (T.resolveTenant as (id: string) => unknown)(new URL(req.url ?? '', 'http://x').searchParams.get('tenantId') ?? '');
+            if (!tenant) return send(res, 404, { error: 'Unknown bank.' });
+            try {
+              return send(res, 200, (B.budgetsPage as (t: unknown) => unknown)(tenant));
+            } catch (e) {
+              return send(res, 400, { error: (e as Error).message });
+            }
+          }
+          if (url === '/api/budgets/detail' && req.method === 'GET') {
+            const B = await load('budgets.ts');
+            const T = await load('tenants.ts');
+            const q = new URL(req.url ?? '', 'http://x').searchParams;
+            const tenant = (T.resolveTenant as (id: string) => { tenantId: string } | null)(q.get('tenantId') ?? '');
+            if (!tenant) return send(res, 404, { error: 'Unknown bank.' });
+            const b = (B.budgetsFor as (t: string) => { id: string }[])(tenant.tenantId).find((x) => x.id === q.get('id'));
+            if (!b) return send(res, 404, { error: 'No such budget.' });
+            return send(res, 200, (B.budgetDetail as (t: unknown, b: unknown) => unknown)(tenant, b));
+          }
+          // An offer, benefit, journey or campaign's own cap and the budgets above it: its Setup and the designer read this.
+          if (url === '/api/budgets/item' && req.method === 'GET') {
+            const B = await load('budgets.ts');
+            const q = new URL(req.url ?? '', 'http://x').searchParams;
+            try {
+              return send(res, 200, (B.budgetStatusOf as (t: string, id: string) => unknown)(q.get('tenantId') ?? '', q.get('id') ?? ''));
+            } catch (e) {
+              return send(res, 400, { error: (e as Error).message });
+            }
+          }
+          if (url === '/api/budgets/cap' && req.method === 'POST') {
+            const I = await load('incentives.ts');
+            const T = await load('tenants.ts');
+            const body = (await readBody(req)) as { tenantId?: string; id?: string; cap?: number | null };
+            const tenant = (T.resolveTenant as (id: string) => unknown)(String(body.tenantId ?? ''));
+            if (!tenant) return send(res, 404, { ok: false, error: 'Unknown bank.' });
+            const id = String(body.id ?? '');
+            const cap = body.cap == null || (body.cap as unknown) === '' ? null : Number(body.cap);
+            // A journey or campaign: its own budgetCap, unless it has been submitted (then it is locked).
+            if (!(I.incentivesFor as (t: unknown) => { id: string }[])(tenant).some((i) => i.id === id)) {
+              const F = await load('campaignFiles.ts');
+              const c = (F.loadStores as (id: string) => { campaign: Record<string, unknown> | null }).call(null, id).campaign;
+              if (!c || !(F.listCampaigns as (t: string) => { sessionId: string }[])(String(body.tenantId)).some((x) => x.sessionId === id)) return send(res, 404, { ok: false, error: 'No such offer, journey or campaign.' });
+              if ((F.loadSubmission as (id: string) => unknown)(id)) return send(res, 400, { ok: false, error: F.LOCKED });
+              if (cap != null && !(cap > 0)) return send(res, 400, { ok: false, error: 'A budget is in rupees and more than zero. Leave it empty for none.' });
+              (F.saveCampaignObject as (id: string, t: string, c: unknown) => void)(id, String(body.tenantId), { ...c, budgetCap: cap == null ? null : Math.round(cap) });
+              return send(res, 200, { ok: true });
+            }
+            const out = (I.setIncentiveBudgetCap as (t: unknown, id: string, cap: number | null) => { ok: boolean; error?: string })(tenant, id, cap);
+            return send(res, out.ok ? 200 : 400, out);
+          }
+          if ((url === '/api/budgets' || url === '/api/budgets/action') && req.method === 'POST') {
+            const B = await load('budgets.ts');
+            const C = await load('analyst/changes.ts');
+            const T = await load('tenants.ts');
+            const body = (await readBody(req)) as { tenantId?: string; budget?: { id?: string }; id?: string; action?: string };
+            const tenantId = String(body.tenantId ?? '');
+            const tenant = (T.resolveTenant as (id: string) => unknown)(tenantId);
+            if (!tenant) return send(res, 404, { ok: false, error: 'Unknown bank.' });
+            const by = 'You, on the page';
+            const id = String((url === '/api/budgets' ? body.budget?.id : body.id) ?? '');
+            const before = id ? (B.budgetsFor as (t: string) => { id: string }[])(tenantId).find((x) => x.id === id) ?? null : null;
+            try {
+              let out: { ok: boolean; budget?: { id: string } };
+              if (url === '/api/budgets') out = (B.saveBudget as (t: unknown, i: unknown, by: string) => typeof out)(tenant, body.budget ?? {}, by);
+              else if (body.action === 'submit') out = (B.submitBudget as (t: string, id: string, by: string) => typeof out)(tenantId, id, by);
+              else if (body.action === 'approve') out = (B.approveBudget as (t: string, id: string, by: string) => typeof out)(tenantId, id, by);
+              else if (body.action === 'retire' || body.action === 'unretire') out = (B.retireBudget as (t: string, id: string, by: string, back: boolean) => typeof out)(tenantId, id, by, body.action === 'unretire');
+              else return send(res, 400, { ok: false, error: 'Unknown action.' });
+              if (out.ok && out.budget) (C.logHandChange as (t: string, tab: string, id: string, b: unknown) => void)(tenantId, 'budgets', out.budget.id, before);
+              return send(res, out.ok ? 200 : 400, out);
+            } catch (e) {
+              return send(res, 400, { ok: false, error: (e as Error).message });
+            }
+          }
           if ((url === '/api/cohorts' || url === '/api/cohorts/action') && req.method === 'POST') {
             const K = await load('cohorts.ts');
             const C = await load('analyst/changes.ts');
