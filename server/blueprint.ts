@@ -254,6 +254,8 @@ export const EXIT_OUTCOME_LABEL: Record<ExitOutcome, string> = {
 /** One ANDed entity block, as Entry · Audience and an Audience-rule condition take it. */
 export interface BpAudienceGroup {
   entity: string;
+  /** Product only: "eligible for this cross-sell product" (its English eligibility, run on the bank's data). */
+  product?: string;
   conditions?: BpCondition[];
   /** Transaction only: how far back to look. */
   lookbackDays?: number;
@@ -733,6 +735,8 @@ export interface BuildOptions {
   resolvedSends?: Record<string, { account?: string; templateId?: string }>;
   /** The bank's signals menu (server/signals.ts): what a "Signal" rule group may reference. */
   signals?: Signal[];
+  /** The bank's live cross-sell product ids: what a "Product" rule group may reference. */
+  products?: string[];
   /** The bank's events and data outcomes by category (server/eventLibrary.ts): what an entry, goal or wait may name. */
   events?: Record<string, { events: string[] }>;
 }
@@ -852,7 +856,16 @@ function buildInner(bp: CampaignBlueprint, opts: BuildOptions, availableChannels
       });
       if (ok.length) signalGroups.push({ entity: 'Signal', conditions: ok });
     });
-    groups = (groups ?? []).filter((g) => g?.entity !== 'Signal');
+    // PRODUCT GROUPS (2026-12-03): "eligible for this product", by its id. Checked against the bank's products when
+    // the build is given them; kept as-is (the engine runs the product's eligibility query). Sizing: server/agent/autoSize.ts.
+    (groups ?? []).forEach((g, i) => {
+      if (g?.entity !== 'Product') return;
+      const id = String(g.product ?? '');
+      if (!id) return void issues.push({ path: `${path}[${i}]`, problem: 'A Product block needs product: the id of a cross-sell product (list_products).' });
+      if (opts.products && !opts.products.includes(id)) return void issues.push({ path: `${path}[${i}]`, problem: `"${id}" is not a live product in the bank's cross-sell catalogue. Use an id from list_products.` });
+      signalGroups.push({ entity: 'Product', product: id });
+    });
+    groups = (groups ?? []).filter((g) => g?.entity !== 'Signal' && g?.entity !== 'Product');
     for (const g of groups ?? []) {
       if (g && typeof g.entity === 'string' && !ELIGIBILITY_META[g.entity as keyof typeof ELIGIBILITY_META]) {
         issues.push({ path, problem: `"${g.entity}" is not a real entity. Known: ${Object.keys(ELIGIBILITY_META).join(', ')}, Signal` });

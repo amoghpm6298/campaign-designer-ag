@@ -515,3 +515,22 @@ latest message for that reason.
   A dashboard re-runs on open only when its numbers are over a day old (a re-run is ~10 s: SQL + an AI summary).
   After start-up the server also loads every module a route uses, so the first click after a deploy isn't cold.
 - Accounts & cards: Benefits lines align with Fees and Rewards. "Fund new accounts" is "First deposit activation".
+
+## Cross-sell eligibility: English in, a checked query out (2026-12-03)
+Modelled on the propensity agent's cross-sell (`eligibility_code` written from English), with its gaps closed.
+A product is name, what it is, who it is for, and who is eligible (`eligibility_text`), all in English, plus its page
+from Links and which tab it is on (`line`). The signal-rule builder and the include / leave-out lists are gone from
+the page; older products' lines read as one text (`eligibilityText`).
+- `server/productEligibility.ts`: Sonnet turns the English into one SQLite query on the bank's warehouse (given the
+  schema with example values and the data's as-of date), plus `notChecked` (parts no field can check, in the English's
+  words). The query is run before it is kept: a failure, nobody or everyone is refused, with one retry. Stored in
+  `data/products/<tenant>-eligibility.json` with its count and a hash of the English: a changed English has no check
+  until it is generated again (after every save, in the background). Fails closed: no query, nobody counted.
+- The designer: `list_products` (English, eligible count, what the data can't check), and the rule block
+  `{entity: "Product", product: <id>}` in a bucket or entry rule, ANDed with Signal blocks, sized from the product's
+  query (`autoSize.ts`). The pitch check (`productChecks.ts`) counts the group's eligible share from the same query.
+  The engine export carries `productRules` (English + query); one without a query blocks it.
+- Page agent: `make_change` takes `eligibility_text`; `size_eligibility(id)` shows the count, the query and what
+  couldn't be checked.
+- `scripts/compile-eligibility.ts` converts existing products (one Sonnet call each: COSTS MONEY; run once on prod
+  with Nimit's yes, ~50 calls). Tests never call the model (`VITEST` guard).

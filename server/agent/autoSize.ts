@@ -16,17 +16,29 @@ import { holdersSql, scopeContext } from '../logos';
 import { countCustomers, warehouseAvailable, warehouseSchema } from '../warehouse';
 import { bucketContext, type BucketView } from '../../src/designer/v2/contextView';
 import { addContext } from './state';
+import { productEligibility, productsFor } from '../products';
 
 /** The sizing entry for the whole target: everyone the campaign reaches (its buckets, plus everyone else when they get a journey). */
 export const TARGET_ID = '__target';
 
-type Group = { entity?: string; conditions?: { attribute?: string; operator?: string; value?: string }[] };
+type Group = { entity?: string; product?: string; conditions?: { attribute?: string; operator?: string; value?: string }[] };
 
-/** The SQL for a set of Signal-only rule groups (ANDed), or null when any part isn't a signal condition. */
-function rulesSql(groups: Group[] | undefined, signals: Signal[], ctx: SignalContext = {}): string[] | null {
+/**
+ * The SQL for a set of rule groups (ANDed): signal conditions, and "eligible for a product" (its eligibility query,
+ * generated from its English: server/productEligibility.ts). Null when any part can't be written as SQL (a product
+ * whose eligibility hasn't been checked yet fails closed: the bucket isn't sized). A product's query reads today's
+ * data, so it is the same on every day of the trend.
+ */
+function rulesSql(groups: Group[] | undefined, signals: Signal[], ctx: SignalContext = {}, productSql: (id: string) => string | null = () => null): string[] | null {
   if (!groups?.length) return null;
   const out: string[] = [];
   for (const g of groups) {
+    if (g.entity === 'Product') {
+      const sql = g.product ? productSql(g.product) : null;
+      if (!sql) return null;
+      out.push(sql);
+      continue;
+    }
     if (g.entity !== 'Signal' || !g.conditions?.length) return null;
     for (const c of g.conditions) {
       const sql = conditionSql(signals, c, ctx);
@@ -54,14 +66,19 @@ export interface SizingPlan {
  * The sizing queries for a campaign, as of the data's last day or a past day (`asOf`, for the trend).
  * A bucket with its own saved query is used as it is today (it can't be replayed for a past day).
  */
-export function sizingPlan(c: CampaignObject, tenant: Pick<TenantConfig, 'warehouse'> | null, views: Record<string, BucketView>, asOf?: string): SizingPlan | null {
+export function sizingPlan(c: CampaignObject, tenant: (Pick<TenantConfig, 'warehouse'> & { tenantId?: string }) | null, views: Record<string, BucketView>, asOf?: string): SizingPlan | null {
   const bank = tenant?.warehouse?.bank;
   if (!bank || !warehouseAvailable(bank)) return null;
   const signals = signalsFor(tenant);
+  const products = tenant?.tenantId ? productsFor(tenant as Pick<TenantConfig, 'tenantId' | 'warehouse'>) : [];
+  const productSql = (id: string) => {
+    const p = products.find((x) => x.product_id === id);
+    return p ? (productEligibility(tenant as Pick<TenantConfig, 'tenantId' | 'warehouse'>, p)?.sql ?? null) : null;
+  };
   const ctx = scopeContext(c.scope, asOf);
   const tables = warehouseSchema(bank).tables;
   // The eligible population: the entry's own signal rule if it has one, else active customers; within the scope.
-  const entryConds = rulesSql((c.entry as { groups?: Group[] } | null)?.groups, signals, ctx);
+  const entryConds = rulesSql((c.entry as { groups?: Group[] } | null)?.groups, signals, ctx, productSql);
   const inScope = tables.some((t) => t.table === 'cards') ? [`customer_id IN (${holdersSql(c.scope, asOf)})`] : [];
   const hasActive = tables.find((t) => t.table === 'customers')?.columns.some((col) => col.name === 'is_active');
   // Never messaged, so never counted: the do-not-contact and NPA lists (the campaign's guardrails).
@@ -72,7 +89,7 @@ export function sizingPlan(c: CampaignObject, tenant: Pick<TenantConfig, 'wareho
   const buckets: SizingPlan['buckets'] = [];
   let blocked: string | null = null;
   for (const b of [...c.buckets].sort((x, y) => x.priority - y.priority)) {
-    const conds = rulesSql(b.rule as Group[], signals, ctx);
+    const conds = rulesSql(b.rule as Group[], signals, ctx, productSql);
     if (conds && !blocked) {
       const w = [...conds.map((q) => `customer_id IN (${q})`), ...earlier.map((q) => `customer_id NOT IN (${q})`)].join(' AND ');
       const sql = `SELECT customer_id FROM (${base}) WHERE ${w}`;
@@ -100,7 +117,7 @@ export function entryWords(c: CampaignObject, tenant: Pick<TenantConfig, 'wareho
 }
 
 /** Sizes every bucket the app can (signal rules), filing new sizing only when the query changed. Returns notes for the build report. */
-export function autoSizeBuckets(state: AgentState, tenant: Pick<TenantConfig, 'warehouse'> | null): { state: AgentState; notes: string[] } {
+export function autoSizeBuckets(state: AgentState, tenant: (Pick<TenantConfig, 'warehouse'> & { tenantId?: string }) | null): { state: AgentState; notes: string[] } {
   const bank = tenant?.warehouse?.bank;
   if (!bank || !warehouseAvailable(bank)) return { state, notes: [] };
   const views = bucketContext(state.context.entries);
@@ -118,7 +135,7 @@ export function autoSizeBuckets(state: AgentState, tenant: Pick<TenantConfig, 'w
   };
   for (const b of plan.buckets) {
     if (!b.own && b.sql) size(b.id, b.sql, `Sized by the app from the bucket's rule (first match wins).`, `Bucket "${b.name}"`);
-    else if (!b.sql) notes.push(`Bucket "${b.name}" isn't sized: its rule isn't written in signals. Rewrite it in signals (list_signals), or ask_data with sizeBucket "${b.id}".`);
+    else if (!b.sql) notes.push(`Bucket "${b.name}" isn't sized: its rule isn't written in signals or products, or names a product whose eligibility isn't checked on the data yet. Rewrite it in signals (list_signals) or products (list_products), or ask_data with sizeBucket "${b.id}".`);
   }
   if (plan.blocked) notes.push(`Buckets after "${plan.blocked}" can't be sized exactly until it is (first match wins).`);
   // The totals for the canvas: everyone it reaches, and everyone else (in the target, in no bucket).

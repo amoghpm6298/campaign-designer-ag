@@ -1,3 +1,6 @@
+// The Cross-sell catalogue (was Products / Offerings): what the bank sells to existing customers. Each product is what
+// it is, who it is for, and who is eligible, all in English (Nimit, 2026-12-03): the eligibility is turned into a
+// query on the bank's data after each save (server/productEligibility.ts), shown here with the count it found.
 // Products: what the bank wants to sell (Smart Engage 2.0), next to Offers.
 // An offer is a reward on the current card; a product is a different thing to
 // sell: a card upgrade, a loan on the card, insurance. Product campaigns
@@ -16,11 +19,6 @@ import { getFresh, peek } from './swr';
 import './offers.css';
 
 type ProductType = 'card' | 'loan' | 'fd' | 'rd' | 'sweep' | 'account' | 'insurance' | 'other';
-interface Cond {
-  attribute?: string;
-  operator?: string;
-  value?: string;
-}
 /**
  * The product type an offering is for: set on it (line), else read from what it is. Deposits, sweep and account
  * upgrades are savings; cards, card loans and card insurance are credit cards.
@@ -41,22 +39,18 @@ export interface Product {
   product_type: ProductType;
   description: string;
   target_audience_description: string;
-  eligibility_rules: { include: string[]; exclude: string[] };
-  eligibility: Cond[];
+  /** Who is eligible, in English: the source the check on the data is generated from. */
+  eligibility_text?: string;
   link: string;
   status: 'live' | 'paused' | 'retired';
   updatedAt?: string;
-}
-interface SignalInfo {
-  key: string;
-  label: string;
-  type: string;
-  values?: string[];
-  operators: string[];
+  /** From the server: the generated check for the current English, and whether one is being made now. */
+  check?: { sql?: string; count?: number; total?: number; notChecked?: string[]; error?: string; at?: string } | null;
+  checking?: boolean;
 }
 
 const TYPE: Record<ProductType, string> = { card: 'Card', loan: 'Loan', fd: 'Fixed deposit', rd: 'Recurring deposit', sweep: 'Auto-sweep', account: 'Savings account', insurance: 'Insurance', other: 'Other' };
-const blank = (): Product => ({ product_id: '', product_name: '', product_type: 'card', description: '', target_audience_description: '', eligibility_rules: { include: [], exclude: [] }, eligibility: [], link: '', status: 'live' });
+const blank = (line: OfferingLine): Product => ({ line, product_id: '', product_name: '', product_type: 'other', description: '', target_audience_description: '', eligibility_text: '', link: '', status: 'live' });
 
 async function post(path: string, body: unknown): Promise<{ ok: boolean; error?: string; problems?: string[] }> {
   const res = await fetch(apiUrl(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -67,7 +61,6 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
   const keptProducts = tenant ? peek<{ products?: Product[] }>(`/api/products?tenantId=${encodeURIComponent(tenant.tenantId)}`)?.products : undefined;
   const [products, setProducts] = useState<Product[]>(() => keptProducts ?? []);
   const [links, setLinks] = useState<BankLink[]>(() => (tenant && peekLinks(tenant.tenantId)) || []);
-  const [signals, setSignals] = useState<SignalInfo[]>([]);
   const [loading, setLoading] = useState(!keptProducts);
   const [lineTab, setLineTab] = useState<OfferingLine>('credit_card');
   const [editing, setEditing] = useState<{ product: Product; isNew: boolean } | null>(null);
@@ -96,16 +89,19 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
     setEditing(null);
     reload();
     fetchLinks(tenantId).then(setLinks).catch(() => setLinks([]));
-    fetch(apiUrl(`/api/signals?tenantId=${encodeURIComponent(tenantId)}`))
-      .then((x) => x.json())
-      .then((r: { signals?: SignalInfo[] }) => setSignals(r.signals ?? []))
-      .catch(() => setSignals([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
+  // While a product's eligibility is being checked on the data, look again every few seconds.
+  const checking = products.some((p) => p.checking);
+  useEffect(() => {
+    if (!checking) return;
+    const t = setInterval(() => void reload(), 4000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checking, tenantId]);
+  const [showSql, setShowSql] = useState<string | null>(null);
 
-  const sigLabel = useMemo(() => new Map(signals.map((s) => [s.key, s.label])), [signals]);
   const linkLabel = useMemo(() => new Map(links.map((l) => [l.ref, l])), [links]);
-  const condText = (c: Cond) => (c.operator === 'Is' ? `${sigLabel.get(c.attribute ?? '') ?? c.attribute}: ${c.value === 'true' ? 'yes' : 'no'}` : `${sigLabel.get(c.attribute ?? '') ?? c.attribute} ${String(c.operator ?? '').toLowerCase()} ${c.value}`);
 
   if (!tenant) return null;
   const sorted = [...products].sort((a, b) => (a.status === b.status ? 0 : a.status === 'live' ? -1 : 1));
@@ -133,7 +129,7 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
         <div>
           <h1>Cross-sell catalogue</h1>
         </div>
-        <button className="of-create hf-cta" onClick={() => open(blank(), true)}>
+        <button className="of-create hf-cta" onClick={() => open(blank(lineTab), true)}>
           Add product
         </button>
       </div>
@@ -143,7 +139,6 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
           key={editing.isNew ? 'new' : editing.product.product_id}
           draft={editing.product}
           isNew={editing.isNew}
-          signals={signals}
           links={links.filter((l) => l.status === 'active')}
           problems={problems}
           saving={saving}
@@ -189,7 +184,7 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
                 <div className="of-title">
                   <b>{p.product_name}</b>
                   <code>{p.product_id}</code>
-                  <span className="of-state pr-type">{TYPE[p.product_type]}</span>
+                  {p.product_type !== 'other' && <span className="of-state pr-type">{TYPE[p.product_type]}</span>}
                   {p.status === 'paused' && <span className="of-state">Paused</span>}
                   {p.status === 'retired' && <span className="of-state">Retired</span>}
                 </div>
@@ -217,25 +212,27 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
                     )}
                   </dd>
                 </div>
-                <div>
+                <div className="wide">
                   <dt>Eligibility</dt>
                   <dd>
-                    {p.eligibility_rules.include.map((t, i) => (
-                      <span key={`i${i}`} className="of-cond">
-                        Includes: {t}
+                    <p className="pr-elig">{p.eligibility_text || 'Not written yet.'}</p>
+                    {/* The English run on the bank's data: the count it found, and the query behind it. */}
+                    {p.checking ? (
+                      <span className="pr-check busy">Checking on the bank’s data…</span>
+                    ) : p.check?.sql ? (
+                      <span className="pr-check ok">
+                        {(p.check.count ?? 0).toLocaleString('en-IN')} customers eligible on the bank’s data
+                        <button className="pr-sql-btn" onClick={() => setShowSql(showSql === p.product_id ? null : p.product_id)}>
+                          {showSql === p.product_id ? 'Hide SQL' : 'Show SQL'}
+                        </button>
                       </span>
-                    ))}
-                    {p.eligibility_rules.exclude.map((t, i) => (
-                      <span key={`x${i}`} className="of-cond">
-                        Leaves out: {t}
-                      </span>
-                    ))}
-                    {p.eligibility.map((c, i) => (
-                      <span key={`c${i}`} className="of-cond">
-                        Checked: {condText(c)}
-                      </span>
-                    ))}
-                    {!p.eligibility.length && !p.eligibility_rules.include.length && 'Any customer'}
+                    ) : p.check?.error ? (
+                      <span className="pr-check bad">{p.check.error}</span>
+                    ) : (
+                      <span className="pr-check">Not checked on the bank’s data yet.</span>
+                    )}
+                    {!!p.check?.notChecked?.length && <span className="pr-check warn">Couldn’t check on the data: {p.check.notChecked.join('; ')}</span>}
+                    {showSql === p.product_id && p.check?.sql && <pre className="pr-sql">{p.check.sql}</pre>}
                   </dd>
                 </div>
               </dl>
@@ -251,7 +248,6 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
 function ProductForm(props: {
   draft: Product;
   isNew: boolean;
-  signals: SignalInfo[];
   links: BankLink[];
   problems: string[];
   saving: boolean;
@@ -259,13 +255,12 @@ function ProductForm(props: {
   onCancel: () => void;
   onSave: () => void;
 }) {
-  const { draft: p, isNew, signals, links, problems, saving, onChange, onCancel, onSave } = props;
+  const { draft: p, isNew, links, problems, saving, onChange, onCancel, onSave } = props;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, []);
   const set = (patch: Partial<Product>) => onChange({ ...p, ...patch });
-  const setCond = (i: number, patch: Cond) => set({ eligibility: p.eligibility.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
   return (
     <div ref={ref} className="kl-form of-form">
       <div className="kl-grid">
@@ -279,11 +274,11 @@ function ProductForm(props: {
           <span className="kl-hint">{isNew ? 'Lower-case, set once. Campaigns refer to the product by this.' : 'Set when the offering was created; it never changes.'}</span>
         </label>
         <label>
-          Type
-          <select value={p.product_type} onChange={(e) => set({ product_type: e.target.value as ProductType })}>
-            {(Object.keys(TYPE) as ProductType[]).map((t) => (
-              <option key={t} value={t}>
-                {TYPE[t]}
+          For
+          <select value={offeringLine(p)} onChange={(e) => set({ line: e.target.value as OfferingLine })}>
+            {LINE_TABS.map((t) => (
+              <option key={t.line} value={t.line}>
+                {t.title}
               </option>
             ))}
           </select>
@@ -308,52 +303,11 @@ function ProductForm(props: {
           Target audience
           <input value={p.target_audience_description} placeholder="Customers whose top spend is travel." onChange={(e) => set({ target_audience_description: e.target.value })} />
         </label>
-        <label>
-          Includes (one per line)
-          <textarea rows={2} value={p.eligibility_rules.include.join('\n')} onChange={(e) => set({ eligibility_rules: { ...p.eligibility_rules, include: e.target.value.split('\n') } })} />
+        <label className="wide">
+          Who is eligible
+          <textarea rows={3} value={p.eligibility_text ?? ''} placeholder="Savings customers with over ₹1 lakh that stayed in the account for 3 months and no FD with the bank. Leave out anyone below the minimum balance, or flagged NPA or fraud." onChange={(e) => set({ eligibility_text: e.target.value })} />
+          <span className="kl-hint">In plain English: who it includes and who it leaves out. After you save, it is turned into a check on the bank’s data and the number eligible shows on the card.</span>
         </label>
-        <label>
-          Leaves out (one per line)
-          <textarea rows={2} value={p.eligibility_rules.exclude.join('\n')} onChange={(e) => set({ eligibility_rules: { ...p.eligibility_rules, exclude: e.target.value.split('\n') } })} />
-        </label>
-        <div className="of-conds wide">
-          <span className="of-label">Checked on the bank’s data</span>
-          <span className="kl-hint">The same eligibility as rules on signals, so campaigns can count who qualifies. All must hold.</span>
-          {p.eligibility.map((c, i) => {
-            const s = signals.find((x) => x.key === c.attribute);
-            return (
-              <div key={i} className="of-cond-row">
-                <select aria-label="Signal" value={c.attribute ?? ''} onChange={(e) => setCond(i, { attribute: e.target.value, operator: signals.find((x) => x.key === e.target.value)?.operators[0], value: '' })}>
-                  <option value="">Choose a signal</option>
-                  {signals.map((x) => (
-                    <option key={x.key} value={x.key}>
-                      {x.label}
-                    </option>
-                  ))}
-                </select>
-                <select aria-label="Operator" value={c.operator ?? ''} onChange={(e) => setCond(i, { operator: e.target.value })}>
-                  {(s?.operators ?? []).map((o) => (
-                    <option key={o}>{o}</option>
-                  ))}
-                </select>
-                <input aria-label="Value" value={c.value ?? ''} list={s?.values?.length ? `pr-v-${s.key}` : undefined} onChange={(e) => setCond(i, { value: e.target.value })} />
-                {s?.values?.length ? (
-                  <datalist id={`pr-v-${s.key}`}>
-                    {s.values.map((v) => (
-                      <option key={v} value={v} />
-                    ))}
-                  </datalist>
-                ) : null}
-                <button className="of-x" aria-label="Remove" onClick={() => set({ eligibility: p.eligibility.filter((_, j) => j !== i) })}>
-                  ✕
-                </button>
-              </div>
-            );
-          })}
-          <button className="of-add" onClick={() => set({ eligibility: [...p.eligibility, { attribute: '', operator: '', value: '' }] })}>
-            + Add a rule
-          </button>
-        </div>
       </div>
       {problems.length > 0 && (
         <ul className="kl-error of-problems">

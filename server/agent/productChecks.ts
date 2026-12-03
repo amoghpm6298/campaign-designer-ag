@@ -8,8 +8,7 @@ import type { CampaignContext, CampaignObject } from './types';
 import type { BpStep } from '../blueprint';
 import type { TenantConfig } from '../tenants';
 import { bucketContext } from '../../src/designer/v2/contextView';
-import { eligibleShare, productsFor } from '../products';
-import { signalsFor } from '../signals';
+import { eligibleShare, productEligibility, productsFor } from '../products';
 import { warehouseAvailable } from '../warehouse';
 
 /** At least this share of a bucket must be eligible for the product it is pitched. */
@@ -29,7 +28,6 @@ export function productProblems(campaign: CampaignObject, context: CampaignConte
       problems.push(`This campaign sells a product: its goal is "${PRODUCT_GOAL.eventCategory} / ${PRODUCT_GOAL.eventType}" (edit_campaign), not "${campaign.goal.eventType}".`);
   }
   const bank = tenant?.warehouse?.bank && warehouseAvailable(tenant.warehouse.bank) ? tenant.warehouse.bank : null;
-  const signals = signalsFor(tenant);
   const views = bucketContext(context?.entries ?? []);
   const lanes = [
     ...campaign.buckets.map((b) => ({ id: b.id, name: `Bucket "${b.name}"`, journey: b.journey })),
@@ -60,7 +58,7 @@ export function productProblems(campaign: CampaignObject, context: CampaignConte
     const sql = views[lane.id]?.sql;
     const p = products.find((x) => used.has(x.product_id));
     if (p && bank && sql) {
-      const q = eligibleShare(bank, signals, sql, p);
+      const q = eligibleShare(bank, sql, tenant ? productEligibility(tenant, p)?.sql : null);
       if (!('error' in q) && q.size && q.eligible / q.size < MIN_ELIGIBLE_SHARE)
         problems.push(`${lane.name}: only ${q.eligible.toLocaleString('en-IN')} of ${q.size.toLocaleString('en-IN')} (${Math.round((100 * q.eligible) / q.size)}%) are eligible for "${p.product_name}". Narrow the bucket to those eligible, or choose another product.`);
     }

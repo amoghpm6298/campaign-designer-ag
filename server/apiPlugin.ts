@@ -830,7 +830,16 @@ export function agentApiPlugin(): Plugin {
             const P = await load('products.ts');
             const T = await load('tenants.ts');
             const tenantId = new URL(req.url ?? '', 'http://x').searchParams.get('tenantId') ?? '';
-            return send(res, 200, { products: (P.productsFor as (t: unknown) => unknown[])((T.resolveTenant as (id: string) => unknown)(tenantId)) });
+            const E = await load('productEligibility.ts');
+            const tenant = (T.resolveTenant as (id: string) => unknown)(tenantId);
+            // Each with its eligibility check on the data (the SQL generated from its English, its count), or whether
+            // one is being made now.
+            const list = (P.productsFor as (t: unknown) => { product_id: string }[])(tenant).map((p) => ({
+              ...p,
+              check: tenant ? (P.productEligibility as (t: unknown, p: unknown) => unknown)(tenant, p) : null,
+              checking: (E.isCompiling as (t: string, id: string) => boolean)(tenantId, p.product_id),
+            }));
+            return send(res, 200, { products: list });
           }
           if ((url === '/api/products' || url === '/api/products/status') && req.method === 'POST') {
             const P = await load('products.ts');

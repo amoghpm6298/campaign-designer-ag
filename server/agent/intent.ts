@@ -5,7 +5,6 @@
 import type { CampaignIntent, CampaignObject } from './types';
 import { CAMPAIGN_INTENTS } from './types';
 import { productsFor, productForAgent } from '../products';
-import { signalsFor } from '../signals';
 import type { TenantConfig } from '../tenants';
 import { linesOfScope, type ProductLine } from '../productLines';
 
@@ -128,7 +127,7 @@ export function intentBlock(c: CampaignObject, tenant: Pick<TenantConfig, 'tenan
   const lines = ['## What this campaign is for (chosen by the manager when creating it)', `- ${INTENT_LABEL[intent]}: ${GUIDE[intent]}`];
   if (intent === 'adoption') {
     const p = productsFor(tenant).find((x) => x.product_id === c.productId);
-    lines.push(p ? `- The product: ${JSON.stringify(productForAgent(p, signalsFor(tenant)))}` : `- The product "${c.productId ?? ''}" is not on the bank's product list: ask the manager which product (list_products).`);
+    lines.push(p ? `- The product: ${JSON.stringify(productForAgent(p, tenant))}` : `- The product "${c.productId ?? ''}" is not on the bank's product list: ask the manager which product (list_products).`);
   }
   return lines.join('\n');
 }

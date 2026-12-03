@@ -40,7 +40,13 @@ export function prefetchAll(tenantId: string): void {
       const list = await get<{ dashboards?: { id: string }[] }>(`/api/dashboards?tenantId=${t}&tab=${tab}`, true);
       for (const d of list?.dashboards ?? []) await get(`/api/dashboard?tenantId=${t}&tab=${tab}&id=${encodeURIComponent(d.id)}`);
     }
-    // 3. Every journey and campaign's page, and the Overview of those that have run.
+    // 3. The Overview of every live offer and benefit.
+    const offers = await get<{ incentives?: { id: string; status?: string }[] }>(`/api/incentives?tenantId=${t}`, true);
+    for (const o of offers?.incentives ?? []) {
+      if (running !== tenantId) return;
+      if (o.status !== 'draft') await get(`/api/incentives/overview?id=${encodeURIComponent(o.id)}&tenantId=${t}`);
+    }
+    // 4. Every journey and campaign's page, and the Overview of those that have run.
     const items = await get<{ campaigns?: { sessionId: string; state?: string }[] }>(`/api/campaigns?tenantId=${t}`, true);
     for (const c of items?.campaigns ?? []) {
       if (running !== tenantId) return;
@@ -48,12 +54,6 @@ export function prefetchAll(tenantId: string): void {
       // Item pages are big (50-180 KB each): memory only, so they never crowd the lists out of browser storage.
       await get(`/api/campaign?sessionId=${s}`, false, false);
       if (c.state && c.state !== 'draft') await get(`/api/campaign/overview?sessionId=${s}&tenantId=${t}`);
-    }
-    // 4. The Overview of every live offer and benefit.
-    const offers = await get<{ incentives?: { id: string; status?: string }[] }>(`/api/incentives?tenantId=${t}`, true);
-    for (const o of offers?.incentives ?? []) {
-      if (running !== tenantId) return;
-      if (o.status !== 'draft') await get(`/api/incentives/overview?id=${encodeURIComponent(o.id)}&tenantId=${t}`);
     }
   };
   // After the first page has drawn.

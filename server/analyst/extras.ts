@@ -5,8 +5,9 @@ import { resolveTenant, type TenantConfig } from '../tenants';
 import { warehousePath, runWithResults } from '../warehouse';
 import { ensureResults, resultsWindow, categoryOf, WINDOW_DAYS } from '../results/simulate';
 import { incentivesFor, kindOfIncentive, qualifyingShare, type Incentive, lineOfIncentive } from '../incentives';
-import { canonicalCondition, signalsFor, type SignalCondition } from '../signals';
-import { eligibleShare, productsFor, type Product } from '../products';
+import { signalsFor } from '../signals';
+import { productEligibility, productsFor } from '../products';
+import { isCompiling } from '../productEligibility';
 import { linkProblem, listLinks } from '../links';
 import { listCampaigns, loadStores } from '../campaignFiles';
 import { campaignCost } from '../costModel';
@@ -187,16 +188,19 @@ export function suggestConvert(tenantId: string) {
   return { campaigns: out, note: 'Clearly ahead = the gap is too big to be chance (95% confidence).' };
 }
 
-/** How many customers an offering's rule picks, out of all the bank's customers (cardholders and account holders alike since 2026-12-02). */
-export function sizeEligibility(tenantId: string, conditions: unknown[]) {
+/**
+ * How many customers an offering's eligibility picks, out of all the bank's customers: from the SQL generated from its
+ * English (server/productEligibility.ts), checked when it was saved. Says so when it isn't generated yet or failed.
+ */
+export function sizeEligibility(tenantId: string, productId: string) {
   const t = resolveTenant(tenantId);
-  const bank = t?.warehouse?.bank;
-  if (!t || !bank) return { error: "This bank's data isn't connected." };
-  const signals = signalsFor(t);
-  const eligibility = (conditions ?? []).map((c) => canonicalCondition(signals, c as SignalCondition));
-  const r = eligibleShare(bank, signals, 'SELECT DISTINCT customer_id FROM customers', { eligibility } as unknown as Product);
-  if ('error' in r) return r;
-  return { customers: r.size, qualify: r.eligible, qualifyPct: pct(r.eligible, r.size) };
+  if (!t) return { error: 'Unknown bank.' };
+  const p = productsFor(t).find((x) => x.product_id === productId);
+  if (!p) return { error: `No offering "${productId}".` };
+  const c = productEligibility(t, p);
+  if (!c) return { eligibility: p.eligibility_text, status: isCompiling(t.tenantId, p.product_id) ? 'Being checked on the data now; ask again in a minute.' : 'Not checked on the data yet.' };
+  if (c.error || c.count == null) return { eligibility: p.eligibility_text, error: c.error ?? 'Not checked.' };
+  return { eligibility: p.eligibility_text, customers: c.total, qualify: c.count, qualifyPct: pct(c.count, c.total ?? 0), ...(c.notChecked?.length ? { notCheckedOnData: c.notChecked } : {}), sql: c.sql };
 }
 
 /** Links that would block a send: used where they can't be (no short link for SMS, retired, wrong channel). */

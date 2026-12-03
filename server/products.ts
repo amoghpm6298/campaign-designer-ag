@@ -15,11 +15,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join, resolve } from 'node:path';
 import { campaignDir } from './campaignFiles';
 import type { TenantConfig } from './tenants';
-import { canonicalCondition, conditionSql, signalConditionProblem, signalConditionText, signalsFor, type Signal, type SignalCondition } from './signals';
+import type { SignalCondition } from './signals';
 import { runWarehouseQuery, warehouseAvailable } from './warehouse';
 import { listLinks } from './links';
 import { catalogueKey } from './logos';
 import { bankHasLine } from './productLines';
+import { currentCheck, scheduleCompile, type EligibilityCheck } from './productEligibility';
 
 /** What an offering is (rd, sweep and account added 2026-12-02 for savings customers: deposits, sweep, account upgrades and salary). */
 export type ProductType = 'card' | 'loan' | 'fd' | 'rd' | 'sweep' | 'account' | 'insurance' | 'other';
@@ -33,8 +34,13 @@ export interface Product {
   target_audience_description: string;
   /** Eligibility in plain words: who it includes and who it leaves out. */
   eligibility_rules: { include: string[]; exclude: string[] };
-  /** The same eligibility as conditions on the bank's signals, where they can say it (all must hold). */
+  /** The same eligibility as conditions on the bank's signals: the old shape, kept so older files read. Not used. */
   eligibility: SignalCondition[];
+  /**
+   * Who is eligible, in English (Nimit, 2026-12-03): the source of truth. Turned into SQL on the bank's data by
+   * server/productEligibility.ts and stored beside it. Older products have only eligibility_rules: read as text.
+   */
+  eligibility_text?: string;
   /** The product page: a reference into the bank's Links. */
   link: string;
   /** live: pitched · paused: kept, not pitched for now · retired: no longer offered (kept so old campaigns still make sense). */
@@ -278,18 +284,38 @@ function withSavings(tenant: BankTenant, list: Product[]): Product[] {
   return [...list, ...savingsList().filter((p) => !have.has(p.product_id)), ...(bankHasLine(catalogueKey(tenant as never), 'debit_card') ? debitList().filter((p) => !have.has(p.product_id)) : [])];
 }
 
+/** A product's eligibility in English: its own text, or (older products) its include / leave-out lines as one text. */
+export function eligibilityText(p: Pick<Product, 'eligibility_text' | 'eligibility_rules'>): string {
+  if (p.eligibility_text?.trim()) return p.eligibility_text.trim();
+  const inc = p.eligibility_rules?.include ?? [];
+  const exc = p.eligibility_rules?.exclude ?? [];
+  return [inc.length ? `${inc.join('. ')}.` : '', exc.length ? `Leave out: ${exc.map((x) => x.replace(/^./, (c) => c.toLowerCase())).join('; ')}.` : ''].filter(Boolean).join(' ');
+}
+const withText = (list: Product[]): Product[] => list.map((p) => ({ ...p, eligibility_text: eligibilityText(p) }));
+
+/** The generated check for a product's current English (its SQL and count), or null when there is none yet. */
+export function productEligibility(tenant: BankTenant, p: Product, dir = productsDir()): EligibilityCheck | null {
+  return currentCheck(dir, tenant.tenantId, p.product_id, eligibilityText(p));
+}
+
+/** Generates the check in the background if the English has none yet (or changed). */
+export function scheduleEligibility(tenant: BankTenant, p: Product, dir = productsDir()): void {
+  const text = eligibilityText(p);
+  if (text) scheduleCompile(tenant, dir, { product_id: p.product_id, product_name: p.product_name, text });
+}
+
 /** The bank's products, paused ones included. */
 export function productsFor(tenant: BankTenant | null | undefined, dir = productsDir()): Product[] {
-  if (!tenant?.tenantId) return startingList();
+  if (!tenant?.tenantId) return withText(startingList());
   const p = fileFor(tenant.tenantId, dir);
   if (existsSync(p)) {
     try {
-      return withSavings(tenant, JSON.parse(readFileSync(p, 'utf8')) as Product[]);
+      return withText(withSavings(tenant, JSON.parse(readFileSync(p, 'utf8')) as Product[]));
     } catch {
       /* a broken file falls back to the starting list */
     }
   }
-  return withSavings(tenant, startingList());
+  return withText(withSavings(tenant, startingList()));
 }
 
 function write(tenantId: string, list: Product[], dir: string): void {
@@ -303,7 +329,7 @@ function write(tenantId: string, list: Product[], dir: string): void {
 const ID = /^[a-z][a-z0-9_]{1,40}$/;
 
 /** Checks a product as ops entered it; returns it cleaned, or the problems in plain words. */
-export function checkProduct(input: Partial<Product>, signals: Signal[], linkRefs: string[]): { product?: Product; problems: string[] } {
+export function checkProduct(input: Partial<Product>, linkRefs: string[]): { product?: Product; problems: string[] } {
   const problems: string[] = [];
   const str = (v: unknown) => String(v ?? '').trim();
   const id = str(input.product_id);
@@ -315,16 +341,9 @@ export function checkProduct(input: Partial<Product>, signals: Signal[], linkRef
   const link = str(input.link);
   if (!link) problems.push('Choose the product page from Links.');
   else if (!linkRefs.includes(link)) problems.push(`There is no link "${link}". Add it in Links first.`);
-  const words = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
-  // A bank without data access has only journey signals: its eligibility rules are kept as written, but can't be checked.
-  const checkable = signals.some((x) => x.kind !== 'journey');
-  const eligibility = (Array.isArray(input.eligibility) ? input.eligibility : []).map((raw) => {
-    if (!checkable) return raw as SignalCondition;
-    const c = canonicalCondition(signals, raw as SignalCondition);
-    const p = signalConditionProblem(signals, c, 'eligibility');
-    if (p) problems.push(`Eligibility: ${p.replace(/ Use list_signals;.*$/, '')}`);
-    return c;
-  });
+  // Eligibility in English; the SQL is generated from it after the save (server/productEligibility.ts).
+  const text = str(input.eligibility_text) || eligibilityText({ eligibility_rules: input.eligibility_rules ?? { include: [], exclude: [] } });
+  if (!text) problems.push('Say who is eligible, in words (who it includes and who it leaves out).');
   if (problems.length) return { problems };
   return {
     problems,
@@ -334,8 +353,9 @@ export function checkProduct(input: Partial<Product>, signals: Signal[], linkRef
       product_type: type!,
       description: str(input.description),
       target_audience_description: str(input.target_audience_description),
-      eligibility_rules: { include: words(input.eligibility_rules?.include), exclude: words(input.eligibility_rules?.exclude) },
-      eligibility,
+      eligibility_rules: { include: [], exclude: [] },
+      eligibility: [],
+      eligibility_text: text,
       link,
       ...(input.line === 'credit_card' || input.line === 'savings' || input.line === 'debit_card' ? { line: input.line } : {}),
       status: input.status === 'paused' || input.status === 'retired' ? input.status : 'live',
@@ -345,11 +365,12 @@ export function checkProduct(input: Partial<Product>, signals: Signal[], linkRef
 
 /** Adds or changes a product. Its reference never changes once created. */
 export function saveProduct(tenant: BankTenant, input: Partial<Product>, by = 'ops', dir = productsDir()): { ok: boolean; error?: string; problems?: string[]; product?: Product } {
-  const { product, problems } = checkProduct(input, signalsFor(tenant), listLinks(tenant.tenantId).filter((l) => l.status === 'active').map((l) => l.ref));
+  const { product, problems } = checkProduct(input, listLinks(tenant.tenantId).filter((l) => l.status === 'active').map((l) => l.ref));
   if (!product) return { ok: false, error: problems[0], problems };
   const list = productsFor(tenant, dir);
   const saved: Product = { ...product, updatedAt: new Date().toISOString(), updatedBy: by };
   write(tenant.tenantId, list.some((x) => x.product_id === saved.product_id) ? list.map((x) => (x.product_id === saved.product_id ? saved : x)) : [...list, saved], dir);
+  scheduleEligibility(tenant, saved, dir);
   return { ok: true, product: saved };
 }
 
@@ -374,25 +395,31 @@ export function putProduct(tenant: BankTenant, p: Product, by = 'ops', dir = pro
   const list = productsFor(tenant, dir);
   const saved = { ...p, updatedAt: new Date().toISOString(), updatedBy: by };
   write(tenant.tenantId, list.some((x) => x.product_id === p.product_id) ? list.map((x) => (x.product_id === p.product_id ? saved : x)) : [...list, saved], dir);
+  scheduleEligibility(tenant, saved, dir);
 }
 
-/** The product as the designer sees it. */
-export const productForAgent = (p: Product, signals: Signal[]) => ({
-  id: p.product_id,
-  name: p.product_name,
-  type: p.product_type,
-  description: p.description,
-  targetAudience: p.target_audience_description,
-  include: p.eligibility_rules.include,
-  exclude: p.eligibility_rules.exclude,
-  eligibility: p.eligibility.map((c) => signalConditionText(signals, c)),
-  link: p.link,
-});
+/** The product as the designer sees it: its English, and how many customers its generated check selects. */
+export function productForAgent(p: Product, tenant: BankTenant | null) {
+  const c = tenant ? productEligibility(tenant, p) : null;
+  return {
+    id: p.product_id,
+    name: p.product_name,
+    type: p.product_type,
+    description: p.description,
+    targetAudience: p.target_audience_description,
+    eligibility: eligibilityText(p),
+    eligibleCustomers: c?.count ?? null,
+    ...(c?.notChecked?.length ? { notCheckedOnData: c.notChecked } : {}),
+    ...(!c ? { eligibilityCheck: 'not generated yet' } : c.error ? { eligibilityCheck: c.error } : {}),
+    link: p.link,
+  };
+}
 
-/** How many of a group's customers are eligible for a product (its signal conditions). Needs the warehouse. */
-export function eligibleShare(bank: string, signals: Signal[], groupSql: string, p: Product): { size: number; eligible: number } | { error: string } {
+/** How many of a group's customers are eligible for a product (its generated eligibility query). Needs the warehouse. */
+export function eligibleShare(bank: string, groupSql: string, eligibilitySql: string | null | undefined): { size: number; eligible: number } | { error: string } {
   if (!warehouseAvailable(bank)) return { error: 'No data access for this bank.' };
-  const conds = p.eligibility.map((c) => conditionSql(signals, c)).filter((x): x is string => !!x);
+  if (!eligibilitySql) return { error: "The product's eligibility hasn't been checked on the data yet." };
+  const conds = [eligibilitySql];
   const inner = groupSql.trim().replace(/;+\s*$/, '');
   const count = (filters: string[]) =>
     Number(runWarehouseQuery(bank, `SELECT COUNT(DISTINCT g.customer_id) AS n FROM (${inner}) g${filters.length ? ` WHERE ${filters.map((f) => `g.customer_id IN (${f})`).join(' AND ')}` : ''}`).rows[0]?.n ?? 0);

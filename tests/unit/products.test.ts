@@ -8,7 +8,6 @@ import { productProblems } from '../../server/agent/productChecks';
 import { intentBlock } from '../../server/agent/intent';
 import { listLinks } from '../../server/links';
 import { resolveTenant } from '../../server/tenants';
-import { signalsFor } from '../../server/signals';
 import { existsSync } from 'node:fs';
 import { warehousePath } from '../../server/warehouse';
 import type { CampaignObject } from '../../server/agent/types';
@@ -24,15 +23,17 @@ describe('the product list', () => {
     // the card offerings, then (a bank with savings accounts, 2026-12-02) what to sell savings customers, then (2026-12-03) debit cardholders
     expect(list.map((p) => p.product_id)).toEqual(['premium_upgrade', 'addon_card', 'loan_on_card', 'balance_transfer', 'card_protection', 'travel_card', 'fixed_deposit', 'fd_renewal', 'recurring_deposit', 'auto_sweep', 'account_upgrade', 'salary_account', 'premium_debit_card', 'debit_card_emi', 'first_credit_card', 'debit_card_protection']);
     for (const p of list) expect(refs).toContain(p.link);
-    for (const p of list) expect(checkProduct(p, signalsFor(YES), refs).problems).toEqual([]);
+    for (const p of list) expect(checkProduct(p, refs).problems).toEqual([]);
+    // Eligibility in English (2026-12-03): older products' include / leave-out lines read as one text.
+    expect(list.find((p) => p.product_id === 'fixed_deposit')!.eligibility_text).toMatch(/No FD with the bank[\s\S]*Leave out: below the minimum balance/);
   });
-  it.runIf(hasYes)('a save needs a real link and real signals; pausing keeps it on the list', () => {
+  it.runIf(hasYes)('a save needs a real link and eligibility in words; pausing keeps it on the list', () => {
     const d = dir();
-    const bad = saveProduct(YES, { product_id: 'gold', product_name: 'Gold card', product_type: 'card', description: 'x', link: 'nowhere', eligibility: [{ attribute: 'vip', operator: 'Equals', value: '1' }] }, 'ops', d);
+    const bad = saveProduct(YES, { product_id: 'gold', product_name: 'Gold card', product_type: 'card', description: 'x', link: 'nowhere' }, 'ops', d);
     expect(bad.ok).toBe(false);
     expect(bad.problems!.join(' ')).toMatch(/no link "nowhere"/);
-    expect(bad.problems!.join(' ')).toMatch(/"vip" is not a signal/);
-    expect(saveProduct(YES, { product_id: 'gold', product_name: 'Gold card', product_type: 'card', description: 'x', link: 'apply_upgrade' }, 'ops', d).ok).toBe(true);
+    expect(bad.problems!.join(' ')).toMatch(/Say who is eligible, in words/);
+    expect(saveProduct(YES, { product_id: 'gold', product_name: 'Gold card', product_type: 'card', description: 'x', link: 'apply_upgrade', eligibility_text: 'Cardholders who spend over ₹50,000 a quarter.' }, 'ops', d).ok).toBe(true);
     expect(setProductStatus(YES, 'gold', 'paused', 'ops', d).ok).toBe(true);
     expect(productsFor(YES, d).find((p) => p.product_id === 'gold')!.status).toBe('paused');
   });
@@ -42,11 +43,11 @@ const send = (extra: Record<string, unknown> = {}) => ({ kind: 'send', name: 'Pi
 const camp = (journey: unknown[], extra: Partial<CampaignObject> = {}) => ({ goal: { eventCategory: 'Transaction Events', eventType: 'Transaction' }, buckets: [{ id: 'b', name: 'Active', priority: 1, journey }], ...extra }) as unknown as CampaignObject;
 
 describe('without data access', () => {
-  it('eligibility rules are kept as written, not checked: nothing can be counted', () => {
-    const { checkProduct: check } = { checkProduct };
-    const r = check({ product_id: 'x1', product_name: 'X', product_type: 'card', description: 'x', link: 'apply_upgrade', eligibility: [{ attribute: 'spend_90d', operator: 'Greater than', value: '1' }] }, [], ['apply_upgrade']);
+  it('eligibility is kept as written English; no signal rules are stored', () => {
+    const r = checkProduct({ product_id: 'x1', product_name: 'X', product_type: 'card', description: 'x', link: 'apply_upgrade', eligibility_text: 'Anyone who spent on the card last month.' }, ['apply_upgrade']);
     expect(r.problems).toEqual([]);
-    expect(r.product!.eligibility).toHaveLength(1);
+    expect(r.product!.eligibility_text).toBe('Anyone who spent on the card last month.');
+    expect(r.product!.eligibility).toEqual([]);
   });
 });
 

@@ -4,6 +4,7 @@
 // tenant that has a warehouse: that is a capability the tenant lacks, not a
 // stage gate.
 
+import { productForAgent, productsFor } from '../products';
 import { AGENT_TOOLS, runTool, type ToolDef } from '../agentTools';
 import { CONDITION, STEP_DEF } from './journeySchema';
 import { buildFromBlueprint } from '../blueprint';
@@ -272,6 +273,13 @@ const BASE_TOOLS: ToolDef[] = [
     title: 'Checking the bank\'s links',
     description:
       'The destinations this bank has for messages: each with a reference, a label, what the page does, its full URL and (for SMS) its short URL and length, the channels it may be used on, and whether it can go by SMS (smsReady). The URLs are for you to understand where a link goes and to fit SMS length — never write a URL into a message: attach the link by its reference (the send\'s "link" field) and the system adds the real URL when it sends. Read this early, while designing: a lever needs somewhere real to send people.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'list_products',
+    title: 'Checking the cross-sell catalogue',
+    description:
+      'The bank\'s cross-sell catalogue: products it sells to existing customers (card upgrades, loans, deposits, insurance…), each with what it is, who it is for and who is eligible in the bank\'s own English, how many customers are eligible (that English run as a query on the bank\'s data), any part the data can\'t check, and its product page link. To target the customers eligible for a product, use the rule block {entity: "Product", product: <id>} in a bucket or entry rule (ANDed with any Signal blocks); it is sized from the product\'s query. A product whose eligibility is not checked on the data yet can\'t be sized.',
     input_schema: { type: 'object', properties: {} },
   },
   {
@@ -736,6 +744,14 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
       };
     }
 
+    case 'list_products': {
+      // Live products for the item's product types (a savings item sees savings and debit products), with their checks.
+      const lines = state.campaign.scope ? linesOfScope(state.campaign.scope) : undefined;
+      const list = productsFor(env.tenant)
+        .filter((p) => p.status === 'live' && (!lines || !p.line || lines.includes(p.line)))
+        .map((p) => productForAgent(p, env.tenant));
+      return { state, ok: true, doneTitle: 'Checked the cross-sell catalogue', summary: `${list.length} product${list.length === 1 ? '' : 's'}`, result: list, forModel: JSON.stringify(list) };
+    }
     case 'list_signals': {
       // Only signals about the item's product types (and about the customer): a savings item gets savings signals, not card spend.
       const list = signalsForAgent(signalsFor(env.tenant, state.campaign.scope ? linesOfScope(state.campaign.scope) : undefined));
@@ -981,6 +997,7 @@ export function buildCampaign(state: AgentState, env: ToolEnv): ToolOutcome {
       availableChannels: env.availableChannels,
       templateLibraryAccess: env.tenant.templateLibraryAccess === 'synthetic-demo' ? 'synthetic-demo' : 'unavailable',
       signals: signalsFor(env.tenant),
+      products: productsFor(env.tenant).filter((p) => p.status === 'live').map((p) => p.product_id),
       events: usableEventCategories(env.tenant.tenantId),
     });
   } catch (e) {

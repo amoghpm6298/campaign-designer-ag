@@ -115,8 +115,8 @@ One-time pushes: a fixed list at launch, between two dates.
 - Plan against actual: compare_to_plan. Which campaigns are worth turning into journeys: suggest_convert (the person converts it with the ⋯ menu; you never do). To change one, request_change; a new campaign is draft_item.`,
   offerings: `# This tab: Cross-sell catalogue
 What the bank sells to its customers: card upgrades, add-on cards, loans, fixed and recurring deposits, auto-sweep, savings account upgrades and salary accounts, insurance. "Cross-sell a product" journeys and campaigns pitch them.
-- An offering has: an id (lower-case, set once, never changes), a name, a type (card, loan, fd, rd, sweep, account, insurance, other), a one-line description, who it is for (target_audience_description), who it includes and leaves out in words (eligibility_rules), the same eligibility as conditions on the bank's signals (eligibility: get_signals gives them), a page from Links (link: list_links), and a status (live, paused, retired).
-- Write eligibility in signals wherever a signal can say it; a rule no signal can say goes in the words only, and is checked by the bank. Size a rule with size_eligibility before saving it.
+- An offering has: an id (lower-case, set once, never changes), a name, a type (card, loan, fd, rd, sweep, account, insurance, other), a one-line description, who it is for (target_audience_description), who is eligible in plain English (eligibility_text: who it includes and who it leaves out), a page from Links (link: list_links), and a status (live, paused, retired).
+- The app turns the eligibility English into a query on the bank's data after each save, and keeps it with the count it found. size_eligibility shows the count, the query and any part the data can't check. Write the English precisely: amounts, periods and exclusions in words a reader can check.
 - Every offering needs a live page link. If none fits, say which page is needed and that it must be added on the Links tab first.`,
   links: `# This tab: Links
 Where messages send customers: the bank's pages. Messages carry a link's ref; the system puts the URL in.
