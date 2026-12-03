@@ -100,10 +100,28 @@ export async function makeBanner(tenantId: string, offerId: string, prompt: stri
   const dir = join(assetsDir(), tenantId);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${offerId}-banner.${ext}`);
-  writeFileSync(`${file}.tmp`, data);
+  if (ext === 'png') {
+    // Keep the original, serve a copy sized for the app preview (shrinkBanner).
+    writeFileSync(join(dir, `${offerId}-banner-full.png`), data);
+    writeFileSync(`${file}.tmp`, await shrinkBanner(data));
+  } else writeFileSync(`${file}.tmp`, data);
   renameSync(`${file}.tmp`, file);
   // A version in the path, so a regenerated image is not served from the browser's cache.
   return `/api/offer-assets/${tenantId}/${offerId}-banner.${ext}?v=${Date.now().toString(36)}`;
+}
+
+/**
+ * A banner sized for where it is shown (Nimit, 2026-12-03: "why does the image feel pixelated when I zoom out?").
+ * The model returns 1536 x 1024; the app shows it at 220-310 px, and a browser shrinking an image 7-10x skips pixels,
+ * so thin lines break up. Resized once here with proper smoothing (Lanczos) to 720 px wide, about 2x the largest slot.
+ */
+export async function shrinkBanner(png: Buffer, width = 720): Promise<Buffer> {
+  try {
+    const sharp = (await import('sharp')).default;
+    return await sharp(png).resize({ width, withoutEnlargement: true, kernel: 'lanczos3' }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+  } catch {
+    return png; // no resizer: the original still works, just heavier
+  }
 }
 
 /** The file behind an asset path, or null (only plain names inside the assets folder are ever served). */

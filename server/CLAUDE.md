@@ -505,3 +505,6 @@ latest message for that reason.
   caps" or which it skips). Only what the offer agent sends is shown: a starting-menu offer says "No engine capping set
   (example offer)"; nothing is derived from its terms (Nimit's choice). The "Cost to the bank" step is gone: cost is Smart Engage's estimate for
   budgets, not an engine field, shown in About as "Estimated cost to the bank" and "Most one customer can cost".
+- **Banners are served at 720 px** (`shrinkBanner` in offerImages.ts, sharp with Lanczos): the model's 1536 x 1024 was
+  shrunk 7-10x by the browser into a 165-310 px slot and its thin lines broke up when zoomed out. The original is
+  kept as `<offer>-banner-full.png`; `scripts/shrink-banners.mjs` resized the older ones (free, re-runnable).
