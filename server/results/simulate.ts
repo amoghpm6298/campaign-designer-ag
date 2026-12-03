@@ -135,7 +135,7 @@ function liveItems(tenantId: string) {
 function fingerprint(tenantId: string, bank: string): string {
   const { flows, incentives } = liveItems(tenantId);
   return createHash('sha1')
-    .update(JSON.stringify([10, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
+    .update(JSON.stringify([11, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
     .digest('hex');
 }
 
@@ -323,14 +323,12 @@ function build(tenantId: string, bank: string, file: string): void {
     const shape = benefitShape(i);
     const isBenefit = kindOfIncentive(i) === 'cvp';
     const cat = categoryOf(i);
-    const rows = db.prepare(`SELECT * FROM (${purchasesSql(i, cat, win.from, win.to, 'wh.')}) WHERE eligible = 1 ORDER BY d`).all() as { tid: unknown; id: unknown; logo: string; d: string; amt: number; cat: string | null }[];
+    // Read one customer and card at a time (ordered), never every purchase at once: holding them all pushed the
+    // hosted server past its memory limit (pm2 restarts it at 1 GB) once offers were earned on their own too.
+    type Row = { tid: unknown; id: unknown; logo: string; d: string; amt: number; cat: string | null };
+    const stream = db.prepare(`SELECT * FROM (${purchasesSql(i, cat, win.from, win.to, 'wh.')}) WHERE eligible = 1 ORDER BY id, logo, d`).iterate() as Iterable<Row>;
     const back = takesBack(i);
     const min = i.trigger?.minAmount ?? 0;
-    const groups = new Map<string, typeof rows>();
-    for (const r of rows) {
-      const k = `${String(r.id)}|${r.logo}`;
-      (groups.get(k) ?? groups.set(k, []).get(k)!).push(r);
-    }
     const monthly = new Map<string, { id: string; logo: string; month: string; spend: number; reward: number; cost: number }>();
     const earn = (id: string, logo: string, earned: string, reward: number, cost: number, spend: number, claw: number, clawDay: string | null) => {
       if (isBenefit) payIns.run(i.id, id, logo, earned, postingDate(i, earned), reward, cost, claw, claw > 0 ? clawDay : null);
@@ -342,8 +340,7 @@ function build(tenantId: string, bank: string, file: string): void {
       m.cost += cost;
       monthly.set(mk, m);
     };
-    for (const [k, list] of groups) {
-      const [id, logo] = k.split('|');
+    const handle = (id: string, logo: string, list: Row[]) => {
       if (shape === 'transaction') {
         // Per purchase, capped by the month: one earning per customer and card a month, on its last eligible day. An
         // EMI offer earns on each qualifying conversion.
@@ -392,7 +389,19 @@ function build(tenantId: string, bank: string, file: string): void {
           earn(id, logo, crossed.d, cost, cost, Math.round(cum), under ? cost : 0, under ? (refunds.map((x) => x.day).sort().pop() ?? null) : null);
         }
       }
+    };
+    let key = '';
+    let buf: Row[] = [];
+    for (const r of stream) {
+      const k = `${String(r.id)}|${r.logo}`;
+      if (k !== key && buf.length) handle(String(buf[0].id), buf[0].logo, buf);
+      if (k !== key) {
+        key = k;
+        buf = [];
+      }
+      buf.push(r);
     }
+    if (buf.length) handle(String(buf[0].id), buf[0].logo, buf);
     if (isBenefit) for (const m of monthly.values()) earnIns.run(i.id, m.id, m.logo, m.month, m.spend, m.reward, m.cost);
   }
   db.exec('COMMIT');
