@@ -10,7 +10,8 @@ import { resolveTenant } from './tenants';
 import { ensureResults, resultsWindow } from './results/simulate';
 import { runWithResults } from './warehouse';
 import { benefitOverview, type BenefitOverviewData } from './benefitOverview';
-import { offerOverview, type OfferOverviewData } from './offerOverview';
+import { giversOf, offerOverview, type OfferOverviewData } from './offerOverview';
+import { earnedOnItsOwn, measurableOnPurchases } from './benefitData';
 
 export interface IncentiveOverview {
   mode: 'actual' | 'none';
@@ -49,6 +50,38 @@ export function incentiveOverview(id: string, tenantId: string, opts: { period?:
   const week = (col: string) => `date(${col}, 'weekday 1', '-7 days')`;
 
   if (kind === 'offer') {
+    // An offer earned on its own by everyone eligible: the benefit's sections, on its own earnings. Journeys and
+    // campaigns only boost it, so its split shows each one's boost: customers it messaged, and how many of them earned
+    // the offer after (2026-12-03).
+    if (earnedOnItsOwn(inc) && measurableOnPurchases(inc)) {
+      const benefit = benefitOverview(tenant, inc, file, opts, 'offer_payouts');
+      const names = Object.fromEntries(listCampaigns(tenantId).map((c) => [c.sessionId, c.name]));
+      const boost = run(`WITH g AS (SELECT via_item_id AS v, customer_id AS id, MIN(event_date) AS gd FROM offer_events WHERE offer_id = ${q(id)} AND event = 'given' GROUP BY 1, 2)
+        SELECT g.v AS v, COUNT(DISTINCT g.id) AS given, COUNT(DISTINCT p.customer_id) AS earned, COALESCE(SUM(p.cost - p.clawback), 0) AS cost
+        FROM g LEFT JOIN offer_payouts p ON p.offer_id = ${q(id)} AND p.customer_id = g.id AND p.earned_date >= g.gd GROUP BY 1`);
+      // Every journey and campaign that uses it, live or not (a draft at zero), then any that messaged and no longer do.
+      const users = giversOf(tenantId, id);
+      const ids = [...new Set([...users.map((u) => u.id), ...boost.map((r) => String(r.v))])];
+      const label = (v: string) => {
+        const u = users.find((x) => x.id === v);
+        return u ? `${u.name} (${u.kind}, ${u.state})` : (names[v] ?? 'A journey or campaign no longer here');
+      };
+      const cell = (v: string, col: string) => Number(boost.find((r) => String(r.v) === v)?.[col] ?? 0);
+      return {
+        mode: 'actual',
+        kind,
+        window: resultsWindow(bank) ?? undefined,
+        tiles: [],
+        funnel: [
+          { name: 'Messaged about it', total: ids.reduce((t, v) => t + cell(v, 'given'), 0), byBucket: Object.fromEntries(ids.map((v) => [v, cell(v, 'given')])) },
+          { name: 'Earned it after', total: ids.reduce((t, v) => t + cell(v, 'earned'), 0), byBucket: Object.fromEntries(ids.map((v) => [v, cell(v, 'earned')])) },
+        ],
+        groups: ids.map((v) => ({ id: v, name: label(v), cells: [cell(v, 'given'), cell(v, 'earned'), pct(cell(v, 'earned'), cell(v, 'given')), Math.round(cell(v, 'cost'))] })),
+        groupHead: ['Journey or campaign', 'Messaged', 'Earned after', 'Take-up', 'Cost'],
+        groupUnits: ['count', 'count', '%', '₹'],
+        benefit,
+      };
+    }
     const rows = run(`SELECT via_item_id AS g, event, COUNT(DISTINCT customer_id) AS n, COALESCE(SUM(cost), 0) AS cost FROM offer_events WHERE offer_id = ${q(id)} GROUP BY 1, 2`);
     const offer = offerOverview(tenant, inc, file, { period: opts.period, grain: opts.grain, via: opts.product });
     if (!rows.length) return { ...none('Results start once a journey or campaign gives it.'), offer };

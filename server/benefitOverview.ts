@@ -22,6 +22,10 @@ export interface BenefitOverviewData {
   /** Every purchase counts toward it (no category): the eligible row would repeat all spend, so it is left out. */
   allPurchases: boolean;
   category: string | null;
+  /** What earns it, in words: "spend on dining", "EMI conversions of ₹5,000 or more", "every purchase". */
+  earnsOn: string;
+  /** An offer (earned on its own; journeys and campaigns boost it) or a benefit: for the page's words. */
+  noun: 'offer' | 'benefit';
   threshold: number;
   cycleDays: number | null;
   period: Period;
@@ -68,7 +72,11 @@ const LIFT_DAYS = 28;
 /** The cycle a milestone or threshold resets on (the results build uses the same). */
 export const cycleDaysOf = (i: Incentive, shape: BenefitShape) => (shape === 'threshold' ? Math.max(i.trigger?.withinDays ?? 365, 1) : Math.max(i.trigger?.withinDays ?? 90, 1));
 
-export function benefitOverview(tenant: TenantConfig, i: Incentive, resultsFile: string, opts: { period?: string; grain?: string; product?: string } = {}): BenefitOverviewData | null {
+/**
+ * `table`: where its earnings are, benefit_payouts (a benefit) or offer_payouts (an offer earned on its own by everyone
+ * eligible: the same sections as a benefit, since journeys and campaigns only boost it).
+ */
+export function benefitOverview(tenant: TenantConfig, i: Incentive, resultsFile: string, opts: { period?: string; grain?: string; product?: string } = {}, table: 'benefit_payouts' | 'offer_payouts' = 'benefit_payouts'): BenefitOverviewData | null {
   const bank = tenant.warehouse?.bank;
   const win = bank ? resultsWindow(bank) : null;
   if (!bank || !win) return null;
@@ -82,10 +90,10 @@ export function benefitOverview(tenant: TenantConfig, i: Incentive, resultsFile:
   } catch {
     /* uncached key */
   }
-  return diskCached(bank, `bo:${i.id}:${period}:${grain}:${product ?? 'all'}:${rk}`, () => compute(tenant, i, resultsFile, bank, win, period, grain, product));
+  return diskCached(bank, `bo:${i.id}:${period}:${grain}:${product ?? 'all'}:${rk}`, () => compute(tenant, i, resultsFile, bank, win, period, grain, product, table));
 }
 
-function compute(tenant: TenantConfig, i: Incentive, file: string, bank: string, win: { from: string; to: string }, period: Period, grain: Grain, product: string | null): BenefitOverviewData {
+function compute(tenant: TenantConfig, i: Incentive, file: string, bank: string, win: { from: string; to: string }, period: Period, grain: Grain, product: string | null, table: 'benefit_payouts' | 'offer_payouts'): BenefitOverviewData {
   const run = (sql: string) => {
     const t0 = Date.now();
     const rows = runWithResults(bank, sql, file).rows;
@@ -104,6 +112,7 @@ function compute(tenant: TenantConfig, i: Incentive, file: string, bank: string,
   // The Monday of its week ('-6 days' then 'weekday 1': a Monday stays in its own week).
   const bucket = grain === 'day' ? 'd' : `date(d, '-6 days', 'weekday 1')`;
   const min = i.trigger?.minAmount ?? 0;
+  const emi = String(i.trigger?.action ?? '') === 'emi_conversion';
   const cycleDays = shape === 'milestone' || shape === 'threshold' ? cycleDaysOf(i, shape) : null;
   const logos = logosFor(tenant);
   const scoped = (i.scope as { logos?: string[] } | undefined)?.logos;
@@ -162,13 +171,15 @@ function compute(tenant: TenantConfig, i: Incentive, file: string, bank: string,
 
   // ---- Cost & payouts (benefit_payouts)
   const postingOff = (i.spec as { posting?: { enabled?: boolean } } | undefined)?.posting?.enabled === false;
-  const pay = payoutSummary(run, `SELECT * FROM benefit_payouts WHERE benefit_id = ${lit(i.id)}${product ? ` AND logo_id = ${lit(product)}` : ''}`, from, to, grain);
+  const pay = payoutSummary(run, `SELECT * FROM ${table} WHERE ${table === 'offer_payouts' ? 'offer_id' : 'benefit_id'} = ${lit(i.id)}${product ? ` AND logo_id = ${lit(product)}` : ''}`, from, to, grain);
   const comms = commsFor(tenant.tenantId, i.id, from, to, run);
 
   return {
     shape,
-    allPurchases: !cat,
+    allPurchases: !cat && !emi,
     category: cat,
+    earnsOn: emi ? `EMI conversions of ₹${min.toLocaleString('en-IN')} or more${cat ? ` on ${cat.replace(/_/g, ' ')}` : ''}` : cat ? `spend on ${cat.replace(/_/g, ' ')}` : 'every purchase',
+    noun: i.kind === 'cvp' ? 'benefit' : 'offer',
     threshold: min,
     cycleDays,
     period,

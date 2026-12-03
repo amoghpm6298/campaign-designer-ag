@@ -79,16 +79,24 @@ export function IncentiveOverview({ id, tenantId, about, name, debit = false }: 
             }
           />
           <section className="bo-sec">
-            <h2>{data.offer ? 'Split by journey or campaign' : 'Split by product'}</h2>
-            <p className="bo-sub">{data.offer ? 'Who gave it, how many got it and earned it, and what it cost.' : 'Holders of the products it is on, and who earned it, split by product.'}</p>
+            <h2>{data.kind === 'offer' ? (data.offer ? 'Split by journey or campaign' : 'Used in journeys and campaigns') : 'Split by product'}</h2>
+            <p className="bo-sub">
+              {data.kind === 'offer'
+                ? data.offer
+                  ? 'Who gave it, how many got it and earned it, and what it cost.'
+                  : 'It is open to everyone eligible. Journeys and campaigns boost it: each one that uses it, the customers it messaged about it, and how many of them earned it after. A draft shows at zero until it goes live.'
+                : 'Holders of the products it is on, and who earned it, split by product.'}
+            </p>
             {(() => {
               // Empty: one row per giver (an offer) or product (a benefit), at zero, so the table shows what it tracks.
               const zeroRows = data.offer
                 ? data.offer.givers.map((g) => ({ id: g.id, name: g.name }))
-                : (data.benefit?.products ?? []).map((p) => ({ id: p.id, name: p.name }));
+                : data.kind === 'offer'
+                  ? []
+                  : (data.benefit?.products ?? []).map((p) => ({ id: p.id, name: p.name }));
               const rows = data.groups.length ? data.groups : zeroRows.map((g) => ({ ...g, cells: [0, 0, null, 0] as (number | null)[] }));
               const gs = data.groups.length ? groups : zeroRows;
-              const head = data.groupHead.length ? data.groupHead : data.offer ? ['Given by', 'Given', 'Earned', 'Take-up', 'Cost'] : ['Product', 'Holders', 'Earned', 'Share', 'Cost'];
+              const head = data.groupHead.length ? data.groupHead : data.kind === 'offer' ? (data.offer ? ['Given by', 'Given', 'Earned', 'Take-up', 'Cost'] : ['Journey or campaign', 'Messaged', 'Earned after', 'Take-up', 'Cost']) : ['Product', 'Holders', 'Earned', 'Share', 'Cost'];
               const units = (data.groupUnits.length ? data.groupUnits : ['count', 'count', '%', '₹']) as ('count' | '%' | '₹')[];
               const stages = data.funnel.length ? data.funnel : (data.offer ? ['Given', 'Earned'] : ['Hold the card', 'Earned']).map((name) => ({ name, total: 0, byBucket: Object.fromEntries(gs.map((g) => [g.id, 0])) }));
               return (

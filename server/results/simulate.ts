@@ -23,7 +23,7 @@ import { resolveTenant } from '../tenants';
 import { warehouseAvailable, warehousePath, warehouseSchema } from '../warehouse';
 import { bucketContext } from '../../src/designer/v2/contextView';
 import { resolveAnalyticsSql } from '../analytics';
-import { benefitShape, cycleStart, postingDate, purchasesSql, refundOf, takesBack } from '../benefitData';
+import { benefitShape, cycleStart, earnedOnItsOwn, measurableOnPurchases, postingDate, purchasesSql, refundOf, takesBack } from '../benefitData';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const WINDOW_DAYS = 84;
@@ -56,7 +56,7 @@ export const RESULTS_TABLES: Record<string, string> = {
   conversions: "one row per customer who reached the flow's or campaign's goal: item_id, bucket_id, customer_id, converted_date, value (₹ spent on converting), arm (treatment | control). Treatment = got messages; control = the bucket's holdout.",
   journey_entries: 'one row per customer who entered a flow or campaign: item_id, bucket_id, customer_id, entered_date, arm (treatment | control). The denominator for conversion rates.',
   offer_events: "offers given, opted into and earned: offer_id, via_item_id (the flow or campaign that gave it), customer_id, event (given | opted_in | earned), event_date, reward (₹ to the customer, earned rows only), cost (₹ to the bank, earned rows only)",
-  offer_payouts: "each reward an offer earned, one row per earning: offer_id, via_item_id (the journey or campaign that gave it), customer_id, earned_date, posted_date (from the offer's posting rule; NULL = never), reward, cost (₹ to the bank), clawback (₹ taken back on a refunded purchase), clawback_date. Pending, posted and clawed back read as for benefit_payouts.",
+  offer_payouts: "each reward an offer earned, one row per earning: offer_id, via_item_id (the journey or campaign that gave it; NULL for an offer earned on its own by everyone eligible, which journeys and campaigns only boost), customer_id, logo_id (the card it was earned on; NULL when given by a journey or campaign), earned_date, posted_date (from the offer's posting rule; NULL = never), reward, cost (₹ to the bank), clawback (₹ taken back on a refunded purchase), clawback_date. Pending, posted and clawed back read as for benefit_payouts.",
   benefit_payouts: "each reward a benefit earned, one row per earning: benefit_id, customer_id, logo_id (the card or account product), earned_date, posted_date (when it is credited, from the benefit's posting rule; NULL = never: a display-only benefit), reward (₹ to the customer), cost (₹ to the bank), clawback (₹ taken back on refunded purchases), clawback_date. On a day D: pending = cost − clawback (if clawed by D) of rows earned by D and not posted by D; posted = the same of rows posted by D; earned to D = pending + posted + clawed back.",
   benefit_earnings: "what each benefit paid out, per customer, per card logo, per month: benefit_id, customer_id, logo_id (the card it was earned on: split by card with this, never by joining cards, which counts a customer with two cards twice), month (YYYY-MM), eligible_spend (₹ on the benefit's spend), reward (₹), cost (₹ to the bank)",
 };
@@ -135,7 +135,7 @@ function liveItems(tenantId: string) {
 function fingerprint(tenantId: string, bank: string): string {
   const { flows, incentives } = liveItems(tenantId);
   return createHash('sha1')
-    .update(JSON.stringify([9, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
+    .update(JSON.stringify([10, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
     .digest('hex');
 }
 
@@ -203,7 +203,7 @@ function build(tenantId: string, bank: string, file: string): void {
     CREATE TABLE conversions (item_id TEXT, bucket_id TEXT, customer_id TEXT, converted_date TEXT, value REAL, arm TEXT);
     CREATE TABLE offer_events (offer_id TEXT, via_item_id TEXT, customer_id TEXT, event TEXT, event_date TEXT, reward REAL, cost REAL);
     CREATE TABLE benefit_earnings (benefit_id TEXT, customer_id TEXT, logo_id TEXT, month TEXT, eligible_spend REAL, reward REAL, cost REAL);
-    CREATE TABLE offer_payouts (offer_id TEXT, via_item_id TEXT, customer_id TEXT, earned_date TEXT, posted_date TEXT, reward REAL, cost REAL, clawback REAL, clawback_date TEXT);
+    CREATE TABLE offer_payouts (offer_id TEXT, via_item_id TEXT, customer_id TEXT, logo_id TEXT, earned_date TEXT, posted_date TEXT, reward REAL, cost REAL, clawback REAL, clawback_date TEXT);
     CREATE TABLE benefit_payouts (benefit_id TEXT, customer_id TEXT, logo_id TEXT, earned_date TEXT, posted_date TEXT, reward REAL, cost REAL, clawback REAL, clawback_date TEXT);
   `);
   db.prepare('ATTACH DATABASE ? AS wh').run(warehousePath(bank));
@@ -221,7 +221,7 @@ function build(tenantId: string, bank: string, file: string): void {
   const send = db.prepare('INSERT INTO message_sends VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const conv = db.prepare('INSERT INTO conversions VALUES (?, ?, ?, ?, ?, ?)');
   const offer = db.prepare('INSERT INTO offer_events VALUES (?, ?, ?, ?, ?, ?, ?)');
-  const offerPay = db.prepare('INSERT INTO offer_payouts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const offerPay = db.prepare('INSERT INTO offer_payouts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   db.exec('BEGIN');
 
   for (const f of flows) {
@@ -291,7 +291,9 @@ function build(tenantId: string, bank: string, file: string): void {
           const optIn = g.offer.startsOn === 'opt_in';
           const joined = !optIn || (g.opened && draw(g.offer.id, id, 'optin') < 0.35);
           if (optIn && joined) offer.run(g.offer.id, f.sessionId, id, 'opted_in', addDays(gDate, Math.floor(draw(g.offer.id, id, 'od') * 3)), null, null);
-          if (joined && converts && convDate <= win.to && value >= (g.offer.trigger?.minAmount ?? 0) && draw(g.offer.id, id, 'earn') < 0.8) {
+          // An offer earned on its own (its own dates, everyone eligible) is earned on real purchases below: a
+          // journey or campaign only boosts it, so its message is recorded (given) but the earning isn't made here.
+          if (!earnedOnItsOwn(g.offer) && joined && converts && convDate <= win.to && value >= (g.offer.trigger?.minAmount ?? 0) && draw(g.offer.id, id, 'earn') < 0.8) {
             const cost = earnedCost(g.offer, value, g.offer.costType === 'cardFee' ? customerFee(id) : undefined);
             if (cost > 0) {
               offer.run(g.offer.id, f.sessionId, id, 'earned', convDate, cost, cost);
@@ -299,7 +301,7 @@ function build(tenantId: string, bank: string, file: string): void {
               // the reward back (the demo's seeded refunds, as for benefits).
               const refund = takesBack(g.offer) ? refundOf(`${g.offer.id}|${id}|${convDate}`, convDate, value, categoryOf(g.offer), win.to) : null;
               const claw = refund ? Math.min(cost, Math.round((cost * refund.amount) / Math.max(1, value))) : 0;
-              offerPay.run(g.offer.id, f.sessionId, id, convDate, postingDate(g.offer, convDate), cost, cost, claw, claw > 0 ? refund!.day : null);
+              offerPay.run(g.offer.id, f.sessionId, id, null, convDate, postingDate(g.offer, convDate), cost, cost, claw, claw > 0 ? refund!.day : null);
             }
           }
         }
@@ -316,9 +318,10 @@ function build(tenantId: string, bank: string, file: string): void {
   // benefit_earnings rows are the same earnings, summed by month.
   const payIns = db.prepare('INSERT INTO benefit_payouts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const earnIns = db.prepare('INSERT INTO benefit_earnings VALUES (?, ?, ?, ?, ?, ?, ?)');
-  for (const i of incentives.filter((x) => kindOfIncentive(x) === 'cvp')) {
+  // Since 2026-12-03 offers earned on their own (startsOn fixed or unset) too, into offer_payouts with no giver.
+  for (const i of incentives.filter((x) => (kindOfIncentive(x) === 'cvp' || earnedOnItsOwn(x)) && measurableOnPurchases(x))) {
     const shape = benefitShape(i);
-    if (shape === 'balance' || shape === 'event') continue; // savings benefits: no purchase-based earnings to simulate
+    const isBenefit = kindOfIncentive(i) === 'cvp';
     const cat = categoryOf(i);
     const rows = db.prepare(`SELECT * FROM (${purchasesSql(i, cat, win.from, win.to, 'wh.')}) WHERE eligible = 1 ORDER BY d`).all() as { tid: unknown; id: unknown; logo: string; d: string; amt: number; cat: string | null }[];
     const back = takesBack(i);
@@ -330,7 +333,8 @@ function build(tenantId: string, bank: string, file: string): void {
     }
     const monthly = new Map<string, { id: string; logo: string; month: string; spend: number; reward: number; cost: number }>();
     const earn = (id: string, logo: string, earned: string, reward: number, cost: number, spend: number, claw: number, clawDay: string | null) => {
-      payIns.run(i.id, id, logo, earned, postingDate(i, earned), reward, cost, claw, claw > 0 ? clawDay : null);
+      if (isBenefit) payIns.run(i.id, id, logo, earned, postingDate(i, earned), reward, cost, claw, claw > 0 ? clawDay : null);
+      else offerPay.run(i.id, null, id, logo, earned, postingDate(i, earned), reward, cost, claw, claw > 0 ? clawDay : null);
       const mk = `${id}|${logo}|${earned.slice(0, 7)}`;
       const m = monthly.get(mk) ?? { id, logo, month: earned.slice(0, 7), spend: 0, reward: 0, cost: 0 };
       m.spend += spend;
@@ -341,9 +345,14 @@ function build(tenantId: string, bank: string, file: string): void {
     for (const [k, list] of groups) {
       const [id, logo] = k.split('|');
       if (shape === 'transaction') {
-        // Per purchase, capped by the month: one earning per customer and card a month, on its last eligible day.
+        // Per purchase, capped by the month: one earning per customer and card a month, on its last eligible day. An
+        // EMI offer earns on each qualifying conversion.
+        const perTxn = String(i.trigger?.action ?? '') === 'emi_conversion';
         const byMonth = new Map<string, typeof list>();
-        for (const r of list) (byMonth.get(r.d.slice(0, 7)) ?? byMonth.set(r.d.slice(0, 7), []).get(r.d.slice(0, 7))!).push(r);
+        for (const r of list) {
+          const k = perTxn ? String(r.tid) : r.d.slice(0, 7);
+          (byMonth.get(k) ?? byMonth.set(k, []).get(k)!).push(r);
+        }
         for (const ms of byMonth.values()) {
           const spend = ms.reduce((a, r) => a + Number(r.amt), 0);
           const reward = earnedCost(i, spend);
@@ -384,7 +393,7 @@ function build(tenantId: string, bank: string, file: string): void {
         }
       }
     }
-    for (const m of monthly.values()) earnIns.run(i.id, m.id, m.logo, m.month, m.spend, m.reward, m.cost);
+    if (isBenefit) for (const m of monthly.values()) earnIns.run(i.id, m.id, m.logo, m.month, m.spend, m.reward, m.cost);
   }
   db.exec('COMMIT');
   db.exec('DETACH DATABASE wh');

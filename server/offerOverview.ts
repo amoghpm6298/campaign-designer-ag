@@ -5,7 +5,7 @@
 // starts.
 import { existsSync, readFileSync } from 'node:fs';
 import { diskCached } from './diskCache';
-import { benefitShape, onDebit, purchasesSql } from './benefitData';
+import { benefitShape, earnedOnItsOwn, onDebit, purchasesSql } from './benefitData';
 import { BANDS, commsFor, payoutSummary, type BenefitOverviewData, type Grain, type Period } from './benefitOverview';
 import { listCampaigns, loadStores } from './campaignFiles';
 import type { Incentive } from './incentives';
@@ -37,7 +37,7 @@ const LIFT_DAYS = 28;
 const STATE_WORD: Record<string, string> = { draft: 'draft', scheduled: 'scheduled', active: 'live', ended: 'ended', stopped: 'stopped' };
 
 /** Which journeys and campaigns give this offer (a send step carrying it), in any state. */
-function giversOf(tenantId: string, offerId: string): OfferOverviewData['givers'] {
+export function giversOf(tenantId: string, offerId: string): OfferOverviewData['givers'] {
   const out: OfferOverviewData['givers'] = [];
   for (const c of listCampaigns(tenantId)) {
     let uses = false;
@@ -80,10 +80,14 @@ export function offerOverview(tenant: TenantConfig, i: Incentive, resultsFile: s
   const waiting =
     data.engagement.given > 0
       ? null
+      : earnedOnItsOwn(i)
+        ? 'It is open to everyone eligible on its own dates. Results for this kind of offer (savings and account events) show once that data is connected.'
       : givers.length
         ? live.length
           ? `Nobody has been given it yet in this period: ${live.map((g) => g.name).join(', ')} hasn't reached anyone with it.`
-          : `Starts when ${givers.map((g) => `${g.name} (${g.kind}, now ${g.state})`).join(', ')} goes live.`
+          : givers.length === 1
+            ? `Starts when ${givers[0].name} (${givers[0].kind}, now ${givers[0].state}) goes live.`
+            : `Starts when one of its ${givers.length} journeys and campaigns goes live (all ${[...new Set(givers.map((g) => g.state))].join(' or ')} now).`
         : 'Starts once a journey or campaign gives it. None does yet.';
   // Budget: the cap of each journey or campaign that gives it, against what its offers have cost.
   const budget = givers.map((g) => {
@@ -118,6 +122,8 @@ function compute(tenant: TenantConfig, i: Incentive, file: string | null, bank: 
     shape,
     allPurchases: !cat,
     category: cat,
+    earnsOn: cat ? `spend on ${cat.replace(/_/g, ' ')}` : 'every purchase',
+    noun: 'offer',
     threshold: min,
     cycleDays,
     period,

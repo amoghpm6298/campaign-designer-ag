@@ -1622,6 +1622,13 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
    edge, over its padding, on the page background. List pages pin their filter bar. */
 .pg-sticky { position: sticky; top: calc(-1 * var(--page-gutter, 24px)); z-index: 6; margin: calc(-1 * var(--page-gutter, 24px)) calc(-1 * var(--page-gutter, 24px)) 16px; padding: var(--page-gutter, 24px) var(--page-gutter, 24px) 0; background: var(--surface, #fff); }
 .pg-sticky .lg-tabs { margin-bottom: 0; }
-.of-page .fb-bar, .cv-home .fb-bar { position: sticky; top: calc(-1 * var(--page-gutter, 24px)); z-index: 6; background: var(--surface, #fff); padding-top: 10px; padding-bottom: 10px; }
+.of-page .fb-bar, .cv-home .fb-bar { position: sticky; top: calc(-1 * var(--page-gutter, 24px)); z-index: 6; padding-top: 10px; padding-bottom: 10px; }
+/* The bar's background is the page's own grey (not white: that read as a box), widened to the page edges so cards
+   scrolling under it don't show beside it. */
+.cd-page.of-page .fb-bar, .cv-home .fb-bar { background: #f9fafb; box-shadow: -40px 0 0 #f9fafb, 40px 0 0 #f9fafb; }
 /* Journeys and Campaigns scroll .cv-home (28px top padding): the filter bar pins at its very top edge. */
 .cv-home .fb-bar { top: -28px; }
+/* The band covers the page's full width (it was capped at the reading width like every block, so cards scrolling
+   under it showed past its right edge); what is inside it keeps the content's width and alignment. */
+.cd-page > .pg-sticky { max-width: none; box-shadow: 0 1px 0 var(--border, #e4e7ec); }
+.pg-sticky > * { max-width: var(--measure-wide); }

@@ -8,6 +8,8 @@ export interface BenefitData {
   shape: 'transaction' | 'threshold' | 'milestone' | 'balance' | 'event';
   allPurchases: boolean;
   category: string | null;
+  earnsOn?: string;
+  noun?: 'offer' | 'benefit';
   threshold: number;
   cycleDays: number | null;
   period: '30' | '90' | 'all';
@@ -103,7 +105,7 @@ export function BenefitSections({ b: data, params, onParams, onNudge }: { b: Ben
   const offer = 'base' in data ? (data as OfferData) : null;
   const b = data as BenefitData & Partial<OfferData>;
   const baseCount = offer ? offer.engagement.given : (b as BenefitData).engagement.eligible;
-  const thing = offer ? 'offer' : 'benefit';
+  const thing = offer ? 'offer' : (b.noun ?? 'benefit');
   const empty = !!offer?.waiting;
   const ms = b.shape === 'milestone' || b.shape === 'threshold';
   const at = (iso: string) => (b.grain === 'week' ? `Week of ${day(iso)}` : day(iso));
@@ -136,7 +138,7 @@ export function BenefitSections({ b: data, params, onParams, onNudge }: { b: Ben
       const total = Object.values(m.values).reduce((s, x) => s + x, 0) || 1; // all zero: empty bars, axis kept
       return { at: m.month, partial: m.partial, ...Object.fromEntries(keys.map((k) => [k, (100 * (m.values[k] ?? 0)) / total])) };
     });
-  const where = b.allPurchases ? 'every purchase' : `spend on ${String(b.category).replace(/_/g, ' ')}`;
+  const where = b.earnsOn ?? (b.allPurchases ? 'every purchase' : `spend on ${String(b.category).replace(/_/g, ' ')}`);
   return (
     <>
       <div className="bo-controls" role="group" aria-label="What to show">
@@ -194,7 +196,7 @@ export function BenefitSections({ b: data, params, onParams, onNudge }: { b: Ben
             ? `Spend by the customers given it, from the day they got it${b.allPurchases ? '' : `: it earns on ${where}`}.`
             : b.allPurchases
               ? 'Every purchase on the cards it is on counts toward it.'
-              : `It earns on ${where}, out of all spend on the cards it is on.`}
+              : `It earns on ${where}, out of all spend on the cards it is on${b.noun === 'offer' ? '. Open to everyone eligible; journeys and campaigns boost it' : ''}.`}
         </p>
         <div className="bo-k">{b.allPurchases ? 'Spend' : 'All spend'}</div>
         <div className="bo-tiles">

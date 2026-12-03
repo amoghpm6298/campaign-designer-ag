@@ -15,11 +15,28 @@ export function benefitShape(i: Pick<Incentive, 'costType' | 'trigger'> & { spec
   if (t === 'TRANSACTION') return 'transaction';
   if (i.costType === 'pctOfBalanceGrowth' || i.costType === 'rateBonus') return 'balance';
   if (i.costType === 'pctOfSpend' || i.costType === 'interest') return 'transaction';
+  // Each qualifying EMI conversion earns it (a flat fee waiver too): per transaction.
+  if (String(i.trigger?.action ?? '') === 'emi_conversion') return 'transaction';
   if (i.costType === 'cardFee') return 'threshold';
   const a = String(i.trigger?.action ?? '');
   if (/spend/.test(a)) return 'milestone';
   return 'event';
 }
+
+/**
+ * Earned by everyone eligible on its own (Nimit, 2026-12-03: "journeys and campaigns are a way to BOOST an offer or
+ * benefit"): every benefit, and an offer that starts on its own dates (startsOn 'fixed', or not set: the starting
+ * menu's offers read "On the offer dates, for every eligible customer"). An opt-in offer or one a journey or campaign
+ * gives reaches only those customers.
+ */
+export const earnedOnItsOwn = (i: { kind?: string; startsOn?: string }) => i.kind === 'cvp' || !i.startsOn || i.startsOn === 'fixed';
+
+/** Whether the demo data can show what earns it: card or debit card purchases, and EMI conversions. Savings events not yet. */
+export const measurableOnPurchases = (i: Pick<Incentive, 'trigger' | 'costType'> & { spec?: unknown }) => {
+  const a = String(i.trigger?.action ?? '');
+  const shape = benefitShape(i);
+  return (shape === 'transaction' || shape === 'threshold' || shape === 'milestone') && (a === 'spend' || a === 'debit_spend' || a === 'emi_conversion' || i.costType === 'cardFee');
+};
 
 /** Whether a benefit is earned on debit card purchases (else credit card transactions). */
 export const onDebit = (i: Pick<Incentive, 'trigger'> & { line?: string }) => i.line === 'debit_card' || String(i.trigger?.action ?? '').startsWith('debit');
@@ -33,12 +50,14 @@ const lit = (v: string) => `'${v.replace(/'/g, "''")}'`;
  */
 export function purchasesSql(i: Pick<Incentive, 'trigger'> & { line?: string; scope?: unknown }, cat: string | null, from: string, to: string, p = ''): string {
   const logos = (i.scope as { logos?: string[] } | null | undefined)?.logos;
-  const elig = cat ? `CASE WHEN x.cat = ${lit(cat)} THEN 1 ELSE 0 END` : '1';
+  // What counts: its category (if any), and for an EMI offer only EMI conversions of at least its minimum.
+  const conds = [cat ? `x.cat = ${lit(cat)}` : '', String(i.trigger?.action ?? '') === 'emi_conversion' ? `x.is_emi = 1 AND x.amt >= ${Number((i.trigger as { minAmount?: number }).minAmount) || 0}` : ''].filter(Boolean);
+  const elig = conds.length ? `CASE WHEN ${conds.join(' AND ')} THEN 1 ELSE 0 END` : '1';
   const inner = onDebit(i)
-    ? `SELECT 'D' || a.rowid AS tid, a.customer_id AS id, dc.product_id AS logo, a.txn_date AS d, a.amount AS amt, a.category AS cat
+    ? `SELECT 'D' || a.rowid AS tid, a.customer_id AS id, dc.product_id AS logo, a.txn_date AS d, a.amount AS amt, a.category AS cat, 0 AS is_emi
        FROM ${p}account_txns a JOIN ${p}debit_cards dc ON dc.debit_card_id = a.debit_card_id
        WHERE a.direction = 'debit' AND a.channel IN ('POS', 'ECOM') AND a.txn_date BETWEEN ${lit(from)} AND ${lit(to)}${logos?.length ? ` AND dc.product_id IN (${logos.map(lit).join(',')})` : ''}`
-    : `SELECT t.transaction_id AS tid, t.customer_id AS id, c.logo_id AS logo, t.transaction_date AS d, t.amount AS amt, t.category AS cat
+    : `SELECT t.transaction_id AS tid, t.customer_id AS id, c.logo_id AS logo, t.transaction_date AS d, t.amount AS amt, t.category AS cat, t.is_emi AS is_emi
        FROM ${p}transactions t JOIN ${p}cards c ON c.card_id = t.card_id
        WHERE t.transaction_date BETWEEN ${lit(from)} AND ${lit(to)}${logos?.length ? ` AND c.logo_id IN (${logos.map(lit).join(',')})` : ''}`;
   return `SELECT x.*, ${elig} AS eligible FROM (${inner}) x`;

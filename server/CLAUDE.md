@@ -587,3 +587,11 @@ model, the same for every benefit, filled from its own setup:
   clawed back through this item, and a budget meter against its `budgetCap`; zeros until live.
 - **Sticky headers**: offer/benefit pages pin breadcrumb, title and Overview/Setup tabs (`.od-top`); Accounts & cards,
   Cross-sell catalogue, Knowledge Base and Events pin title + tabs (`.pg-sticky`); list pages pin their filter bar.
+- **Journeys and campaigns BOOST an offer or benefit** (Nimit, 2026-12-03). An offer that starts on its own dates
+  (`startsOn` fixed, or unset: the starting menu's offers) is earned by everyone eligible, like a benefit
+  (`earnedOnItsOwn`, `measurableOnPurchases` in benefitData.ts; EMI offers earn on each EMI conversion of at least
+  the minimum). The results build earns it on real purchases into `offer_payouts` with no giver (version 10); a
+  journey or campaign only records that it messaged customers about it. Its Overview is the benefit's sections on its
+  own earnings, and the split is "Used in journeys and campaigns": customers each messaged, and how many earned after.
+  Opt-in and "given" offers still count only those customers and wait for a live journey or campaign. Offers and
+  benefits configure no messages themselves: every message is set up in a journey or campaign.
