@@ -50,12 +50,12 @@ interface Budget {
 interface Cap {
   id: string;
   name: string;
-  kind: 'offer' | 'benefit' | 'journey' | 'campaign';
+  kind: 'offer' | 'benefit';
   status: string;
-  cap: number;
+  cap: number | null;
   spent: number;
-  remaining: number;
-  used: number;
+  remaining: number | null;
+  used: number | null;
   health: Health;
 }
 interface Page {
@@ -71,11 +71,12 @@ interface Detail {
   givers: { id: string; name: string; spent: number }[];
 }
 
-const LEVELS: [Level | 'items', string][] = [
+const LEVELS: [Level | 'benefit' | 'offer', string][] = [
   ['bank', 'Bank'],
   ['portfolio', 'Portfolio'],
   ['program', 'Program'],
-  ['items', 'Offers & campaigns'],
+  ['benefit', 'Benefits'],
+  ['offer', 'Offers'],
 ];
 type Filter = 'pending' | 'active' | 'past';
 const FILTERS: [Filter, string][] = [
@@ -181,7 +182,7 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
   const tenantId = tenant?.tenantId ?? '';
   const path = `/api/budgets?tenantId=${encodeURIComponent(tenantId)}`;
   const [page, setPage] = useState<Page | null>(() => peek<Page>(path) ?? null);
-  const [level, setLevel] = useState<Level | 'items'>('bank');
+  const [level, setLevel] = useState<Level | 'benefit' | 'offer'>('bank');
   const [filter, setFilter] = useState<Filter>('active');
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Draft | null>(null);
@@ -212,16 +213,16 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
 
   if (!tenant) return null;
   const all = page?.budgets ?? [];
+  const isItems = level === 'benefit' || level === 'offer';
   const isPast = (b: Budget) => b.status === 'retired' || (b.status === 'approved' && b.view?.phase === 'ended');
   const inFilter = (b: Budget) => (filter === 'past' ? isPast(b) : filter === 'active' ? b.status === 'approved' && !isPast(b) : b.status === 'pending' || b.status === 'draft');
   const ofLevel = all.filter((b) => b.level === level);
   const shown = ofLevel.filter(inFilter).sort((a, b) => (b.inForce?.view?.used ?? b.view?.used ?? 0) - (a.inForce?.view?.used ?? a.view?.used ?? 0));
-  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, (level === 'items' ? [] : ofLevel).filter((b) => (k === 'past' ? isPast(b) : k === 'active' ? b.status === 'approved' && !isPast(b) : b.status === 'pending' || b.status === 'draft')).length]));
+  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, (isItems ? [] : ofLevel).filter((b) => (k === 'past' ? isPast(b) : k === 'active' ? b.status === 'approved' && !isPast(b) : b.status === 'pending' || b.status === 'draft')).length]));
   // The tiles: every budget of this level in force today.
   const live = ofLevel.filter((b) => b.inForce?.view?.phase === 'active');
   const tiles = live.reduce((a, b) => ({ allocated: a.allocated + b.inForce!.amount, spent: a.spent + b.inForce!.view!.spent, disbursed: a.disbursed + b.inForce!.view!.disbursed }), { allocated: 0, spent: 0, disbursed: 0 });
-  const RANK: Record<Health, number> = { spent: 0, at_risk: 1, on_track: 2, not_started: 3 };
-  const caps = [...(page?.caps ?? [])].sort((a, b) => Number(a.status === 'draft') - Number(b.status === 'draft') || RANK[a.health] - RANK[b.health] || b.used - a.used);
+  const caps = (page?.caps ?? []).filter((c) => c.kind === level);
 
   const asOfQuarter = () => {
     const a = page?.asOf ?? new Date().toISOString().slice(0, 10);
@@ -234,7 +235,7 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
     setProblem('');
     setNotice('');
     const q = asOfQuarter();
-    setEditing(b ? { id: b.id, name: b.name, level: b.level, ref: b.ref, amount: String(b.amount), from: b.from, to: b.to, alerts: b.alerts.join(', ') } : { name: '', level: level === 'items' ? 'bank' : level, ref: level === 'portfolio' ? 'credit_card' : level === 'program' ? (page?.products[0]?.id ?? '') : '', amount: '', from: q.from, to: q.to, alerts: '50, 80, 100' });
+    setEditing(b ? { id: b.id, name: b.name, level: b.level, ref: b.ref, amount: String(b.amount), from: b.from, to: b.to, alerts: b.alerts.join(', ') } : { name: '', level: isItems ? 'bank' : (level as Level), ref: level === 'portfolio' ? 'credit_card' : level === 'program' ? (page?.products[0]?.id ?? '') : '', amount: '', from: q.from, to: q.to, alerts: '50, 80, 100' });
     setTimeout(() => formRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
   };
   const save = async () => {
@@ -270,7 +271,7 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
         <div className="cd-page-head">
           <div>
             <h1>Budget Tracking</h1>
-            <p className="cd-lede">What rewards may cost the bank, for the whole bank, a portfolio or one product, and for each offer, benefit, journey or campaign. When a budget is spent, new issuing stops under it. Each is approved before it is active.</p>
+            <p className="cd-lede">What rewards may cost the bank: for the whole bank, a portfolio, one product, and each benefit or offer. When a budget is spent, new issuing stops under it. Each is approved before it is active.</p>
           </div>
           <button className="of-create hf-cta" onClick={() => open()}>
             Add budget
@@ -279,7 +280,7 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
         <div className="lg-tabs" role="tablist" aria-label="Level">
           {LEVELS.map(([k, label]) => (
             <button key={k} role="tab" aria-selected={level === k} className={level === k ? 'on' : ''} onClick={() => setLevel(k)}>
-              {label} <span>{k === 'items' ? caps.length : all.filter((b) => b.level === k && b.status !== 'retired').length}</span>
+              {label} <span>{k === 'benefit' || k === 'offer' ? (page?.caps ?? []).filter((c) => c.kind === k).length : all.filter((b) => b.level === k && b.status !== 'retired').length}</span>
             </button>
           ))}
         </div>
@@ -287,7 +288,7 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
 
       {page?.asOf && <p className="bg-asof">Spend as of {day(page.asOf)}, the data’s last day.</p>}
 
-      {level !== 'items' && (
+      {!isItems && (
         <div className="bg-tiles">
           <div>
             <span>Allocated</span>
@@ -312,7 +313,7 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
 
-      {level !== 'items' && live.length > 1 && <p className="bg-asof">The tiles add up every {LEVELS.find(([k]) => k === level)![1].toLowerCase()} budget in force. Where two cover the same customers and dates, the same spend counts in each.</p>}
+      {!isItems && live.length > 1 && <p className="bg-asof">The tiles add up every {LEVELS.find(([k]) => k === level)![1].toLowerCase()} budget in force. Where two cover the same customers and dates, the same spend counts in each.</p>}
       {notice && <div className="kl-error of-problems">{notice}</div>}
 
       {editing && (
@@ -373,29 +374,31 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
 
-      {level === 'items' ? (
+      {isItems ? (
         <>
-          <p className="bg-asof">Each offer, benefit, journey or campaign’s own cap. Clear a cap to remove it. A submitted journey or campaign is locked.</p>
+          <p className="bg-asof">What each {level} has cost to date, and its own cap if it has one. Once a cap is spent, new issuing stops. Clear a cap to remove it.</p>
           {capError && <div className="kl-error of-problems">{capError}</div>}
-          {!caps.length && <div className="of-empty">No offer, benefit, journey or campaign has its own cap yet. Set one in its setup.</div>}
+          {page && !caps.length && <div className="of-empty">No live {level}s yet.</div>}
           <div className="bg-table" role="table">
             {!!caps.length && (
               <div className="bg-row head" role="row">
-                <span>Item</span><span>Cap</span><span>Spent</span><span>Left</span><span />
+                <span>{level === 'benefit' ? 'Benefit' : 'Offer'}</span><span>Spent to date</span><span>Cap</span><span>Left</span><span />
               </div>
             )}
             {caps.map((c) => (
               <div key={c.id} className="bg-row" role="row">
-                <span className="bg-name"><b>{c.name}</b><em>{c.kind} · {c.status}</em></span>
+                <span className="bg-name"><b>{c.name}</b><em>{c.status}</em></span>
+                <span>{inr(c.spent)}</span>
                 <span>
                   {capEdit?.id === c.id ? (
-                    <input className="bg-capin" autoFocus inputMode="numeric" value={capEdit.value} aria-label={`Cap for ${c.name} in rupees`} onChange={(e) => setCapEdit({ id: c.id, value: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && void saveCap()} />
-                  ) : (
+                    <input className="bg-capin" autoFocus inputMode="numeric" placeholder="none" value={capEdit.value} aria-label={`Cap for ${c.name} in rupees`} onChange={(e) => setCapEdit({ id: c.id, value: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && void saveCap()} />
+                  ) : c.cap != null ? (
                     inr(c.cap)
+                  ) : (
+                    <span className="bg-none">No cap</span>
                   )}
                 </span>
-                <span>{inr(c.spent)} · {c.used}%</span>
-                <span>{inr(c.remaining)}</span>
+                <span>{c.remaining != null ? (c.remaining < 0 ? `${inr(-c.remaining)} over` : `${inr(c.remaining)} · ${Math.round(100 - (c.used ?? 0))}%`) : '—'}</span>
                 <span className="bg-rowact">
                   {capEdit?.id === c.id ? (
                     <>
@@ -403,7 +406,7 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
                       <button className="on" onClick={() => void saveCap()}>Save</button>
                     </>
                   ) : (
-                    <button onClick={() => { setCapError(''); setCapEdit({ id: c.id, value: String(c.cap) }); }}>Edit</button>
+                    <button onClick={() => { setCapError(''); setCapEdit({ id: c.id, value: c.cap != null ? String(c.cap) : '' }); }}>{c.cap != null ? 'Edit cap' : 'Set cap'}</button>
                   )}
                 </span>
               </div>

@@ -588,3 +588,4 @@
 .bg-rowact { display: flex; gap: 10px; justify-content: flex-end; }
 .bg-rowact button { font: inherit; font-size: 13px; border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; }
 .bg-rowact button.on { font-weight: 600; }
+.bg-none { color: var(--text-faint); }

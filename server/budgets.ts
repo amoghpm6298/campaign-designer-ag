@@ -398,12 +398,12 @@ export function budgetDetail(tenant: TenantConfig, t: BudgetTerms): { daily: { d
 export interface ItemCap {
   id: string;
   name: string;
-  kind: 'offer' | 'benefit' | 'journey' | 'campaign';
+  kind: 'offer' | 'benefit';
   status: string;
-  cap: number;
+  cap: number | null;
   spent: number;
-  remaining: number;
-  used: number;
+  remaining: number | null;
+  used: number | null;
   health: Health;
 }
 
@@ -414,20 +414,30 @@ function itemSpend(spend: Spend, id: string): number {
   return s;
 }
 
-/** Every item with its own cap, and how it stands. */
+/**
+ * Every live or paused benefit and offer with what it has cost to date, and its own cap if it has one (Nimit,
+ * 2026-12-03: tracked per benefit and per offer; journeys and campaigns spend only through these).
+ */
 export function itemCaps(tenant: TenantConfig): ItemCap[] {
   const spend = spendOf(tenant.tenantId);
-  const out: ItemCap[] = [];
-  const add = (id: string, name: string, kind: ItemCap['kind'], status: string, cap: number) => {
-    const spent = spend ? Math.round(itemSpend(spend, id)) : 0;
-    out.push({ id, name, kind, status, cap, spent, remaining: cap - spent, used: Math.round((spent / cap) * 1000) / 10, health: spent >= cap ? 'spent' : spent >= cap * 0.8 ? 'at_risk' : 'on_track' });
-  };
-  for (const i of incentivesFor(tenant)) if (Number(i.budgetCap) > 0) add(i.id, i.label, kindOfIncentive(i) === 'cvp' ? 'benefit' : 'offer', i.status, Number(i.budgetCap));
-  for (const c of listCampaigns(tenant.tenantId)) {
-    const cap = (loadStores(c.sessionId).campaign as { budgetCap?: number | null } | null)?.budgetCap;
-    if (typeof cap === 'number' && cap > 0) add(c.sessionId, c.name, c.kind === 'flow' ? 'journey' : 'campaign', c.state, cap);
-  }
-  return out;
+  return incentivesFor(tenant)
+    .filter((i) => i.status !== 'draft')
+    .map((i) => {
+      const spent = spend ? Math.round(itemSpend(spend, i.id)) : 0;
+      const cap = Number(i.budgetCap) > 0 ? Number(i.budgetCap) : null;
+      return {
+        id: i.id,
+        name: i.label,
+        kind: kindOfIncentive(i) === 'cvp' ? ('benefit' as const) : ('offer' as const),
+        status: i.status,
+        cap,
+        spent,
+        remaining: cap == null ? null : cap - spent,
+        used: cap == null ? null : Math.round((spent / cap) * 1000) / 10,
+        health: (cap == null ? 'on_track' : spent >= cap ? 'spent' : spent >= cap * 0.8 ? 'at_risk' : 'on_track') as Health,
+      };
+    })
+    .sort((x, y) => y.spent - x.spent);
 }
 
 // ---------- what an item falls under ----------

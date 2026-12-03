@@ -666,7 +666,7 @@ Guardrails on what rewards cost the bank, at four levels (Nimit):
   - The offer agent's `check_budgets`.
 
 **The Budgets page** (`BudgetsView.tsx`):
-- Level tabs: Bank, Portfolio, Program, and Offers & campaigns (the item caps, read-only).
+- Level tabs: Bank, Portfolio, Program, and Offers & campaigns plus Benefits and Offers (every live one with its spend to date and its cap, editable inline; journeys and campaigns are not on this page, their offer cap stays in the cost panel).
 - Status filters, tiles, an alerts list, and a card per budget with a cumulative spend chart against the even pace.
 
 **The Budgets page agent** has these tools:
