@@ -121,7 +121,8 @@ describe('each tab has its own tools', () => {
     }
     expect(round).toBe(2);
     expect(steps).not.toContain('Making sure the change is saved');
-  });
+    // It builds the results file (~16 s since 2026-12-03): longer than the default timeout.
+  }, 60_000);
 
   it('a tool outside the tab is refused, and draft_item creates only the tab\'s own kind', async () => {
     let round = 0;

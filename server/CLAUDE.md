@@ -546,3 +546,27 @@ the page; older products' lines read as one text (`eligibilityText`).
   `live`), and a one-line `.se-foot` (left part truncates, right never wraps; dates this year have no year). The offer
   detail page uses the same pill; its "Example" tag is gone.
 - Catalogue cards: the eligible count anchored at the card's foot, with a 2-line faded SQL preview that opens on tap.
+
+## Benefit Overview: Spend impact → Engagement → Cost & payouts → Split by product (2026-12-03)
+From the team's Manage Offers analytics (CVP Transactional / CVP Milestone), with Nimit's names. Fixed queries, no
+model, the same for every benefit, filled from its own setup:
+- `server/benefitData.ts`: the type (`benefitShape`: transaction, threshold, milestone, balance, event; from
+  `spec.offerType`, else cost type and trigger), which purchases count (`purchasesSql`: the benefit's cards, credit
+  or debit, its category or every purchase), who is eligible (`holdersSql`), when a reward is credited
+  (`postingDate`: the spec's posting rule; starting-menu benefits with the next statement, the 5th), refunds for the
+  demo (`refundOf`, seeded, ~2.5%; the warehouse has none and is never written) and whether a refund takes the
+  reward back (`takesBack`).
+- `server/results/simulate.ts`: new `benefit_payouts` (one row per earning: earned_date, posted_date, cost,
+  clawback, clawback_date); `benefit_earnings` is now the same earnings by month. **Fixed:** debit benefits were
+  earned on credit card spend (debit lounge read ₹4.15 Cr; now ₹2.63 Cr on debit purchases). Results version 8.
+- `server/benefitOverview.ts` (via `/api/incentives/overview?…&period=30|90&grain=day&product=<id>`, disk-cached by
+  the results key): Spend impact (all vs eligible spend; before vs after joining: spend a week in the 4 weeks around a
+  customer's first eligible purchase, customers with 4 weeks of data each side; one window-function pass, a
+  self-join timed out), Engagement (participating, or progress bands toward the threshold in the current cycle;
+  "Nudge the N at 90–99%" opens a journey with that brief), Cost & payouts (pending is a balance on each day;
+  earned = pending + posted + clawed back, tested), communications markers from messages carrying the benefit.
+  `BENEFIT_TIMING=1` logs each query's time.
+- Page: `src/designer/offers/BenefitSections.tsx` (+ `benefit.css`); filters keep the charts on screen while they
+  reload. Offers keep their Overview: phase 2 (offers' base = customers given it; Budget; a campaign's offers).
+- Known: for benefits where every purchase counts, "joining" is the first purchase, so the before/after change
+  reads high (a late joiner often wasn't spending); the page says so.

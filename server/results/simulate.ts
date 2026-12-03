@@ -23,6 +23,7 @@ import { resolveTenant } from '../tenants';
 import { warehouseAvailable, warehousePath, warehouseSchema } from '../warehouse';
 import { bucketContext } from '../../src/designer/v2/contextView';
 import { resolveAnalyticsSql } from '../analytics';
+import { benefitShape, cycleStart, postingDate, purchasesSql, refundOf, takesBack } from '../benefitData';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const WINDOW_DAYS = 84;
@@ -55,6 +56,7 @@ export const RESULTS_TABLES: Record<string, string> = {
   conversions: "one row per customer who reached the flow's or campaign's goal: item_id, bucket_id, customer_id, converted_date, value (₹ spent on converting), arm (treatment | control). Treatment = got messages; control = the bucket's holdout.",
   journey_entries: 'one row per customer who entered a flow or campaign: item_id, bucket_id, customer_id, entered_date, arm (treatment | control). The denominator for conversion rates.',
   offer_events: "offers given, opted into and earned: offer_id, via_item_id (the flow or campaign that gave it), customer_id, event (given | opted_in | earned), event_date, reward (₹ to the customer, earned rows only), cost (₹ to the bank, earned rows only)",
+  benefit_payouts: "each reward a benefit earned, one row per earning: benefit_id, customer_id, logo_id (the card or account product), earned_date, posted_date (when it is credited, from the benefit's posting rule; NULL = never: a display-only benefit), reward (₹ to the customer), cost (₹ to the bank), clawback (₹ taken back on refunded purchases), clawback_date. On a day D: pending = cost − clawback (if clawed by D) of rows earned by D and not posted by D; posted = the same of rows posted by D; earned to D = pending + posted + clawed back.",
   benefit_earnings: "what each benefit paid out, per customer, per card logo, per month: benefit_id, customer_id, logo_id (the card it was earned on: split by card with this, never by joining cards, which counts a customer with two cards twice), month (YYYY-MM), eligible_spend (₹ on the benefit's spend), reward (₹), cost (₹ to the bank)",
 };
 
@@ -132,7 +134,7 @@ function liveItems(tenantId: string) {
 function fingerprint(tenantId: string, bank: string): string {
   const { flows, incentives } = liveItems(tenantId);
   return createHash('sha1')
-    .update(JSON.stringify([7, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
+    .update(JSON.stringify([8, bank, warehouseSchema(bank).dataAsOf, flows.map((f) => [f.sessionId, f.updatedAt, f.state]), incentives.map((i) => [i.id, i.updatedAt ?? i.approvedAt ?? '', i.kind ?? ''])]))
     .digest('hex');
 }
 
@@ -200,6 +202,7 @@ function build(tenantId: string, bank: string, file: string): void {
     CREATE TABLE conversions (item_id TEXT, bucket_id TEXT, customer_id TEXT, converted_date TEXT, value REAL, arm TEXT);
     CREATE TABLE offer_events (offer_id TEXT, via_item_id TEXT, customer_id TEXT, event TEXT, event_date TEXT, reward REAL, cost REAL);
     CREATE TABLE benefit_earnings (benefit_id TEXT, customer_id TEXT, logo_id TEXT, month TEXT, eligible_spend REAL, reward REAL, cost REAL);
+    CREATE TABLE benefit_payouts (benefit_id TEXT, customer_id TEXT, logo_id TEXT, earned_date TEXT, posted_date TEXT, reward REAL, cost REAL, clawback REAL, clawback_date TEXT);
   `);
   db.prepare('ATTACH DATABASE ? AS wh').run(warehousePath(bank));
   const { flows, incentives } = liveItems(tenantId);
@@ -297,42 +300,81 @@ function build(tenantId: string, bank: string, file: string): void {
   // Offers are listed even when no live flow gives them, so "not used yet" shows in the data.
   for (const i of incentives) item.run(i.id, kindOfIncentive(i) === 'cvp' ? 'benefit' : 'offer', i.label, i.status);
 
-  // Benefits: earned on every holder's real spend, month by month.
+  // Benefits: earned on every holder's real purchases (debit benefits on debit card purchases, since 2026-12-03: they
+  // were read off credit card spend before), each earning with the day it was earned, the day it is credited (the
+  // benefit's posting rule) and any clawback on refunded purchases (server/benefitData.ts). The monthly
+  // benefit_earnings rows are the same earnings, summed by month.
+  const payIns = db.prepare('INSERT INTO benefit_payouts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const earnIns = db.prepare('INSERT INTO benefit_earnings VALUES (?, ?, ?, ?, ?, ?, ?)');
   for (const i of incentives.filter((x) => kindOfIncentive(x) === 'cvp')) {
-    const scope = (i.scope ?? null) as Scope | null;
+    const shape = benefitShape(i);
+    if (shape === 'balance' || shape === 'event') continue; // savings benefits: no purchase-based earnings to simulate
     const cat = categoryOf(i);
-    const lit = (v: string) => `'${v.replace(/'/g, "''")}'`;
-    const cards = `SELECT card_id FROM wh.cards${scope && 'logos' in scope ? ` WHERE logo_id IN (${scope.logos.map(lit).join(',')})` : ''}`;
-    const rows = db
-      .prepare(
-        `SELECT t.customer_id AS id, c.logo_id AS logo, substr(t.transaction_date, 1, 7) AS month, SUM(t.amount) AS spend
-         FROM wh.transactions t JOIN wh.cards c ON c.card_id = t.card_id
-         WHERE t.transaction_date BETWEEN ? AND ? AND t.card_id IN (${cards})${cat ? ` AND t.category = ${lit(cat)}` : ''}
-         GROUP BY 1, 2, 3`,
-      )
-      .all(win.from, win.to) as { id: unknown; logo: string; month: string; spend: number }[];
-    const ins = db.prepare('INSERT INTO benefit_earnings VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const rows = db.prepare(`SELECT * FROM (${purchasesSql(i, cat, win.from, win.to, 'wh.')}) WHERE eligible = 1 ORDER BY d`).all() as { tid: unknown; id: unknown; logo: string; d: string; amt: number; cat: string | null }[];
+    const back = takesBack(i);
     const min = i.trigger?.minAmount ?? 0;
-    if (i.costType === 'pctOfSpend' || i.costType === 'interest') {
-      for (const r of rows) {
-        const reward = earnedCost(i, Number(r.spend));
-        if (reward > 0 && Number(r.spend) >= min) ins.run(i.id, String(r.id), r.logo, r.month, Math.round(Number(r.spend)), reward, reward);
-      }
-    } else {
-      // A threshold benefit (a fee waiver, a milestone bonus): paid once per card, the month its spend crosses it.
-      const total = new Map<string, number>();
-      for (const r of rows.sort((a, z) => a.month.localeCompare(z.month))) {
-        const key = `${String(r.id)}|${r.logo}`;
-        const before = total.get(key) ?? 0;
-        const after = before + Number(r.spend);
-        total.set(key, after);
-        if (before < min && after >= min) {
-          // A waiver on a card with no annual fee costs nothing: no row.
-          const cost = earnedCost(i, after, i.costType === 'cardFee' ? (feeOfLogo.get(r.logo) ?? 0) : undefined);
-          if (cost > 0) ins.run(i.id, String(r.id), r.logo, r.month, Math.round(after), cost, cost);
+    const groups = new Map<string, typeof rows>();
+    for (const r of rows) {
+      const k = `${String(r.id)}|${r.logo}`;
+      (groups.get(k) ?? groups.set(k, []).get(k)!).push(r);
+    }
+    const monthly = new Map<string, { id: string; logo: string; month: string; spend: number; reward: number; cost: number }>();
+    const earn = (id: string, logo: string, earned: string, reward: number, cost: number, spend: number, claw: number, clawDay: string | null) => {
+      payIns.run(i.id, id, logo, earned, postingDate(i, earned), reward, cost, claw, claw > 0 ? clawDay : null);
+      const mk = `${id}|${logo}|${earned.slice(0, 7)}`;
+      const m = monthly.get(mk) ?? { id, logo, month: earned.slice(0, 7), spend: 0, reward: 0, cost: 0 };
+      m.spend += spend;
+      m.reward += reward;
+      m.cost += cost;
+      monthly.set(mk, m);
+    };
+    for (const [k, list] of groups) {
+      const [id, logo] = k.split('|');
+      if (shape === 'transaction') {
+        // Per purchase, capped by the month: one earning per customer and card a month, on its last eligible day.
+        const byMonth = new Map<string, typeof list>();
+        for (const r of list) (byMonth.get(r.d.slice(0, 7)) ?? byMonth.set(r.d.slice(0, 7), []).get(r.d.slice(0, 7))!).push(r);
+        for (const ms of byMonth.values()) {
+          const spend = ms.reduce((a, r) => a + Number(r.amt), 0);
+          const reward = earnedCost(i, spend);
+          if (reward <= 0 || spend < min) continue;
+          const refunds = back ? ms.map((r) => refundOf(String(r.tid), r.d, Number(r.amt), r.cat, win.to)).filter((x): x is { day: string; amount: number } => !!x) : [];
+          const refunded = refunds.reduce((a, x) => a + x.amount, 0);
+          const claw = refunded ? Math.min(reward, Math.round((reward * refunded) / spend)) : 0;
+          earn(id, logo, ms[ms.length - 1].d, reward, reward, Math.round(spend), claw, refunds.map((x) => x.day).sort().pop() ?? null);
+        }
+      } else {
+        // Once a cycle (a milestone) or once in its window (a threshold): earned the day spend in the cycle crosses it.
+        const len = shape === 'threshold' ? Math.max(i.trigger?.withinDays ?? 365, 1) : Math.max(i.trigger?.withinDays ?? 90, 1);
+        const byCycle = new Map<string, typeof list>();
+        for (const r of list) {
+          const c = cycleStart(win.from, r.d, len);
+          (byCycle.get(c) ?? byCycle.set(c, []).get(c)!).push(r);
+        }
+        for (const cl of byCycle.values()) {
+          let cum = 0;
+          const upTo: typeof list = [];
+          let crossed: (typeof list)[number] | null = null;
+          for (const r of cl) {
+            cum += Number(r.amt);
+            upTo.push(r);
+            if (cum >= min) {
+              crossed = r;
+              break;
+            }
+          }
+          if (!crossed) continue;
+          // A waiver costs the card's own annual fee; a fee-less card costs nothing: no earning.
+          const cost = earnedCost(i, cum, i.costType === 'cardFee' ? (feeOfLogo.get(logo) ?? 0) : undefined);
+          if (cost <= 0) continue;
+          // Taken back when refunds bring the spend that reached it back under the threshold.
+          const refunds = back ? upTo.map((r) => refundOf(String(r.tid), r.d, Number(r.amt), r.cat, win.to)).filter((x): x is { day: string; amount: number } => !!x) : [];
+          const under = cum - refunds.reduce((a, x) => a + x.amount, 0) < min;
+          earn(id, logo, crossed.d, cost, cost, Math.round(cum), under ? cost : 0, under ? (refunds.map((x) => x.day).sort().pop() ?? null) : null);
         }
       }
     }
+    for (const m of monthly.values()) earnIns.run(i.id, m.id, m.logo, m.month, m.spend, m.reward, m.cost);
   }
   db.exec('COMMIT');
   db.exec('DETACH DATABASE wh');

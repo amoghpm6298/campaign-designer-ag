@@ -12,7 +12,7 @@ import {
   type KnowledgeOverrides,
 } from '../designer/knowledgeStore';
 import { newCampaignId } from '../designer/v2/DesignerV2';
-import { setPendingIntent } from '../designer/v2/intent';
+import { setPendingIntent, type IntentChoice } from '../designer/v2/intent';
 import { CampaignView, CampaignsHome } from '../designer/v2/CampaignsHome';
 import { OffersView } from '../designer/OffersView';
 import { LinksView } from '../designer/LinksView';
@@ -60,6 +60,18 @@ export function DesignerShell() {
     return urlParam('tab') === 'campaigns' ? 'designer' : 'flows';
   };
   const [page, setPage] = useState<Page>(pageFromUrl);
+  // "Nudge these customers" on a benefit's Overview: a new journey with that brief as its first message.
+  useEffect(() => {
+    const go = (e: Event) => {
+      const d = (e as CustomEvent<{ brief?: string; intent?: string }>).detail ?? {};
+      const id = newCampaignId();
+      setPendingIntent(id, { intent: (d.intent ?? 'usage') as IntentChoice['intent'], kind: 'flow', brief: d.brief });
+      setPage('flows');
+      setOpenId(id);
+    };
+    window.addEventListener('cv:new-journey', go);
+    return () => window.removeEventListener('cv:new-journey', go);
+  }, []);
   // "Waiting for approvals" on a campaign opens Comm approvals at that campaign.
   const [approvalsFocus, setApprovalsFocus] = useState<string | null>(null);
   useEffect(() => {

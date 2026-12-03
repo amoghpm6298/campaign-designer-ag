@@ -250,6 +250,8 @@ export function OfferDetail(props: {
         <IncentiveOverview
           id={o.id}
           tenantId={props.tenantId}
+          name={o.label}
+          debit={o.line === 'debit_card' || String(o.trigger?.action ?? '').startsWith('debit')}
           about={
             <section className="od-about-sec">
               <h2>About this {o.kind === 'cvp' ? 'benefit' : 'offer'}</h2>

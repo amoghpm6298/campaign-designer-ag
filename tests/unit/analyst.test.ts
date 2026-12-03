@@ -85,7 +85,8 @@ describe('simulated results', () => {
     // A benefit never pays one customer more than its most per month.
     expect(one('SELECT COUNT(*) FROM items WHERE kind = \'benefit\'')).toBeGreaterThan(0);
     db.close();
-  });
+    // A build takes ~16 s since 2026-12-03 (a payout row per earning, with posting and refunds): longer than the default.
+  }, 60_000);
 });
 
 describe('the read-only guard', () => {

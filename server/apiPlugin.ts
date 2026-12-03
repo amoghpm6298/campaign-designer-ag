@@ -470,7 +470,7 @@ export function agentApiPlugin(): Plugin {
             const O = await load('incentiveOverview.ts');
             const q = new URL(req.url ?? '', 'http://x').searchParams;
             try {
-              return send(res, 200, (O.incentiveOverview as (i: string, t: string) => unknown)(q.get('id') ?? '', q.get('tenantId') ?? ''));
+              return send(res, 200, (O.incentiveOverview as (i: string, t: string, o: unknown) => unknown)(q.get('id') ?? '', q.get('tenantId') ?? '', { period: q.get('period') ?? undefined, grain: q.get('grain') ?? undefined, product: q.get('product') ?? undefined }));
             } catch (e) {
               return send(res, 400, { error: (e as Error).message });
             }

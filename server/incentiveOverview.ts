@@ -9,6 +9,7 @@ import { logosFor, shortLogoName } from './logos';
 import { resolveTenant } from './tenants';
 import { ensureResults, resultsWindow } from './results/simulate';
 import { runWithResults } from './warehouse';
+import { benefitOverview, type BenefitOverviewData } from './benefitOverview';
 
 export interface IncentiveOverview {
   mode: 'actual' | 'none';
@@ -22,12 +23,14 @@ export interface IncentiveOverview {
   groupUnits: ('count' | '%' | '₹')[];
   trends?: { title: string; unit: string; rows: Record<string, string | number>[] }[];
   note?: string;
+  /** A benefit's Spend impact, Engagement and Cost & payouts (server/benefitOverview.ts); the funnel and groups above are its Split by product. */
+  benefit?: BenefitOverviewData | null;
 }
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
 const pct = (a: number, b: number) => (b > 0 ? Math.round((1000 * a) / b) / 10 : null);
 
-export function incentiveOverview(id: string, tenantId: string): IncentiveOverview {
+export function incentiveOverview(id: string, tenantId: string, opts: { period?: string; grain?: string; product?: string } = {}): IncentiveOverview {
   const tenant = resolveTenant(tenantId);
   const inc = tenant ? incentivesFor(tenant).find((i) => i.id === id) : undefined;
   const kind: 'offer' | 'benefit' = inc?.kind === 'cvp' ? 'benefit' : 'offer';
@@ -124,8 +127,9 @@ export function incentiveOverview(id: string, tenantId: string): IncentiveOvervi
     ],
     funnel,
     groups: ids.map((g) => ({ id: g, name: name(g), cells: [holders(g), cell(g, latest, 'n'), pct(cell(g, latest, 'n'), holders(g)), Math.round(cell(g, latest, 'cost'))] })),
-    groupHead: ['Card', 'Holders', `Earned (${monthName(latest).split(' ')[0]})`, 'Share', 'Cost'],
+    groupHead: ['Product', 'Holders', `Earned (${monthName(latest).split(' ')[0]})`, 'Share', 'Cost'],
     groupUnits: ['count', 'count', '%', '₹'],
+    benefit: benefitOverview(tenant, inc, file, opts),
     trends: [
       { title: 'Customers earning it a month', unit: 'customers', rows: months.map((m) => ({ week: `${m}-01`, ...Object.fromEntries(ids.slice(0, 5).map((g) => [name(g), cell(g, m, 'n')])) })) },
       { title: 'Cost a month', unit: '₹', rows: months.map((m) => ({ week: `${m}-01`, Cost: Math.round(ids.reduce((s, g) => s + cell(g, m, 'cost'), 0)) })) },
