@@ -39,6 +39,8 @@ export interface Product {
   link: string;
   /** live: pitched · paused: kept, not pitched for now · retired: no longer offered (kept so old campaigns still make sense). */
   status: 'live' | 'paused' | 'retired';
+  /** Which product holders it is pitched to (2026-12-03): set on the debit card ones; otherwise read from its type. */
+  line?: 'credit_card' | 'savings' | 'debit_card';
   /** Starting data, not the bank's real product. */
   mock?: boolean;
   updatedAt?: string;
@@ -206,13 +208,74 @@ function savingsList(): Product[] {
   ];
 }
 
+/** What to cross-sell to debit cardholders (Nimit, 2026-12-03: "seed cross-sell products for debit card as well"). */
+function debitList(): Product[] {
+  const p = (x: Omit<Product, 'status' | 'mock' | 'line'>): Product => ({ ...x, line: 'debit_card', status: 'live', mock: true });
+  return [
+    p({
+      product_id: 'premium_debit_card',
+      product_name: 'Premium debit card upgrade',
+      product_type: 'card',
+      description: 'A higher-tier debit card: airport lounge visits, higher daily limits, better cashback and purchase protection.',
+      target_audience_description: 'Debit cardholders who already spend often on the card, shop and online.',
+      eligibility_rules: { include: ['Over ₹50,000 of debit card spend in the last 90 days', 'Debit card activated'], exclude: ['Below the minimum balance', 'Flagged NPA or fraud'] },
+      eligibility: [
+        { attribute: 'debit_activated', operator: 'Is', value: 'true' },
+        { attribute: 'debit_spend_90d', operator: 'Greater than', value: '50000' },
+        { attribute: 'below_min_balance', operator: 'Is', value: 'false' },
+      ],
+      link: 'upgrade_debit_card',
+    }),
+    p({
+      product_id: 'debit_card_emi',
+      product_name: 'EMI on debit card',
+      product_type: 'loan',
+      description: 'Pre-approved EMI on big debit card purchases: split a phone or appliance into 3 to 12 monthly payments, no credit card needed.',
+      target_audience_description: 'Regular debit card shoppers with a steady balance who make the odd large purchase.',
+      eligibility_rules: { include: ['Debit card used for 3 or more purchases in the last 30 days', 'Debit card activated'], exclude: ['Below the minimum balance', 'Flagged NPA or fraud'] },
+      eligibility: [
+        { attribute: 'debit_activated', operator: 'Is', value: 'true' },
+        { attribute: 'debit_txns_30d', operator: 'Greater than', value: '2' },
+        { attribute: 'below_min_balance', operator: 'Is', value: 'false' },
+      ],
+      link: 'debit_card_emi',
+    }),
+    p({
+      product_id: 'first_credit_card',
+      product_name: 'First credit card',
+      product_type: 'card',
+      description: 'A credit card for debit-only customers, pre-approved from their account history: rewards, interest-free days and a credit history.',
+      target_audience_description: 'Debit cardholders who spend steadily on the debit card and have no credit card with the bank.',
+      eligibility_rules: { include: ['Over ₹25,000 of debit card spend in the last 90 days', 'No credit card with the bank'], exclude: ['Below the minimum balance', 'Flagged NPA or fraud'] },
+      eligibility: [
+        { attribute: 'debit_spend_90d', operator: 'Greater than', value: '25000' },
+        { attribute: 'below_min_balance', operator: 'Is', value: 'false' },
+      ],
+      link: 'apply_first_credit_card',
+    }),
+    p({
+      product_id: 'debit_card_protection',
+      product_name: 'Debit card protection plan',
+      product_type: 'insurance',
+      description: 'Cover for fraud, a lost or stolen card and the wallet with it, with one call to block every card.',
+      target_audience_description: 'Debit cardholders who use the card online or abroad.',
+      eligibility_rules: { include: ['Debit card activated', 'Used the debit card in the last 30 days'], exclude: ['Flagged NPA or fraud'] },
+      eligibility: [
+        { attribute: 'debit_activated', operator: 'Is', value: 'true' },
+        { attribute: 'debit_txns_30d', operator: 'Greater than', value: '0' },
+      ],
+      link: 'debit_card_protection',
+    }),
+  ];
+}
+
 type BankTenant = Pick<TenantConfig, 'tenantId' | 'warehouse'>;
 
 /** A bank's list with the savings offerings added where it has savings accounts and doesn't have them yet. */
 function withSavings(tenant: BankTenant, list: Product[]): Product[] {
   if (!bankHasLine(catalogueKey(tenant as never), 'savings')) return list;
   const have = new Set(list.map((p) => p.product_id));
-  return [...list, ...savingsList().filter((p) => !have.has(p.product_id))];
+  return [...list, ...savingsList().filter((p) => !have.has(p.product_id)), ...(bankHasLine(catalogueKey(tenant as never), 'debit_card') ? debitList().filter((p) => !have.has(p.product_id)) : [])];
 }
 
 /** The bank's products, paused ones included. */
@@ -274,6 +337,7 @@ export function checkProduct(input: Partial<Product>, signals: Signal[], linkRef
       eligibility_rules: { include: words(input.eligibility_rules?.include), exclude: words(input.eligibility_rules?.exclude) },
       eligibility,
       link,
+      ...(input.line === 'credit_card' || input.line === 'savings' || input.line === 'debit_card' ? { line: input.line } : {}),
       status: input.status === 'paused' || input.status === 'retired' ? input.status : 'live',
     },
   };

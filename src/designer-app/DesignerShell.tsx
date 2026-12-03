@@ -390,8 +390,8 @@ export function DesignerShell() {
                 {railOpen && <span className="hf-group-h">Create</span>}
                 {tenant?.modules?.benefits !== false && item(['benefits', 'Benefits / CVP', Trophy])}
                 {tenant?.modules?.offers !== false && item(['offers', 'Offers', Gift])}
-                {/* Offerings are something the bank creates too (Nimit, 2026-12-03). */}
-                {item(['products', 'Offerings', Package])}
+                {/* The cross-sell catalogue (was Offerings) is something the bank creates too (Nimit, 2026-12-03). */}
+                {item(['products', 'Cross-sell catalogue', Package])}
               </div>
               <span className="hf-rule" aria-hidden="true" />
               {/* What runs around the offers: always-on flows and one-time campaigns. */}

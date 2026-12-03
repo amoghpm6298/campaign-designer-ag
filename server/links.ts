@@ -130,6 +130,10 @@ function savingsLinkSeeds(tenantId: string): BankLink[] {
     mk('open_rd', 'Start a recurring deposit', 'Starts a recurring deposit with a monthly amount taken from the account.', 'recurring-deposit', 'Rd8m3'),
     mk('turn_on_sweep', 'Turn on auto-sweep', 'Moves balance above a chosen amount into an FD automatically, and back when needed.', 'sweep', 'Sw1q7'),
     mk('upgrade_account', 'Upgrade your account', 'Upgrades the savings account to a higher tier in the app, with its benefits and minimum balance shown first.', 'upgrade', 'Ua9h5'),
+    mk('upgrade_debit_card', 'Upgrade your debit card', 'Shows the premium debit card, its benefits and fee, and upgrades the card in the app.', 'debit-card/upgrade', 'Du6c2'),
+    mk('debit_card_emi', 'EMI on your debit card', 'Shows the pre-approved EMI limit and converts a recent debit card purchase into monthly payments.', 'debit-card/emi', 'De3n7'),
+    mk('apply_first_credit_card', 'Get your first credit card', 'Opens the pre-approved credit card application, filled in from the account.', 'credit-card/apply', 'Cc8f4'),
+    mk('debit_card_protection', 'Debit card protection plan', 'Explains the debit card protection plan and lets the customer buy it in the app.', 'debit-card/protection', 'Dp2s9'),
     mk('change_salary_account', 'Make this your salary account', 'Gives the account details and a ready letter to share with the employer, so salary is credited here.', 'salary-account', 'Sa4x6'),
   ];
 }

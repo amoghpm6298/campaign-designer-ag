@@ -185,7 +185,7 @@ export function ChatPanel({
                 <div className="ag-user cv-agent-user">
                   {t.focus && (
                     <button className="cv-focus-tag" onClick={() => onShowFocus?.(t.focus!)} title="Show this box on the canvas">
-                      <Pencil size={11} /> {t.focusLabel ?? 'A box on the canvas'}
+                      <Pencil size={11} /> {t.focusLabel ?? 'A box on the workflow'}
                     </button>
                   )}
                   <RichText text={t.content} />

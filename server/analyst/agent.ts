@@ -375,7 +375,7 @@ function getItem(env: TurnEnv, id: string): unknown {
  * undo of its own add, or restoring a version).
  */
 const CATALOGUE_ADMIN = 'Retiring or removing a product is done by an admin, by hand on the Accounts & cards page (each product\'s ⋯ menu), not by the agent. Tell the person to do it there.';
-const agentName = (tab: Tab) => `${{ offerings: 'Offerings', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards', events: 'Events' }[tab as 'offerings'] ?? tab} agent`;
+const agentName = (tab: Tab) => `${{ offerings: 'Cross-sell catalogue', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards', events: 'Events' }[tab as 'offerings'] ?? tab} agent`;
 const card = (c: Change, used?: string[]): ChangeCard => ({ id: c.id, tab: c.tab, itemId: c.itemId, itemName: c.itemName, summary: c.summary, before: c.before, after: c.after, ...(used?.length ? { usedBy: used } : {}) });
 
 async function* runTool(env: TurnEnv, name: string, input: Record<string, unknown>): AsyncGenerator<AnalystEvent, string> {

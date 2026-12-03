@@ -131,10 +131,10 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
     <div className="cd-page">
       <div className="cd-page-head">
         <div>
-          <h1>Offerings</h1>
+          <h1>Cross-sell catalogue</h1>
         </div>
         <button className="of-create hf-cta" onClick={() => open(blank(), true)}>
-          Add offering
+          Add product
         </button>
       </div>
 
@@ -164,8 +164,8 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
         />
       )}
 
-      {loading && <div className="of-empty">Loading offerings…</div>}
-      {!loading && !products.length && <div className="of-empty">No offerings yet. Add the first thing the bank wants to sell.</div>}
+      {loading && <div className="of-empty">Loading the catalogue…</div>}
+      {!loading && !products.length && <div className="of-empty">Nothing in the catalogue yet. Add the first product to cross-sell.</div>}
       {/* Split by the product type each offering is for, like Accounts & cards (Nimit, 2026-12-03). */}
       {!loading && !!products.length && (
         <div className="lg-tabs" role="tablist" aria-label="Product type">
@@ -177,7 +177,7 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
       {!loading && !!products.length && !sorted.some((p) => offeringLine(p) === lineTab) && (
-        <div className="of-empty">No {LINE_TABS.find((t) => t.line === lineTab)!.title.toLowerCase()} offerings yet.</div>
+        <div className="of-empty">No {LINE_TABS.find((t) => t.line === lineTab)!.title.toLowerCase()} to cross-sell yet.</div>
       )}
 
       <div className="of-list">
@@ -276,7 +276,7 @@ function ProductForm(props: {
         <label>
           Reference
           <input value={p.product_id} disabled={!isNew} placeholder="travel_card" onChange={(e) => set({ product_id: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} />
-          <span className="kl-hint">{isNew ? 'Lower-case, set once. Campaigns refer to the offering by this.' : 'Set when the offering was created; it never changes.'}</span>
+          <span className="kl-hint">{isNew ? 'Lower-case, set once. Campaigns refer to the product by this.' : 'Set when the offering was created; it never changes.'}</span>
         </label>
         <label>
           Type
@@ -367,7 +367,7 @@ function ProductForm(props: {
           Cancel
         </button>
         <button className="cd-btn primary" disabled={saving} onClick={onSave}>
-          {saving ? 'Saving…' : 'Save offering'}
+          {saving ? 'Saving…' : 'Save product'}
         </button>
       </div>
     </div>

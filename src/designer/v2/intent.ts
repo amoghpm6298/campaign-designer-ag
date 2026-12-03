@@ -224,7 +224,7 @@ export const INTENTS: { key: CampaignIntent; label: string; hint: string }[] = [
   { key: 'debit_activation', label: 'Activate the debit card', hint: 'Get customers to activate their debit card and make a first purchase.' },
   { key: 'debit_usage', label: 'Increase debit card usage', hint: 'Get customers to shop with their debit card, not only UPI.' },
   { key: 'debit_reactivate', label: 'Reactivate the debit card', hint: 'Win back debit cards that have gone unused.' },
-  { key: 'adoption', label: 'Cross-sell an offering', hint: 'Sell an FD, a loan, insurance or another card to existing customers.' },
+  { key: 'adoption', label: 'Cross-sell a product', hint: 'Sell an FD, a loan, insurance or another card to existing customers.' },
   { key: 'upgrade', label: 'Upgrade', hint: 'Move customers to a better card or account.' },
   { key: 'digital', label: 'Go digital', hint: 'Get customers onto the app, a phone wallet or e-statements.' },
   { key: 'service', label: 'Service and compliance', hint: 'KYC updates, nominees and contact details.' },

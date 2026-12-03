@@ -12,7 +12,7 @@ import { linesOfScope, type ProductLine } from '../productLines';
 export const INTENT_LABEL: Record<CampaignIntent, string> = {
   usage: 'Increase card usage',
   activation: 'Increase card activation',
-  adoption: 'Cross-sell an offering',
+  adoption: 'Cross-sell a product',
   churn: 'Reduce churn',
   other: 'Custom use case (credit cards)',
   deposits: 'Grow savings deposits',

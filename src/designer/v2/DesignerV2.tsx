@@ -492,13 +492,13 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
     cue = {
       icon: 'busy',
       title: `${now}…`,
-      text: buckets ? `${buckets} bucket${buckets === 1 ? '' : 's'} on the canvas so far. Watch them fill in.` : `The canvas fills in as the ${noun} takes shape.`,
+      text: buckets ? `${buckets} bucket${buckets === 1 ? '' : 's'} on the workflow so far. Watch them fill in.` : `The workflow fills in as the ${noun} takes shape.`,
     };
   } else if (formQuestions.length) {
     cue = {
       icon: 'question',
       title: `${formQuestions.length} question${formQuestions.length === 1 ? '' : 's'} waiting`,
-      text: "They're on the canvas. Answer what you know, or skip and I'll assume.",
+      text: "They're on the workflow. Answer what you know, or skip and I'll assume.",
       action: { label: 'Go to questions', run: () => setPulse((p) => p + 1) },
     };
   } else if (lastBuilt && changed.length) {
@@ -536,7 +536,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
   // shown is what was chosen, Overview by default, and the canvas while the designer is asking questions over it.
   const hasOverview = !!submission && !!stores.campaign?.buckets.length && hasCanvas;
   const showTab: Tab = formQuestions.length ? 'canvas' : tab === 'strategy' && strategy ? 'strategy' : hasOverview && tab === 'overview' ? 'overview' : 'canvas';
-  const tabs: [Tab, string][] = [...(hasOverview ? [['overview', 'Overview'] as [Tab, string]] : []), ['canvas', 'Canvas'], ...(strategy ? [['strategy', 'Strategy'] as [Tab, string]] : [])];
+  const tabs: [Tab, string][] = [...(hasOverview ? [['overview', 'Overview'] as [Tab, string]] : []), ['canvas', 'Workflow'], ...(strategy ? [['strategy', 'Strategy'] as [Tab, string]] : [])];
 
   return (
     <div className="cv-wrap">
@@ -932,7 +932,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
           live={live}
           busy={busy}
           cue={locked ? null : cue}
-          placeholder={viewOnly ? 'View-only link. Open the app with the password to make changes.' : submission ? `Locked while live. Stop it to change it.` : viewing ? 'Viewing an old version. Go back to current to make changes.' : formQuestions.length ? 'Or reply in your own words…' : built ? 'Ask for a change, or point at any box on the canvas…' : 'Message the agent…'}
+          placeholder={viewOnly ? 'View-only link. Open the app with the password to make changes.' : submission ? `Locked while live. Stop it to change it.` : viewing ? 'Viewing an old version. Go back to current to make changes.' : formQuestions.length ? 'Or reply in your own words…' : built ? 'Ask for a change, or point at any box on the workflow…' : 'Message the agent…'}
           onSend={(t) => send(t)}
           locked={!!viewing || locked}
           onShowFocus={showFocus}

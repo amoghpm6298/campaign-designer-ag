@@ -196,7 +196,7 @@ export function IntentModal({ tenantId, kind = 'campaign', initialBrief, onPick,
         ) : products === null ? (
           <div className="cv-muted">Loading products…</div>
         ) : products.length === 0 ? (
-          <div className="cv-muted">No offerings yet. Add them on the Offerings page first.</div>
+          <div className="cv-muted">Nothing to cross-sell yet. Add products to the Cross-sell catalogue first.</div>
         ) : (
           <div className="im-grid" role="radiogroup" aria-label="Product">
             {products.map((p) => {

@@ -82,7 +82,7 @@ describe('each tab has its own tools', () => {
     for (const tab of ['offers', 'links'] as const) {
       const p = analystPrompt(tab, null, 'B');
       expect(p).toMatch(/Smart Engage: every tab and its agent/);
-      for (const t of ['Benefits / CVP:', 'Offers:', 'Journeys:', 'Campaigns:', 'Offerings (Operations):', 'Links (Operations):', 'Knowledge Base (Operations):', 'Comm approvals (Operations):']) expect(p).toContain(t);
+      for (const t of ['Benefits / CVP:', 'Offers:', 'Journeys:', 'Campaigns:', 'Cross-sell catalogue (Create):', 'Links (Operations):', 'Knowledge Base (Operations):', 'Comm approvals (Operations):']) expect(p).toContain(t);
     }
   });
 

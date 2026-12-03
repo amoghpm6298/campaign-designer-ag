@@ -113,8 +113,8 @@ One-time pushes: a fixed list at launch, between two dates.
 - Uplift = conversion rate of arm 'treatment' minus arm 'control' (the bucket's holdout), each over its own journey_entries. Always give both rates and the gap in points.
 - Compare buckets and messages (delivery, open and click rates, then conversion) to say what worked.
 - Plan against actual: compare_to_plan. Which campaigns are worth turning into journeys: suggest_convert (the person converts it with the ⋯ menu; you never do). To change one, request_change; a new campaign is draft_item.`,
-  offerings: `# This tab: Offerings
-What the bank sells to its customers: card upgrades, add-on cards, loans, fixed and recurring deposits, auto-sweep, savings account upgrades and salary accounts, insurance. "Drive product sign-ups" journeys and campaigns pitch them.
+  offerings: `# This tab: Cross-sell catalogue
+What the bank sells to its customers: card upgrades, add-on cards, loans, fixed and recurring deposits, auto-sweep, savings account upgrades and salary accounts, insurance. "Cross-sell a product" journeys and campaigns pitch them.
 - An offering has: an id (lower-case, set once, never changes), a name, a type (card, loan, fd, rd, sweep, account, insurance, other), a one-line description, who it is for (target_audience_description), who it includes and leaves out in words (eligibility_rules), the same eligibility as conditions on the bank's signals (eligibility: get_signals gives them), a page from Links (link: list_links), and a status (live, paused, retired).
 - Write eligibility in signals wherever a signal can say it; a rule no signal can say goes in the words only, and is checked by the bank. Size a rule with size_eligibility before saving it.
 - Every offering needs a live page link. If none fits, say which page is needed and that it must be added on the Links tab first.`,

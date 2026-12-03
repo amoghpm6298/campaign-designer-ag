@@ -21,8 +21,8 @@ describe('the product list', () => {
   it.runIf(hasYes)('starts with card-focused products whose pages are in Links, and each passes its own checks', () => {
     const refs = listLinks('TEN-YES').map((l) => l.ref);
     const list = productsFor(YES, dir());
-    // the card offerings, then (a bank with savings accounts, 2026-12-02) what to sell savings customers
-    expect(list.map((p) => p.product_id)).toEqual(['premium_upgrade', 'addon_card', 'loan_on_card', 'balance_transfer', 'card_protection', 'travel_card', 'fixed_deposit', 'fd_renewal', 'recurring_deposit', 'auto_sweep', 'account_upgrade', 'salary_account']);
+    // the card offerings, then (a bank with savings accounts, 2026-12-02) what to sell savings customers, then (2026-12-03) debit cardholders
+    expect(list.map((p) => p.product_id)).toEqual(['premium_upgrade', 'addon_card', 'loan_on_card', 'balance_transfer', 'card_protection', 'travel_card', 'fixed_deposit', 'fd_renewal', 'recurring_deposit', 'auto_sweep', 'account_upgrade', 'salary_account', 'premium_debit_card', 'debit_card_emi', 'first_credit_card', 'debit_card_protection']);
     for (const p of list) expect(refs).toContain(p.link);
     for (const p of list) expect(checkProduct(p, signalsFor(YES), refs).problems).toEqual([]);
   });
@@ -69,8 +69,8 @@ describe('products in journeys', () => {
 
 describe('the intent tells the designer where to look', () => {
   it('sign-ups names the product; other intents say nothing about products; old campaigns read as "something else"', () => {
-    // Renamed "Cross-sell an offering" (Nimit, 2026-12-03); the intent key stays 'adoption'.
-    expect(intentBlock(camp([], { intent: 'adoption', productId: 'travel_card' }), YES)).toMatch(/Cross-sell an offering[\s\S]*"name":"Travel credit card"/);
+    // Renamed "Cross-sell a product" (Nimit, 2026-12-03); the intent key stays 'adoption'.
+    expect(intentBlock(camp([], { intent: 'adoption', productId: 'travel_card' }), YES)).toMatch(/Cross-sell a product[\s\S]*"name":"Travel credit card"/);
     expect(intentBlock(camp([], { intent: 'usage' }), YES)).not.toMatch(/product/i);
     // An old campaign with no intent reads as the custom use case (renamed per product, 2026-12-03).
     expect(intentBlock(camp([]), YES)).toMatch(/Custom use case/);

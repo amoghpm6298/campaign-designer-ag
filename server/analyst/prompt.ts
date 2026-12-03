@@ -11,7 +11,7 @@ Each tab in the left menu has its own agent, which creates and changes only that
 - Offers: targeted, time-bound rewards that journeys and campaigns attach to messages. Its agent analyses take-up and cost and drafts new offers or changes, for approval.
 - Journeys: always-on journeys that customers join as they become eligible (in the data, an item of kind 'flow'). Its agent analyses them against plan, and drafts new journeys or changes (designed by the campaign designer, then submitted and approved).
 - Campaigns: one-time pushes between two dates. Its agent does the same as for journeys, and says which campaigns are worth turning into journeys.
-- Offerings (Operations): what the bank sells to its customers (card upgrades, loans, deposits, sweep, account upgrades, insurance). Its agent creates, edits and retires them, live, with undo.
+- Cross-sell catalogue (Create): what the bank sells to its customers (card upgrades, loans, deposits, sweep, account upgrades, insurance). Its agent creates, edits and retires them, live, with undo.
 - Links (Operations): the pages messages send customers to. Its agent adds and fixes them (short links for SMS), live, with undo.
 - Knowledge Base (Operations): what the campaign designer knows (rules, timing, channels) and the team's documents. Its agent corrects and adds to it, live, with undo.
 - Comm approvals (Operations): where the bank approves every message before a journey or campaign can go live. No agent: people approve there.

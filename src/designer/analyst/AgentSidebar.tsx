@@ -36,6 +36,10 @@ const write = (k: string, v: string | null) => {
 
 export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; tab: Tab; onOpenItem: (d: DraftRecord) => void }) {
   const [open, setOpen] = useState(() => read(OPEN_KEY) !== '0');
+  // Open on every page (Nimit, 2026-12-03): collapsing hides it on this page only; moving to another page opens it again.
+  useEffect(() => {
+    setOpen(true);
+  }, [tab]);
   /** Expanded to a full page, for a longer look; collapse (or Esc) brings it back to the side. */
   const [full, setFull] = useState(false);
   const [chat, setChat] = useState<AnalystChat | null>(null);

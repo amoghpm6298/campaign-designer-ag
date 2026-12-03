@@ -349,3 +349,10 @@
 /* A preview is the page's chart scaled down as one picture (ScaledPreview), so its proportions match the page. */
 .db-mini { display: block; position: relative; overflow: hidden; min-width: 0; }
 .db-mini-inner { display: block; transform-origin: top left; }
+
+/* Suggestions sit just above the chat box and read as buttons (Nimit, 2026-12-03: "plain white merges into the
+   background"). The empty state fills the body, so the starters drop to its bottom. */
+.ag-empty { flex: 1 1 auto; display: flex; flex-direction: column; }
+.ag-empty .ag-starters { margin-top: auto; }
+.ag-starters button { background: var(--accent-wash, #eef4ff); border-color: var(--accent-edge, #c7d7fe); color: var(--accent, #1d4ed8); font-weight: 500; }
+.ag-starters button:hover { background: #e0eaff; border-color: var(--accent, #1d4ed8); }

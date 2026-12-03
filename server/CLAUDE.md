@@ -484,3 +484,16 @@ latest message for that reason.
   Display elements step remakes one on demand; "Write the display" rewrites words only. `scripts/offer-content.ts`
   fills many at once and must not be run without Nimit's yes to that run and its cost.
 - Sidebar: a CREATE heading over Benefits / CVP and Offers, like ENGAGE.
+
+## Chat and naming touches (2026-12-03, later)
+- **Clear chat** on the Campaign / Journey agent (`POST /api/campaign/chat/clear`, `clearChat` in campaignFiles.ts):
+  the conversation is renamed to `chat-archive-<time>.json` beside the item, never deleted; the campaign and context stay.
+- **The reply is the agent's last message only.** Earlier rounds' text goes to `progress` on the turn and shows under
+  How we got this; older saved turns are split by `splitCommentary` (ChatPanel.tsx, tests/unit/chatCommentary.test.ts).
+- **Agent panels**: suggestions sit just above the chat box, tinted blue; the page agent panel opens on every page.
+- **"Offerings" is "Cross-sell catalogue" on screen**, under Create; the picker says "Cross-sell a product". Ids stay
+  (`products` page, `offerings` tab, intent `adoption`).
+- **Canvas tab is "Workflow"** on the item page (tab id stays `canvas`); chat text says "on the workflow".
+- **Debit card cross-sell** (`debitList` in products.ts, `line: 'debit_card'`): premium debit card upgrade, EMI on debit
+  card, first credit card, debit card protection, each with its link (links.ts). Added for any bank with debit cards,
+  like the savings list; `checkProduct` now keeps `line`.
