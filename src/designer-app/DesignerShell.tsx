@@ -1,5 +1,6 @@
 // The standalone application shell: its own header, navigation and global
 // tenant selector. Nothing here comes from the ib-face-mock chrome.
+import { setUrl, urlParam, useUrlChange } from '../designer/route';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, SlidersHorizontal, Trophy, X } from 'lucide-react';
 import logo from '../assets/hyperfaceMark.jpeg';
@@ -48,11 +49,17 @@ const OPS: [Page, string, typeof Megaphone][] = [
   ['approvals', 'Comm approvals', ShieldCheck],
 ];
 type Page = 'benefits' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'events' | 'approvals' | 'comms';
+const PAGES: Page[] = ['benefits', 'flows', 'designer', 'knowledge', 'links', 'offers', 'products', 'logos', 'events', 'approvals', 'comms'];
 const isList = (p: Page) => p === 'flows' || p === 'designer';
 
 export function DesignerShell() {
-  // Kept in the address (?tab=campaigns) so a refresh stays on the same list.
-  const [page, setPage] = useState<Page>(() => (new URLSearchParams(location.search).get('tab') === 'campaigns' ? 'designer' : 'flows'));
+  // Every page is in the address (?page=…, src/designer/route.ts); older links with ?tab=campaigns still open Campaigns.
+  const pageFromUrl = (): Page => {
+    const p = urlParam('page') === 'campaigns' ? 'designer' : urlParam('page');
+    if (p && (PAGES as string[]).includes(p)) return p as Page;
+    return urlParam('tab') === 'campaigns' ? 'designer' : 'flows';
+  };
+  const [page, setPage] = useState<Page>(pageFromUrl);
   // "Waiting for approvals" on a campaign opens Comm approvals at that campaign.
   const [approvalsFocus, setApprovalsFocus] = useState<string | null>(null);
   useEffect(() => {
@@ -68,14 +75,31 @@ export function DesignerShell() {
   const [openId, setOpenId] = useState<string | null>(() => new URLSearchParams(location.search).get('c'));
   // Opened from a signed view link: one campaign, read-only, no navigation.
   const viewOnly = useMemo(() => new URLSearchParams(location.search).has('view'), []);
+  // Write the page and the open journey or campaign into the address. A move to another page or item is a history
+  // entry (Back returns to it); the page's own parameters (an open offer, a tab) are cleared when the page changes.
+  const lastPlace = useRef<{ page: Page; openId: string | null } | null>(null);
   useEffect(() => {
-    const url = new URL(location.href);
-    if (openId) url.searchParams.set('c', openId);
-    else url.searchParams.delete('c');
-    if (page === 'designer') url.searchParams.set('tab', 'campaigns');
-    else url.searchParams.delete('tab');
-    history.replaceState(null, '', url);
+    const before = lastPlace.current;
+    lastPlace.current = { page, openId };
+    const moved = !!before && (before.page !== page || before.openId !== openId);
+    setUrl(
+      {
+        page: page === 'flows' ? null : page === 'designer' ? 'campaigns' : page,
+        tab: null,
+        c: openId,
+        ...(moved ? { item: null, type: null, ...(before!.openId !== openId || before!.page !== page ? { panel: null } : {}) } : {}),
+      },
+      moved ? 'push' : 'replace',
+    );
   }, [openId, page]);
+  // Back / Forward: follow the address.
+  const followUrl = useCallback(() => {
+    lastPlace.current = null;
+    setPage(pageFromUrl());
+    setOpenId(urlParam('c'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useUrlChange(followUrl);
   // A reload opens at once on the banks and knowledge kept from last time (swr.ts); the fresh ones replace them.
   const [tenants, setTenants] = useState<Tenant[]>(() => peek<{ tenants: Tenant[] }>(KEPT_TENANTS)?.tenants ?? []);
   // A link from the MCP names its bank (?bank=), so it opens on the right one whatever this browser last used.
@@ -293,7 +317,7 @@ export function DesignerShell() {
                 <span className="leading-tight min-w-0">
                   {/* 12.5px semibold, not 14px bold: at 14px a longer product
                       name truncates inside a 256px drawer. */}
-                  <span className="block text-text-primary font-semibold text-[12.5px] truncate">Smart Engage 2.0</span>
+                  <span className="block text-text-primary font-semibold text-[12.5px] truncate">Smart Engage v2</span>
                   <span className="block text-text-tertiary text-[11px]">Hyperface</span>
                 </span>
               </span>
@@ -451,6 +475,7 @@ export function DesignerShell() {
                 onChange={(e) => {
                   setTenantId(e.target.value);
                   setOpenId(null); // a campaign belongs to one bank
+                  setUrl({ item: null, panel: null }); // so does an open offer or benefit
                 }}
                 className="w-full h-9 px-2.5 text-[13px] rounded-[var(--radius-input)] border border-border bg-white text-text-primary focus:outline-none focus:border-[#8FB9F8] focus:shadow-[var(--shadow-focus-ring)]"
               >

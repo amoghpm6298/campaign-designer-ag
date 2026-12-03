@@ -3,7 +3,8 @@
 // customer reads comes from here too. So a change here reaches every campaign,
 // and pausing an offer takes it off the menu at once. Every save is checked
 // by the server (server/incentives.ts checkIncentive).
-import { useEffect, useRef, useState } from 'react';
+import { setUrl, urlParam, useUrlChange } from './route';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Plus, X } from 'lucide-react';
 import { apiUrl } from './api';
 import type { Tenant } from './types';
@@ -149,7 +150,14 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
   const [editing, setEditing] = useState<{ offer: Offer; isNew: boolean } | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // The open offer or benefit is in the address (?item=…, src/designer/route.ts): a refresh or a link reopens it, and
+  // Back returns to the list.
+  const [openId, setOpenIdState] = useState<string | null>(() => urlParam('item'));
+  const setOpenId = (id: string | null) => {
+    setOpenIdState(id);
+    setUrl({ item: id, panel: null }, 'push');
+  };
+  useUrlChange(useCallback(() => setOpenIdState(urlParam('item')), []));
   const [chat, setChat] = useState<{ first?: string; chatId?: string } | null>(null);
   const [cardF, setCardF] = useState<string>('any');
   /** Product type filter (bank-wide since 2026-12-02): all, or credit cards, savings accounts, debit cards. */
@@ -178,7 +186,8 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
     if (kept) setOffers(kept);
     setLoading(!kept);
     setEditing(null);
-    setOpenId(null);
+    // No reset of the open item here: this runs on load, and the item may come from the address (a link or refresh).
+    // A bank switch remounts the page and clears the address (DesignerShell).
     setCardF('any');
     reload();
     fetchLogos(tenantId).then(setLogos).catch(() => setLogos([]));

@@ -534,3 +534,9 @@ the page; older products' lines read as one text (`eligibilityText`).
   couldn't be checked.
 - `scripts/compile-eligibility.ts` converts existing products (one Sonnet call each: COSTS MONEY; run once on prod
   with Nimit's yes, ~50 calls). Tests never call the model (`VITEST` guard).
+- **Every page has an address** (`src/designer/route.ts`): `?page=benefits&item=<id>&panel=setup`, `?page=products&type=savings`,
+  `?page=campaigns`, journeys at the bare URL, an open journey/campaign at `?c=<id>&panel=…` (old `?tab=campaigns`
+  links still work). Moving to a page or item pushes a history entry (Back works inside the app); tab switches
+  replace it. A refresh or a shared link lands on the same place.
+- Browser tab: "Smart Engage v2", with the Smart Engage mark as the favicon (`public/se-favicon.png`, cropped from
+  `src/assets/hyperfaceMark.jpeg`).

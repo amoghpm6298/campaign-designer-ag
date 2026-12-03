@@ -1,6 +1,7 @@
 // One CVP or offer, in full: modelled on the Hyperface dashboard's offer page (basic details, eligibility criteria,
 // offer calculation), plus what this app adds: the line the customer reads, the cost to the bank, and the flows and
 // campaigns that use it. A draft is approved here, and only here: Approve and go live is the one way to live.
+import { setUrl, urlParam } from '../route';
 import { useState } from 'react';
 import { ChevronLeft, Image as ImageIcon, MessageSquare, MoreHorizontal } from 'lucide-react';
 import { AgentStar } from '../analyst/AgentStar';
@@ -98,7 +99,12 @@ export function OfferDetail(props: {
   const [approving, setApproving] = useState(false);
   // Overview (how it is doing) or Setup (its terms). A draft has only its setup: no stats (Nimit, 2026-12-02).
   const hasOverview = o.status !== 'draft';
-  const [tab, setTab] = useState<'overview' | 'setup'>('overview');
+  // Overview or Setup, in the address (?panel=setup) so a refresh or a link keeps it; a tab switch replaces the entry.
+  const [tab, setTabState] = useState<'overview' | 'setup'>(() => (urlParam('panel') === 'setup' ? 'setup' : 'overview'));
+  const setTab = (t: 'overview' | 'setup') => {
+    setTabState(t);
+    setUrl({ panel: t === 'overview' ? null : t });
+  };
   const showSetup = !hasOverview || tab === 'setup';
   const [err, setErr] = useState<string | null>(null);
   const lane = laneOf(o);

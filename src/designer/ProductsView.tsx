@@ -7,6 +7,7 @@
 // (intent "Drive product sign-ups") and cross-sells pitch them, with the
 // product page from Links. Every save is checked by the server
 // (server/products.ts checkProduct).
+import { setUrl, urlParam } from './route';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CreditCard, PiggyBank, Wallet, type LucideIcon } from 'lucide-react';
 import { apiUrl } from './api';
@@ -62,7 +63,12 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
   const [products, setProducts] = useState<Product[]>(() => keptProducts ?? []);
   const [links, setLinks] = useState<BankLink[]>(() => (tenant && peekLinks(tenant.tenantId)) || []);
   const [loading, setLoading] = useState(!keptProducts);
-  const [lineTab, setLineTab] = useState<OfferingLine>('credit_card');
+  // The tab is in the address (?type=savings): a refresh or a link keeps it.
+  const [lineTab, setLineTabState] = useState<OfferingLine>(() => (LINE_TABS.find((t) => t.line === urlParam('type'))?.line ?? 'credit_card'));
+  const setLineTab = (l: OfferingLine) => {
+    setLineTabState(l);
+    setUrl({ type: l === 'credit_card' ? null : l });
+  };
   const [editing, setEditing] = useState<{ product: Product; isNew: boolean } | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
