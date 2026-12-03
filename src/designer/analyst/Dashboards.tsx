@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, LayoutDashboard, RefreshCw, Trash2 } from 'lucide-react';
 import { ChartCard } from '../v2/AnalyticsView';
-import { askAgent, deleteDashboard, fetchDashboard, fetchDashboards, TAB_NOUN, TAB_TITLE, type Dashboard, type Tab } from './api';
+import { askAgent, deleteDashboard, fetchDashboard, fetchDashboards, peekDashboards, TAB_NOUN, TAB_TITLE, type Dashboard, type Tab } from './api';
 import '../v2/v2.css';
 import './analyst.css';
 import { AgentStar } from './AgentStar';
@@ -18,14 +18,14 @@ const EXAMPLE: Partial<Record<Tab, string>> = {
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 
 export function DashboardsSection({ tenantId, tab }: { tenantId: string; tab: Tab }) {
-  const [list, setList] = useState<Dashboard[] | null>(null);
+  const [list, setList] = useState<Dashboard[] | null>(() => peekDashboards(tenantId, tab));
   const [openId, setOpenId] = useState<string | null>(null);
   const load = () =>
     fetchDashboards(tenantId, tab)
       .then(setList)
       .catch(() => setList([]));
   useEffect(() => {
-    setList(null);
+    setList(peekDashboards(tenantId, tab));
     void load();
     const made = (e: Event) => (e as CustomEvent<{ tab: Tab }>).detail.tab === tab && void load();
     const open = (e: Event) => setOpenId((e as CustomEvent<{ id: string }>).detail.id);

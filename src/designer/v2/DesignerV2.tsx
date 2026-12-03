@@ -10,11 +10,11 @@ import { ArrowLeft, Copy, Eye, History, ListChecks, Trash2, X } from 'lucide-rea
 import type { KnowledgeBase, Tenant } from '../types';
 import { apiUrl } from '../api';
 import { CostPanel } from './CostPanel';
-import { StrategyPanel, type StrategyNote } from './StrategyPanel';
+import { StrategyView, type StrategyNote } from './StrategyPanel';
 import { currentEntries as currentNotes } from './contextView';
-import { FileText, FlaskConical, Route, ShieldCheck, Users } from 'lucide-react';
+import { FlaskConical, Route, ShieldCheck, Users } from 'lucide-react';
 import type { ApprovalRecordView } from '../CommApprovalsView';
-import { directEdit, fetchProblems, fetchStores, getVersion, listVersions, restoreVersion, runAgentStream, withdrawCampaign, copyCampaign, convertToFlowApi, submitCampaignApi, runBucketSizing, fetchOffers, fetchCost, fetchFields, fetchLogos, fetchTrend, scopeNames, type LogoView, type TrendView, type CostReportView, type FieldSampleView, type Offer, type Stores, type Submission, type Withdrawal } from './api';
+import { directEdit, fetchProblems, fetchStores, peekStores, getVersion, listVersions, restoreVersion, runAgentStream, withdrawCampaign, copyCampaign, convertToFlowApi, submitCampaignApi, runBucketSizing, fetchOffers, fetchCost, fetchFields, fetchLogos, fetchTrend, type LogoView, type TrendView, type CostReportView, type FieldSampleView, type Offer, type Stores, type Submission, type Withdrawal } from './api';
 import { fetchLinks, type BankLink } from '../LinksSection';
 import { EditPopover, breadcrumb, type DirectOp } from './EditPopover';
 import { VersionMenu } from './VersionMenu';
@@ -33,6 +33,7 @@ import { NodeDrawer } from './NodeDrawer';
 import { QuestionOverlay } from './QuestionOverlay';
 import { FLAG_LABELS, FLAG_ORDER, type AgentState, type CampaignContext, type CampaignObject, type AnswerItem, type Focus, type V2Event, type V2Turn, type VersionEntry } from './types';
 import '../designer.css';
+import { getFresh } from '../swr';
 import './v2.css';
 
 const STORE_KEY = 'cd-v3-session';
@@ -59,8 +60,7 @@ export interface Stored {
 /** The chat for one campaign, from the server. Falls back to the copy this browser kept before chats were saved on the server. */
 export async function loadChat(sessionId: string): Promise<Stored | null> {
   try {
-    const res = await fetch(apiUrl(`/api/campaign/chat?sessionId=${encodeURIComponent(sessionId)}`));
-    const chat = res.ok ? ((await res.json()) as { chat?: Stored | null }).chat : null;
+    const chat = (await getFresh<{ chat?: Stored | null }>(`/api/campaign/chat?sessionId=${encodeURIComponent(sessionId)}`)).chat;
     if (chat) return chat;
   } catch {
     /* offline: try the local copy */
@@ -95,8 +95,10 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
   const [turns, setTurns] = useState<V2Turn[]>(fresh?.turns ?? []);
   const [state, setState] = useState<AgentState | null>(withoutCampaign(fresh?.state ?? null));
   // The campaign object and its context, as saved on the server for this chat.
-  const [stores, setStores] = useState<Stores>({ campaign: null, context: null });
-  const [submission, setSubmission] = useState<Submission | null>(null);
+  // Opens on what this page showed last time (swr.ts); the saved copy replaces it as soon as it arrives.
+  const [kept] = useState(() => peekStores(sessionId));
+  const [stores, setStores] = useState<Stores>(() => kept?.stores ?? { campaign: null, context: null });
+  const [submission, setSubmission] = useState<Submission | null>(() => kept?.submission ?? null);
   const [, setLastWithdrawal] = useState<Withdrawal | null>(null);
   // The Convert box: its name and the note for the designer. (What a campaign became isn't shown: independent items.)
   const [converting, setConverting] = useState<'ask' | 'busy' | string | null>(null);
@@ -112,12 +114,17 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
   const noun = kind === 'flow' ? 'journey' : 'campaign';
   // Overview or Canvas (Nimit, 2026-12-02: open on how it is doing; the design is one tap away). ?panel=canvas opens the
   // canvas; the old ?panel=analytics opens the Overview. An item still being designed shows the canvas (see showTab).
-  const [tab, setTabState] = useState<'overview' | 'canvas'>(() => (new URLSearchParams(location.search).get('panel') === 'canvas' ? 'canvas' : 'overview'));
-  const setTab = (v: 'overview' | 'canvas') => {
+  // Overview · Canvas · Strategy, as page tabs (Nimit, 2026-12-03). Kept in the address as ?panel=canvas|strategy.
+  type Tab = 'overview' | 'canvas' | 'strategy';
+  const [tab, setTabState] = useState<Tab>(() => {
+    const p = new URLSearchParams(location.search).get('panel');
+    return p === 'canvas' || p === 'strategy' ? p : 'overview';
+  });
+  const setTab = (v: Tab) => {
     setTabState(v);
     const u = new URL(location.href);
-    if (v === 'canvas') u.searchParams.set('panel', 'canvas');
-    else u.searchParams.delete('panel');
+    if (v === 'overview') u.searchParams.delete('panel');
+    else u.searchParams.set('panel', v);
     history.replaceState(null, '', u);
   };
   const pauseLabel = kind === 'flow' ? 'Stop journey' : 'Stop campaign';
@@ -131,7 +138,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
         setSubmission(sub);
         setLastWithdrawal(lw);
         void cv;
-        setStores((cur) => (cur.campaign || cur.context ? cur : st));
+        setStores((cur) => (cur === kept?.stores || !(cur.campaign || cur.context) ? st : cur));
       })
       .catch(() => {
         /* offline: the canvas stays empty until the next turn */
@@ -152,7 +159,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
   // Potential spend on offers: worked out by the server whenever the campaign changes.
   const [cost, setCost] = useState<CostReportView | null>(null);
   const [costOpen, setCostOpen] = useState<{ bucketId?: string } | null>(null);
-  const [strategyOpen, setStrategyOpen] = useState(false);
+  const [, setStrategyOpen] = useState(false);
   useEffect(() => {
     if (!stores.campaign) return setCost(null);
     let live = true;
@@ -516,10 +523,6 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
   const drawerNode = drawerId ? model.nodes.find((n) => n.id === drawerId) : null;
   const drawerBucket = drawerNode ? plan?.buckets.find((b) => b.id === drawerNode.data.lane)?.name ?? 'Everyone else' : '';
   const hasCanvas = model.nodes.length > 0;
-  // Overview exists once it has been submitted (a draft shows only its design, no stats: Nimit, 2026-12-02). The tab
-  // shown is what was chosen, Overview by default, and the canvas while the designer is asking questions over it.
-  const hasOverview = !!submission && !!stores.campaign?.buckets.length && hasCanvas;
-  const showTab: 'overview' | 'canvas' = hasOverview && tab === 'overview' && !formQuestions.length ? 'overview' : 'canvas';
   // The designer's campaign strategy note (its working plan); older campaigns have it as separate notes.
   const strategy: StrategyNote | null = (() => {
     const entries = stores.context?.entries ?? [];
@@ -529,6 +532,11 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
     const old = ['segmentation', 'incentive strategy'].map(note).filter((e): e is NonNullable<typeof e> => !!e);
     return old.length ? { text: old.map((e) => `## ${e.topic[0].toUpperCase()}${e.topic.slice(1)}\n\n${e.text}`).join('\n\n'), at: old[old.length - 1].at, legacy: true } : null;
   })();
+  // Overview exists once it has been submitted (a draft shows only its design, no stats: Nimit, 2026-12-02). The tab
+  // shown is what was chosen, Overview by default, and the canvas while the designer is asking questions over it.
+  const hasOverview = !!submission && !!stores.campaign?.buckets.length && hasCanvas;
+  const showTab: Tab = formQuestions.length ? 'canvas' : tab === 'strategy' && strategy ? 'strategy' : hasOverview && tab === 'overview' ? 'overview' : 'canvas';
+  const tabs: [Tab, string][] = [...(hasOverview ? [['overview', 'Overview'] as [Tab, string]] : []), ['canvas', 'Canvas'], ...(strategy ? [['strategy', 'Strategy'] as [Tab, string]] : [])];
 
   return (
     <div className="cv-wrap">
@@ -552,22 +560,10 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
         <div className="cv-title">
           <b title={KIND_LABEL[kind] + ((stores.campaign as { intent?: string } | null)?.intent ? ' · ' + intentLabel((stores.campaign as { intent?: string }).intent, kind) : '')}>{plan?.name || `New ${noun}`}</b>
           <span className="cv-title-tags">
-            {hasOverview && (
-              <span className="cv-tabs" role="tablist" aria-label="View">
-                <button role="tab" aria-selected={showTab === 'overview'} className={showTab === 'overview' ? 'on' : ''} onClick={() => setTab('overview')}>
-                  Overview
-                </button>
-                <button role="tab" aria-selected={showTab === 'canvas'} className={showTab === 'canvas' ? 'on' : ''} onClick={() => setTab('canvas')}>
-                  Canvas
-                </button>
-              </span>
-            )}
-            {(scopeNames(stores.campaign?.scope, logos) ?? []).map((n) => (
-              <span key={n} className="cv-scope-chip" title="The cards this is for">{n}</span>
-            ))}
+            {/* Tabs and the product chip moved off the header (2026-12-03): tabs are in the page; products are in Overview. */}
             {stores.campaign?.testing && (
-              <span className="cc-flask" role="img" aria-label="Testing" title="Testing: a control group or an A/B test. Roll it out to everyone from the ⋯ menu once it has proved itself.">
-                <FlaskConical size={15} aria-hidden="true" />
+              <span className="cv-testing-tag" title="Testing: a control group or an A/B test. Roll it out to everyone from the ⋯ menu once it has proved itself.">
+                <FlaskConical size={13} aria-hidden="true" /> Under testing
               </span>
             )}
             {rolloutError && (
@@ -582,11 +578,6 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
           </span>
         </div>
         <span className="cv-top-gap" />
-        {strategy && (
-          <button className="cv-head-link" onClick={() => { setDrawerId(null); setCostOpen(null); setStrategyOpen(true); }} title="The designer's working plan: buckets, levers, money and budget">
-            <FileText size={14} /> Strategy
-          </button>
-        )}
         <MoreMenu
           items={[
             ...(versions.length > 0 && !viewOnly ? [{ key: 'versions', label: viewing ? `Versions (viewing v${viewing.v.n})` : 'Versions', icon: <History size={15} />, onSelect: () => setVersionsOpen(true) }] : []),
@@ -830,21 +821,28 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
 
       <SourcesContext.Provider value={sources}>
       <div className="cv-main">
-        <section className="cv-stage">
-          {/* Overview: how it is doing (funnel by group, against control, trends), and a picture of the design. */}
-          {showTab === 'overview' ? (
+        <section className={`cv-stage${tabs.length > 1 ? ' with-tabs' : ''}`}>
+          {tabs.length > 1 && (
+            <nav className="pg-tabs" role="tablist" aria-label="View">
+              {tabs.map(([k, label]) => (
+                <button key={k} role="tab" aria-selected={showTab === k} className={showTab === k ? 'on' : ''} onClick={() => setTab(k)}>
+                  {label}
+                </button>
+              ))}
+            </nav>
+          )}
+          {/* Strategy: the designer's working plan, in the page (was a full-page popup). */}
+          {showTab === 'strategy' && strategy ? (
+            <StrategyView note={strategy} noun={noun} />
+          ) : showTab === 'overview' ? (
             <OverviewView
               sessionId={sessionId}
               tenantId={tenant.tenantId}
               kind={kind}
               busy={busy}
               onAsk={() => send(`Write the analytics for this ${noun}: the KPI and the charts that show whether it works.`)}
-              onOpenDesign={() => setTab('canvas')}
-              design={
-                hasCanvas ? (
-                  <CampaignCanvas preview tenantId={tenant.tenantId} campaign={plan} context={shown.context} changed={new Set<string>()} focus={null} bankName={(tenant.issuer || tenant.displayName).replace(/\s*\(.*?\)\s*/g, '').trim()} links={links} logos={logos} trend={trend} offers={offers} products={products} fields={fields} smsFallback={smsFallback} />
-                ) : null
-              }
+              campaign={stores.campaign}
+              logos={logos}
             />
           ) : (
           <>
@@ -922,7 +920,6 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
             </div>
           )}
 
-          {strategyOpen && strategy && <StrategyPanel noun={noun} note={strategy} onClose={() => setStrategyOpen(false)} />}
           {costOpen && cost && cost.mode !== 'none' && <CostPanel report={cost} focusBucket={costOpen.bucketId} locked={locked || busy || !!viewing} onDirect={onDirect} onClose={() => setCostOpen(null)} />}
           {drawerNode?.data.step && <NodeDrawer step={drawerNode.data.step as CStep} path={drawerNode.data.path} bucketName={drawerBucket} links={links} smsFallback={smsFallback} onClose={() => setDrawerId(null)} />}
 
@@ -935,10 +932,13 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
           live={live}
           busy={busy}
           cue={locked ? null : cue}
-          placeholder={viewOnly ? 'View-only link. Open the app with the password to make changes.' : submission ? (kind === 'flow' ? 'This journey is live and locked. Stop it to change it.' : 'Submitted for execution. This campaign is locked.') : viewing ? 'Viewing an old version. Go back to current to make changes.' : formQuestions.length ? 'Or reply in your own words…' : built ? 'Ask for a change, or point at any box on the canvas…' : 'Message the agent…'}
+          placeholder={viewOnly ? 'View-only link. Open the app with the password to make changes.' : submission ? `Locked while live. Stop it to change it.` : viewing ? 'Viewing an old version. Go back to current to make changes.' : formQuestions.length ? 'Or reply in your own words…' : built ? 'Ask for a change, or point at any box on the canvas…' : 'Message the agent…'}
           onSend={(t) => send(t)}
           locked={!!viewing || locked}
           onShowFocus={showFocus}
+          title={kind === 'flow' ? 'Journey agent' : 'Campaign agent'}
+          noun={noun}
+          tenantId={tenant.tenantId}
         />
       </div>
       </SourcesContext.Provider>

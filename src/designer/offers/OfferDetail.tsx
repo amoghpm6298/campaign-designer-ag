@@ -2,76 +2,77 @@
 // offer calculation), plus what this app adds: the line the customer reads, the cost to the bank, and the flows and
 // campaigns that use it. A draft is approved here, and only here: Approve and go live is the one way to live.
 import { useState } from 'react';
-import { ChevronLeft, MessageSquare } from 'lucide-react';
+import { ChevronLeft, Image as ImageIcon, MessageSquare } from 'lucide-react';
+import { AgentStar } from '../analyst/AgentStar';
+import { apiUrl } from '../api';
+import { AppPreview } from './AppPreview';
+import { LANE, offerSetup, type SetupValue } from '../../data/offerSetup';
 import { fmtDate } from '../time';
 import { IncentiveOverview } from './IncentiveOverview';
 import type { Offer } from '../OffersView';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-type Spec = Record<string, any>;
-
-const LANE: Record<string, string> = { TRANSACTION: 'Transaction offer', MILESTONE: 'Milestone offer', BALANCE_BUILDER: 'Balance Builder', EVENT_BASED: 'Event offer' };
-const ACTION_WORDS: Record<string, string> = { spend: 'Spend', first_spend: 'A first spend', emi_conversion: 'Converting a purchase to EMI', deposit: 'Growing the balance', balance_maintained: 'Keeping a balance', first_funding: 'Funding a new account', salary_credit: 'A salary credit', mandate_setup: 'Setting up autopay', reactivation: 'A transaction from a quiet account', debit_activation: 'Activating the debit card and a first purchase', debit_spend: 'Debit card spend' };
-const MEASURE: Record<string, string> = { AMB: 'Average monthly balance', EOD_HELD: 'End-of-day balance, kept every day', NET_INFLOW: 'Net money in' };
-const EVENT: Record<string, string> = { SALARY_CREDIT: 'Salary credited', FIRST_FUNDING: 'New account funded', MANDATE_SETUP: 'Autopay set up', FIRST_UPI: 'First UPI payment', REACTIVATION: 'A transaction from a quiet account', DEBIT_ACTIVATION: 'Debit card activated and first purchase' };
-const OUTCOME: Record<string, string> = { REWARDS: 'Reward points', CASHBACK: 'Cashback', ACCELERATED_REWARDS: 'Accelerated rewards' };
-const PERIOD: Record<string, string> = { DAY: 'Day', WEEK: 'Week', CALENDAR_MONTH: 'Calendar month', BILLING_MONTH: 'Billing month', MONTH: 'Month', BILLING_CYCLE: 'Billing cycle', QUARTER: 'Quarter', CALENDAR_YEAR: 'Calendar year', ANNIVERSARY_YEAR: 'Card anniversary year', ANNUAL: 'Year', LIFETIME: 'Lifetime', ACCOUNT_CREATION_DATE: 'From card issue', CUSTOMER_WINDOW: "The customer's own window" };
-
-/** A cap's period in words. On an opt-in or given offer a lifetime cap covers only the customer's own window, so say that: "for 14 days from opt-in". */
-function capPeriod(s: any, period: string): string {
-  const own = (s?.startsOn === 'OPT_IN' || s?.startsOn === 'GIVEN') && s?.windowDays;
-  if (own && (period === 'LIFETIME' || period === 'CUSTOMER_WINDOW')) return `for ${s.windowDays} days from ${s.startsOn === 'OPT_IN' ? 'opt-in' : 'getting the offer'}`;
-  return `a ${(PERIOD[period] ?? period).toLowerCase()}`;
-}
-const ATTR: Record<string, string> = { MCC: 'Merchant category (MCC)', MID: 'Merchant (MID)', TID: 'Terminal (TID)', POS: 'POS entry mode', TXN_AMOUNT: 'Transaction value', TXN_TYPE: 'Transaction type', TXN_CODE: 'Transaction code', SOV_IND: 'Domestic or international', PAYER_VPA: 'Payer VPA', PAYEE_VPA: 'Payee VPA' };
-const inr = (n: unknown) => (Number.isFinite(Number(n)) ? `₹${Math.round(Number(n)).toLocaleString('en-IN')}` : '—');
-const dt = (s: unknown) => (s ? `${fmtDate(String(s).slice(0, 10))}${String(s).length > 10 ? `, ${String(s).slice(11, 16)}` : ''}` : '—');
-
-export const laneOf = (o: Offer) => (o.spec?.offerType ? LANE[o.spec.offerType as string] ?? null : null);
-
-function calcText(s: Spec): string {
-  const c = s.calculation ?? {};
-  const unit = s.outcomeType === 'CASHBACK' ? 'cashback' : s.rewardCurrency || 'points';
-  const money = (n: unknown) => (s.outcomeType === 'CASHBACK' ? inr(n) : `${n} ${unit}`);
-  if (s.milestone && c.type === 'FLAT') return `Give ${money(c.points)} once per cycle when the milestone is reached.`;
-  if (s.balance && c.type === 'FLAT') return `Give ${money(c.points)} once per cycle when the balance target is met.`;
-  if (s.balance) return `Give ${c.percent}% of the growth${s.outcomeType === 'CASHBACK' ? '' : ` as ${unit}`}${c.maxPoints ? `, up to ${money(c.maxPoints)}` : ''}, once per cycle.`;
-  if (s.event && c.type === 'FLAT') return `Give ${money(c.points)} once for the event.`;
-  switch (c.type) {
-    case 'FLAT':
-      return `Give ${money(c.points)} on each eligible transaction.`;
-    case 'FLAT_MULTIPLIER':
-      return `Give ${c.points} ${unit} for every ₹${c.perAmount} of an eligible transaction.`;
-    case 'PERCENTAGE':
-      return `Give ${c.percent}% of the transaction value as ${unit}.`;
-    case 'HIGHER_OF_PCT_OR_X':
-      return `Give ${c.percent}% of the transaction value as ${unit}, at least ${money(c.minPoints)}.`;
-    case 'LOWER_OF_PCT_OR_X':
-      return `Give ${c.percent}% of the transaction value as ${unit}, at most ${money(c.maxPoints)}.`;
-    case 'PERCENT_WITH_MIN_MAX':
-      return `Give ${c.percent}% of the transaction value as ${unit}, between ${money(c.minPoints)} and ${money(c.maxPoints)}.`;
-    case 'SLAB':
-      return `By transaction value: ${(c.slabs ?? []).map((x: any) => `₹${x.from}–${x.to ?? '∞'}: ${x.percent != null ? `${x.percent}%` : money(x.points)}`).join(' · ')}.`;
-    default:
-      return '—';
+/** One value in the Setup: text, chips, an Allowed / Denied rule, a slab table, a colour, a link or the image. */
+function Value({ v }: { v: SetupValue }) {
+  switch (v.kind) {
+    case 'text':
+      return <span>{v.text}</span>;
+    case 'chips':
+      return (
+        <span className="od-chips">
+          {v.chips.map((c) => (
+            <span key={c} className="od-chip">
+              {c}
+            </span>
+          ))}
+        </span>
+      );
+    case 'rule':
+      return (
+        <span className="od-rule">
+          <span>{v.subject}</span>
+          {v.verb && <span className="od-verb">{v.verb}</span>}
+          {v.chips.map((c) => (
+            <span key={c} className="od-chip">
+              {c}
+            </span>
+          ))}
+          {v.tag && <span className={`od-tag ${v.tag}`}>{v.tag === 'allowed' ? 'Allowed' : 'Denied'}</span>}
+        </span>
+      );
+    case 'slabs':
+      return (
+        <table className="od-slabs">
+          <tbody>
+            {v.rows.map((r) => (
+              <tr key={r.range}>
+                <td>{r.range}</td>
+                <td>{r.reward}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    case 'color':
+      return (
+        <span className="od-color">
+          <span style={{ background: v.hex }} aria-hidden="true" /> {v.hex}
+        </span>
+      );
+    case 'link':
+      return (
+        <a href={v.href} target="_blank" rel="noreferrer">
+          {v.text}
+        </a>
+      );
+    case 'image':
+      return v.url ? <img className="od-img" src={apiUrl(v.url)} alt="The offer's banner" /> : <span className="od-muted">Not made yet</span>;
   }
 }
 
-function condText(c: any): string {
-  const a = ATTR[c.attribute] ?? c.attribute;
-  if (c.attribute === 'TXN_AMOUNT') return `${a} ${c.operator === 'GTE' ? 'at least' : 'at most'} ${inr(c.value)}`;
-  const what = c.list ? `“${c.list}”${Array.isArray(c.listItems) ? ` (${c.listItems.length} code${c.listItems.length === 1 ? '' : 's'}: ${c.listItems.slice(0, 6).join(', ')}${c.listItems.length > 6 ? '…' : ''})` : ''}` : (c.values ?? []).join(', ');
-  return `${a} ${c.operator === 'NOT_IN' ? 'is not in' : 'is in'} ${what}`;
-}
+/** A value that needs the full width of its card: long text, rules, lists, tables, images. */
+const wide = (v: SetupValue) => (v.kind === 'text' ? v.text.length > 48 : v.kind !== 'color' && v.kind !== 'link');
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="od-field">
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
-}
+export const laneOf = (o: Offer) => (o.spec?.offerType ? LANE[o.spec.offerType as string] ?? null : null);
 
 export function OfferDetail(props: {
   offer: Offer;
@@ -90,9 +91,10 @@ export function OfferDetail(props: {
   onResume: () => void;
   onContinueChat: () => void;
   onOpenItem: (id: string, kind: string) => void;
+  /** Reload the offer after its display was written. */
+  onChanged?: () => void;
 }) {
   const o = props.offer;
-  const s = (o.spec ?? null) as Spec | null;
   const [approving, setApproving] = useState(false);
   // Overview (how it is doing) or Setup (its terms). A draft has only its setup: no stats (Nimit, 2026-12-02).
   const hasOverview = o.status !== 'draft';
@@ -100,7 +102,21 @@ export function OfferDetail(props: {
   const showSetup = !hasOverview || tab === 'setup';
   const [err, setErr] = useState<string | null>(null);
   const lane = laneOf(o);
-  const groups: any[][] = s?.transactionEligibility?.groups ?? [];
+  // Everything the Setup shows comes from the translation layer (src/data/offerSetup.ts).
+  const setup = offerSetup(o, { bankName: props.bankName, cards: props.cards, costText: props.costText, ruleText: props.ruleText, fmtDate: (iso) => fmtDate(iso) });
+  const [writing, setWriting] = useState<'content' | 'image' | null>(null);
+  const [writeErr, setWriteErr] = useState<string | null>(null);
+  const writeDisplay = async (what: { content: boolean; image: boolean }) => {
+    setWriting(what.content ? 'content' : 'image');
+    setWriteErr(null);
+    const r = await fetch(apiUrl('/api/incentives/display'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId: props.tenantId, id: o.id, ...what }) })
+      .then((x) => x.json())
+      .catch(() => ({ ok: false, error: 'Could not reach the server.' }));
+    setWriting(null);
+    if (!r.ok) setWriteErr(String(r.error ?? 'Not written.'));
+    else if (r.imageError) setWriteErr(`The words are written; the image wasn't: ${r.imageError}`);
+    props.onChanged?.();
+  };
 
   const approve = async () => {
     setApproving(true);
@@ -195,145 +211,80 @@ export function OfferDetail(props: {
       )}
 
       {showSetup && (
-        <>
-      <section className="od-sec">
-        <h2>Basic details</h2>
-        <dl className="od-grid">
-          <Field label="Offer ID">
-            <code>{o.id}</code>
-          </Field>
-          <Field label="Issuer">{props.bankName}</Field>
-          <Field label={!o.line || o.line === 'credit_card' ? 'Card logos' : o.line === 'savings' ? 'Savings accounts' : 'Debit cards'}>
-            <span className="od-chips">
-              {props.cards.map((c) => (
-                <span key={c} className="of-logo">
-                  {c}
+        <div className="od-setup">
+          <div className="od-steps">
+            {setup.steps.map((step, n) => (
+              <section key={step.key} className="od-step">
+                <span className="od-step-mark" aria-hidden="true">
+                  {n + 1}
                 </span>
-              ))}
-            </span>
-          </Field>
-          <Field label="Outcome">{s ? OUTCOME[s.outcomeType] ?? s.outcomeType : o.mechanic}</Field>
-          <Field label="Eligibility level">{s ? (s.eligibilityLevel === 'CUSTOMER' ? 'Customer level' : 'Account level') : 'Account level'}</Field>
-          <Field label="Program type">{o.line === 'savings' ? 'Savings account' : o.line === 'debit_card' ? 'Debit card' : 'Credit card'}</Field>
-          <Field label="Offer starts on">{dt(s?.startAt ?? o.validFrom)}</Field>
-          <Field label="Offer ends on">{dt(s?.endAt ?? o.validTo)}</Field>
-          {(o.startsOn === 'opt_in' || o.startsOn === 'given') && (
-            <>
-              <Field label="Each customer gets">
-                {o.trigger.withinDays} days from when {o.startsOn === 'opt_in' ? 'they opt in' : 'a journey or campaign gives it to them'}
-              </Field>
-              <Field label={o.startsOn === 'opt_in' ? 'Opt-ins close on' : 'Can be given until'}>{dt(o.joinBy)}</Field>
-            </>
-          )}
-        </dl>
-      </section>
-
-        <section className="od-sec">
-        <h2>Eligibility criteria</h2>
-        <h3>Customer eligibility</h3>
-        <p>{props.cards[0] === 'All cards' ? 'Every cardholder.' : props.cards[0] === 'All savings accounts' ? 'Every savings account holder.' : props.cards[0] === 'All debit cards' ? 'Every debit cardholder.' : `Holders of ${props.cards.join(', ')}.`}</p>
-        {s?.milestone && (
-          <>
-            <h3>Milestone eligibility</h3>
-            <dl className="od-grid">
-              <Field label="Aggregate by">{s.milestone.measure === 'COUNT' ? 'Count of transactions' : 'Total spend'}</Field>
-              <Field label="Define threshold">
-                Reward the customer when {s.milestone.measure === 'COUNT' ? 'the count of eligible transactions' : 'eligible spend'} is {s.milestone.comparator === 'GT' ? 'greater than' : 'at least'} {s.milestone.measure === 'COUNT' ? s.milestone.threshold : inr(s.milestone.threshold)}
-              </Field>
-              <Field label="Cycle period">{PERIOD[s.milestone.period] ?? s.milestone.period}</Field>
-              <Field label="Number of cycles">{s.milestone.cycles ?? 'Until the offer ends'}</Field>
-            </dl>
-          </>
-        )}
-        {s?.balance && (
-          <>
-            <h3>Balance target</h3>
-            <dl className="od-grid">
-              <Field label="Measured on">{MEASURE[s.balance.measure] ?? s.balance.measure}</Field>
-              <Field label="Target">
-                {s.balance.measure === 'NET_INFLOW' ? `Net money in of ${inr(s.balance.threshold)} or more` : s.balance.basis === 'GROWTH' ? `Grow it by ${inr(s.balance.threshold)} or more over the starting balance` : `${inr(s.balance.threshold)} or more`}
-                {s.balance.measure === 'EOD_HELD' ? `, every day for ${s.balance.holdDays} days` : ''}
-              </Field>
-              <Field label="Cycle period">{PERIOD[s.balance.period] ?? s.balance.period}</Field>
-              <Field label="Number of cycles">{s.balance.cycles ?? 1}</Field>
-            </dl>
-          </>
-        )}
-        {s?.event && (
-          <>
-            <h3>Event</h3>
-            <p>
-              {EVENT[s.event.type] ?? s.event.type}
-              {s.event.minAmount ? `, of ${inr(s.event.minAmount)} or more` : ''}.
-            </p>
-          </>
-        )}
-        {!(s?.balance || s?.event) && <h3>Transaction eligibility</h3>}
-        {s?.balance || s?.event ? null : s ? (
-          groups.length ? (
-            <ul className="od-list">
-              {groups.map((g, i) => (
-                <li key={i}>{g.map(condText).join(' and ')}</li>
-              ))}
-            </ul>
-          ) : (
-            <p>Every transaction on these cards.</p>
-          )
-        ) : (
-          <p>{o.trigger ? `${ACTION_WORDS[o.trigger.action] ?? 'Spend'}${o.trigger.minAmount ? ` of ${inr(o.trigger.minAmount)} or more` : ''}${o.trigger.category ? ` on ${o.trigger.category}` : ''}, within ${o.trigger.withinDays} days.` : '—'}</p>
-        )}
-        {(o.eligibility.length > 0 || o.requires.length > 0) && <p className="od-muted">Also checked: {[...o.requires, ...o.eligibility].map(props.ruleText).join('; ')}</p>}
-      </section>
-
-        <section className="od-sec">
-        <h2>Offer calculation</h2>
-        <p>{s ? calcText(s) : o.mechanic}</p>
-        {s?.usageLimits?.length > 0 && (
-          <p className="od-muted">
-            Caps:{' '}
-            {s!.usageLimits
-              .map((u: any) => `${[u.maxCount ? `${u.maxCount} times` : null, u.maxPoints ? `${Number(u.maxPoints).toLocaleString('en-IN')} points` : null, u.maxAmount ? inr(u.maxAmount) : null].filter(Boolean).join(' or ')} ${capPeriod(s, u.period)}`)
-              .join(' · ')}
-          </p>
-        )}
-        {s?.posting && <p className="od-muted">{s.posting.enabled === false ? 'Shown to the customer only; nothing is credited.' : s.posting.mode === 'IMMEDIATELY' ? 'Credited immediately.' : `Credited ${s.posting.daysAfter} days after the ${String(s.posting.trigger ?? '').toLowerCase().replace('_', ' ')}${s.posting.expiryDays ? `; points expire after ${s.posting.expiryDays} days` : ''}.`}</p>}
-      </section>
-
-        <section className="od-sec">
-        <h2>Cost to the bank</h2>
-        <p>{props.costText}</p>
-        <p className="od-muted">At most {inr(o.maxCostPerCustomer)} for one customer. Each journey and campaign that uses it works out its own spend.</p>
-      </section>
-
-        <section className="od-sec">
-        <h2>Used in</h2>
-        {props.usedIn.length ? (
-          <ul className="od-used">
-            {props.usedIn.map((u) => (
-              <li key={u.id}>
-                <button onClick={() => props.onOpenItem(u.id, u.kind)}>{u.name}</button>
-                <span>
-                  {u.kind === 'flow' ? 'Journey' : 'Campaign'} · {u.state}
-                </span>
-              </li>
+                <header className="od-step-head">
+                  <h2>{step.title}</h2>
+                  {step.key === 'display' && (
+                    <span className="od-step-act">
+                      <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ content: true, image: false })}>
+                        <AgentStar size={13} /> {writing === 'content' ? 'Writing…' : setup.display.defaulted.includes('title') ? 'Write the display' : 'Rewrite the display'}
+                      </button>
+                      <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ content: false, image: true })}>
+                        <ImageIcon size={13} aria-hidden="true" /> {writing === 'image' ? 'Generating…' : 'Generate new image'}
+                      </button>
+                    </span>
+                  )}
+                </header>
+                {step.key === 'display' && writeErr && <p className="od-warn">{writeErr}</p>}
+                {step.groups.map((g, gi) => (
+                  <div key={gi} className="od-group">
+                    {g.title && <h3>{g.title}</h3>}
+                    {g.rows.length ? (
+                      <dl className="od-rows">
+                        {g.rows.map((r, ri) => (
+                          <div key={ri} className={`od-row${wide(r.value) ? ' wide' : ''}`}>
+                            <dt>{g.joiner === 'or' && ri > 0 && r.label.startsWith('Group') ? `or ${r.label}` : r.label}</dt>
+                            <dd>
+                              <Value v={r.value} />
+                              {r.note && <span className="od-note">{r.note}</span>}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : (
+                      <p className="od-muted">{g.empty ?? 'Nothing set.'}</p>
+                    )}
+                  </div>
+                ))}
+              </section>
             ))}
-          </ul>
-        ) : (
-          <p className="od-muted">{o.status === 'live' ? 'No journey or campaign uses it yet.' : 'Journeys and campaigns can use it once it is live.'}</p>
-        )}
-      </section>
-
-        <section className="od-sec">
-        <h2>Full terms</h2>
-        <p>{o.terms}</p>
-        {o.updatedAt && (
-          <p className="od-muted">
-            Changed {fmtDate(o.updatedAt)}
-            {o.approvedAt ? ` · approved ${fmtDate(o.approvedAt)}${o.approvedBy ? ` by ${o.approvedBy}` : ''}` : ''}
-          </p>
-        )}
-      </section>
-        </>
+            <section className="od-step">
+              <span className="od-step-mark" aria-hidden="true">
+                {setup.steps.length + 1}
+              </span>
+              <header className="od-step-head">
+                <h2>Used in</h2>
+              </header>
+              {props.usedIn.length ? (
+                <ul className="od-used">
+                  {props.usedIn.map((u) => (
+                    <li key={u.id}>
+                      <button onClick={() => props.onOpenItem(u.id, u.kind)}>{u.name}</button>
+                      <span>
+                        {u.kind === 'flow' ? 'Journey' : 'Campaign'} · {u.state}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="od-muted">{o.status === 'live' ? 'No journey or campaign uses it yet.' : 'Journeys and campaigns can use it once it is live.'}</p>
+              )}
+              {o.updatedAt && (
+                <p className="od-muted">
+                  Changed {fmtDate(o.updatedAt)}
+                  {o.approvedAt ? ` · approved ${fmtDate(o.approvedAt)}${o.approvedBy ? ` by ${o.approvedBy}` : ''}` : ''}
+                </p>
+              )}
+            </section>
+          </div>
+          <AppPreview d={setup.display} />
+        </div>
       )}
     </div>
   );

@@ -3,10 +3,11 @@
 // or more of these, or for all of them. Read-only: the catalogue is the bank's lineup from public sources, so fees,
 // rates and rewards are indicative. (Card logos only until 2026-12-02, when Smart Engage became bank-wide.)
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CreditCard, MoreHorizontal, PiggyBank, Wallet, X, type LucideIcon } from 'lucide-react';
 import { apiUrl } from './api';
 import type { Tenant } from './types';
-import { fetchLogos, type LogoView } from './v2/api';
+import { fetchLogos, peekLogos, type LogoView } from './v2/api';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 /** One tab per product type (Nimit, 2026-12-02: tabs at the top, each with its icon, instead of stacked sections). */
@@ -17,14 +18,39 @@ const SECTIONS: { line: NonNullable<LogoView['line']>; title: string; held: stri
 ];
 
 export function LogosView({ tenant }: { tenant: Tenant | null }) {
-  const [logos, setLogos] = useState<LogoView[] | null>(null);
+  const [logos, setLogos] = useState<LogoView[] | null>(() => (tenant ? peekLogos(tenant.tenantId) : null));
   const [tab, setTab] = useState<NonNullable<LogoView['line']>>('credit_card');
   const [menu, setMenu] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<LogoView | null>(null);
+  // What deactivating the product in the popup would stop, and what keeps running (GET /api/catalogue/deactivate).
+  type Affected = { kind: 'journey' | 'campaign' | 'benefit' | 'offer'; id: string; name: string };
+  const [impact, setImpact] = useState<{ stops: Affected[]; keeps: Affected[] } | null>(null);
+  const [working, setWorking] = useState(false);
+  const askDeactivate = (l: LogoView) => {
+    setMenu(null);
+    setImpact(null);
+    setConfirm(l);
+    fetch(apiUrl(`/api/catalogue/deactivate?tenantId=${encodeURIComponent(tenant?.tenantId ?? '')}&id=${encodeURIComponent(l.logo_id)}`))
+      .then((r) => r.json())
+      .then((d) => setImpact(d.error ? { stops: [], keeps: [] } : d))
+      .catch(() => setImpact({ stops: [], keeps: [] }));
+  };
+  const deactivate = async (l: LogoView) => {
+    if (!tenant) return;
+    setWorking(true);
+    const r = await fetch(apiUrl('/api/catalogue/deactivate'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId: tenant.tenantId, id: l.logo_id }) })
+      .then((x) => x.json())
+      .catch(() => ({ ok: false, error: 'Could not reach the server.' }));
+    setWorking(false);
+    setConfirm(null);
+    const n = (r.stopped ?? []).length;
+    setNotice(r.ok ? { ok: true, text: `${l.name} deactivated.${n ? ` ${n} item${n === 1 ? '' : 's'} on it stopped.` : ''}` } : { ok: false, text: String(r.error ?? 'Not deactivated.') });
+    fetchLogos(tenant.tenantId).then(setLogos).catch(() => undefined);
+  };
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     if (!tenant) return;
-    setLogos(null);
+    setLogos(peekLogos(tenant.tenantId));
     fetchLogos(tenant.tenantId).then(setLogos).catch(() => setLogos([]));
     // The page's agent added, changed, retired or removed a product: show it.
     const made = (e: Event) => (e as CustomEvent<{ tab: string }>).detail?.tab === 'catalogue' && void fetchLogos(tenant.tenantId).then(setLogos).catch(() => undefined);
@@ -59,18 +85,55 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
           </button>
         </div>
       )}
-      {confirm && (
-        <div className="im-back" onMouseDown={(e) => e.target === e.currentTarget && setConfirm(null)}>
+      {confirm &&
+        createPortal(
+        <div className="im-back kn-back" onMouseDown={(e) => e.target === e.currentTarget && !working && setConfirm(null)}>
           <div className="lg-confirm" role="dialog" aria-modal="true" aria-labelledby="lg-confirm-t">
-            <h2 id="lg-confirm-t">Remove {confirm.name}?</h2>
-            <p>It goes from the bank's products for everything: journeys, campaigns, offers and benefits. It is refused if anything uses it or customers hold it; retire it instead then. A removal can be undone from its history.</p>
+            <h2 id="lg-confirm-t">Deactivate {confirm.name}?</h2>
+            <p>It can no longer be picked for new journeys, campaigns, offers or benefits. Anything running on this product alone expires now.</p>
+            {!impact ? (
+              <p className="lg-impact-note">Checking what runs on it…</p>
+            ) : (
+              <>
+                {impact.stops.length > 0 ? (
+                  <div className="lg-impact">
+                    <b>These expire</b>
+                    <ul>
+                      {impact.stops.map((a) => (
+                        <li key={a.kind + a.id}>
+                          <span className="lg-impact-kind">{a.kind}</span> {a.name}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="lg-impact-note">Nothing active runs on this product alone.</p>
+                )}
+                {impact.keeps.length > 0 && (
+                  <div className="lg-impact keeps">
+                    <b>These keep running for their other products</b>
+                    <ul>
+                      {impact.keeps.map((a) => (
+                        <li key={a.kind + a.id}>
+                          <span className="lg-impact-kind">{a.kind}</span> {a.name}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            )}
+            <p className="lg-impact-note">You can put the product back in use later. Anything that expired stays stopped.</p>
             <div className="lg-confirm-actions">
-              <button className="cv-btn" onClick={() => setConfirm(null)}>Cancel</button>
-              <button className="cv-btn danger" onClick={() => void act('delete', confirm)}>Remove</button>
+              <button className="cv-btn" onClick={() => setConfirm(null)} disabled={working}>Cancel</button>
+              <button className="cv-btn danger" onClick={() => void deactivate(confirm)} disabled={!impact || working}>
+                {working ? 'Deactivating…' : 'Deactivate'}
+              </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
       {logos === null && <div className="of-empty">Loading products…</div>}
       {logos && !logos.length && <div className="of-empty">No products for this bank yet.</div>}
       {logos && !!logos.length && (
@@ -85,7 +148,6 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
       {SECTIONS.filter((sec) => sec.line === tab).map((sec) => {
         const items = (logos ?? []).filter((l) => lineOf(l) === sec.line);
         if (!items.length) return logos?.length ? <div key={sec.line} className="of-empty">No {sec.title.toLowerCase()} for this bank yet.</div> : null;
-        const total = items.reduce((n, l) => n + (l.cards ?? 0), 0);
         return (
           <section key={sec.line} className="og-sec" role="tabpanel">
             <div className="lg-grid">
@@ -94,10 +156,14 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
                   <header>
                     <span className="lg-tier">
                       {l.tier}
-                      {l.status === 'retired' && <span className="lg-retired">Retired</span>}
+                      {l.status === 'retired' && <span className="lg-retired">Deactivated</span>}
                     </span>
                     <b>{l.name}</b>
-                    {l.network && <span className="lg-net">{l.network}</span>}
+                    <span className="lg-net">
+                      {l.logo_code && <span className="lg-code">Logo {l.logo_code}</span>}
+                      {l.logo_code && l.network ? ' · ' : ''}
+                      {l.network}
+                    </span>
                     <span className="lg-menu">
                       <button aria-label={`Actions for ${l.name}`} aria-expanded={menu === l.logo_id} onClick={() => setMenu(menu === l.logo_id ? null : l.logo_id)}>
                         <MoreHorizontal size={16} />
@@ -107,26 +173,14 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
                           {l.status === 'retired' ? (
                             <button role="menuitem" onClick={() => void act('unretire', l)}>Put back in use</button>
                           ) : (
-                            <button role="menuitem" onClick={() => void act('retire', l)}>Retire</button>
+                            <button role="menuitem" className="danger" onClick={() => askDeactivate(l)}>
+                              Deactivate…
+                            </button>
                           )}
-                          <button role="menuitem" className="danger" onClick={() => (setMenu(null), setConfirm(l))}>
-                            Remove…
-                          </button>
                         </span>
                       )}
                     </span>
                   </header>
-                  {l.cards != null && (
-                    <div className="lg-counts">
-                      <span>
-                        <b>{l.cards.toLocaleString('en-IN')}</b> {sec.held}
-                        {total ? ` · ${Math.round((100 * l.cards) / total)}%` : ''}
-                      </span>
-                      <span>
-                        <b>{(l.activated ?? 0).toLocaleString('en-IN')}</b> {sec.active}
-                      </span>
-                    </div>
-                  )}
                   <dl>
                     {sec.line === 'savings' ? (
                       <>

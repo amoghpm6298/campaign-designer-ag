@@ -584,6 +584,19 @@ export function saveIncentive(tenant: MenuTenant & Pick<TenantConfig, 'warehouse
   return { ok: true, incentive: saved };
 }
 
+/**
+ * Saves an offer's customer-facing display block (2026-12-03, server/offerAgent/creative.ts) into its spec. Never
+ * touches the offer's mechanics or status. An offer made before the agent gets a spec holding only its display.
+ */
+export function setIncentiveDisplay(tenant: MenuTenant, id: string, display: Record<string, unknown>, dir = incentivesDir()): { ok: boolean; error?: string } {
+  const menu = incentivesFor(tenant, dir);
+  const cur = menu.find((i) => i.id === id);
+  if (!cur) return { ok: false, error: `No offer "${id}".` };
+  const spec = { ...(cur.spec ?? {}), display: { ...((cur.spec as { display?: object } | undefined)?.display ?? {}), ...display } };
+  writeMenu(tenant.tenantId, menu.map((i) => (i.id === id ? { ...i, spec } : i)), dir);
+  return { ok: true };
+}
+
 /** Pauses, resumes or drafts an offer. */
 export function setIncentiveStatus(tenant: MenuTenant, id: string, status: Incentive['status'], by = 'ops', dir = incentivesDir()): { ok: boolean; error?: string } {
   if (!['live', 'paused', 'draft'].includes(status)) return { ok: false, error: 'Unknown status.' };

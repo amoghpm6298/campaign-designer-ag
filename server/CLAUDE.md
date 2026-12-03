@@ -408,3 +408,79 @@ earned, split by the item that gave it; benefit: holders → earned, split by ca
 the results tables, no model call: `server/itemOverview.ts`, `server/incentiveOverview.ts`, shared pieces in
 `src/designer/v2/overviewParts.tsx`. A draft shows only its setup, no stats (by request). Sending a chat message
 switches to the canvas.
+
+## Item page, pickers and products (2026-12-03)
+- **Item page:** tabs in the page (Overview · Canvas · Strategy); Overview opens with "About this campaign/journey"
+  (brief, goal, products, dates, who joins, groups), then results, funnel, trends, and "Custom … analytics" (the
+  designer's charts, always open). No design preview, no product chip in the header. Strategy shows the note as is.
+- **The chat inside an item is the Campaign agent / Journey agent**, in the page agents' sidebar look (star, full
+  page, collapse to a rail, mic); its steps fold behind "How we got this". No history or new chat: one item, one
+  conversation.
+- **Pages open on what they last showed** (`src/designer/swr.ts`): every GET answer is kept in memory and the tab's
+  sessionStorage and drawn at once; the fresh one replaces it if it changed. Loading states show only on a first visit.
+- **Two pickers** (`PICKER` in `src/designer/v2/intent.ts`). Journeys: the full lifecycle per product (activate,
+  increase usage, reactivate, reduce churn) plus each product's extras, and Across the bank (Cross-sell an offering,
+  Upgrade, Go digital, Service and compliance, Custom). Campaigns: Occasions first (festive, limited-time offer,
+  event, launch, test an idea), then the lifecycle goals worded as one-off drives. 14 new intent keys, each with its
+  guide for the designer in `agent/intent.ts`; old keys still read. "Drive product sign-ups" is now "Cross-sell an
+  offering" (key `adoption`).
+- **Accounts & cards:** no counts on the cards; each product shows the bank's 3-digit logo number (`logo_code`,
+  indicative for the demo banks). One action, **Deactivate** (`server/deactivate.ts`): a preview lists what expires
+  (live or scheduled items and live offers/benefits scoped to this product alone: stopped or paused) and what keeps
+  running for its other products; then the product is retired. Putting it back does not restart what expired.
+- **Knowledge Base as notes; Communication settings** (later the same day). Operations › Communication settings
+  (`src/designer/CommSettingsView.tsx`) shows channels, quiet hours, message gap, channel order, control group %, risk
+  appetite, the always-on exclusions and delivery as controls; each writes the same Knowledge Base entry (same id and
+  wording format) the designer always read. The Knowledge Base is one flat grid of note cards (title and text, an eye to hide one from the designer; the shipped principles have real titles, never P-001): each entry has a
+  kind (`about` | `definition` | `playbook` | `note`, absent = note) and can be switched off (`off` ids in the
+  overrides: kept, never sent). `knowledgeForPrompt` puts About the bank, Definitions and Playbooks first in their
+  own sections and skips anything switched off; with neither in use its output is byte-identical to before (checked
+  for all three banks, pinned in `tests/unit/knowledgeKinds.test.ts`). The designer needed no tool change. The
+  Knowledge Base page agent's `make_change` gained `kind` on add-entry and `switch-off` / `switch-on`. Offerings are
+  split by product type (`offeringLine`), show Target audience, Eligibility and the product page's deep link.
+
+## Knowledge search for the designer (2026-12-03)
+Modelled on the propensity agent's retrieval (`services/kb_retrieval.py`, `services/governed_context.py`).
+`server/knowledgeSearch.ts`: BM25 Okapi (k1 1.5, b 0.75, rank_bm25's idf floor) + embeddings (bge-small-en-v1.5, the
+propensity model, local via `@huggingface/transformers`, cached in `data/models`, which deploys keep) + title keyword
+match, fused by RRF (k 60); a bank glossary widens the query (dormant = inactive = inoperative, AMB = average balance,
+FD = fixed deposit…); a relevance gate (a keyword hit, or cosine ≥ 0.62) keeps a small knowledge base from surfacing an
+unrelated note. A ranking votes only for what it matched. Documents are indexed in 1,500-character overlapping
+passages. Switched-off notes and documents are never indexed; any failure returns nothing; embeddings failing falls
+back to BM25 + keywords (`KNOWLEDGE_EMBEDDINGS=off` forces that, as the unit tests do).
+- The designer's instructions (`knowledgeForDesigner`) carry About the bank, Definitions, Playbooks, the settings
+  categories and the events calendar in full; general notes and documents only as a contents list (title, topic, id),
+  with an instruction to search before designing. Tools: `search_knowledge(query)` (async, like `ask_data`; each
+  search shows as "Looked up the knowledge base: …") and `read_knowledge(ids)` (whole notes or documents, 12k cap).
+  The index and model are warmed at the start of each turn.
+- Events: `list_event_types` now gives each event its key and each attribute its JSON payload key
+  (`attributeKey`: "pre-approved amount" → pre_approved_amount, the same rule as View JSON on the Events page); an
+  event filter accepts either and stores the name.
+
+## Prompt caching (2026-12-03)
+The designer re-sends the same tools, instructions and a conversation that only grows at the end, every round, and
+paid full price for all of it (~110k tokens a round, ~30 rounds, 3-4M input tokens a turn; not a regression, the
+same as every run before). `streamClaude` now sets two cache breakpoints: the instructions block (tools render
+before it, so both are cached) and the last block of the latest message (it moves forward every round).
+With caching, the API's `input_tokens` is only the uncached part: `totalInputTokens(usage)` (input + cache written +
+cache read) is what sizes the context, and the compaction trigger uses it. `model.completed` events now carry
+`inputTokens` (the total, as before), `uncachedTokens`, `cacheReadTokens` and `cacheWriteTokens`. Anything that
+changes the instructions or tool list between rounds of a turn breaks the cache; the status block stays on the
+latest message for that reason.
+
+## Offer & benefit Setup, the app preview, display content and banners (2026-12-03)
+- **Translation layer** `src/data/offerSetup.ts`: `offerSetup(offer, ctx)` → the Setup steps (Basic details, Set-up offer
+  with customer / transaction eligibility, target, calculation, limits, posting, other rules; Display elements; Cost;
+  Terms) as typed rows (text, chips, Allowed/Denied rules, slab table, colour, link, image), plus `display` for the
+  app preview. Reads the offer agent's spec (server/offerAgent/offerSpec.js) when present, the flat Incentive fields
+  otherwise. `OfferDetail.tsx` renders only this, as a stepper; `AppPreview.tsx` shows Home display / Offer display.
+- **Display content** `server/offerAgent/creative.ts` (`writeDisplay`): Claude Haiku 5.5 writes `spec.display`
+  (banner title/line, label, card title, description, 3 about lines, CTA, colour) from the offer's facts only.
+- **Banners** `server/offerImages.ts`: OpenAI `gpt-image-2` at medium quality (~5 cents; every gpt-image model bills
+  the same per token, quality sets the cost), else Gemini, else a Claude-drawn SVG. Keys read fresh from `.env`.
+  Saved in `data/offer-assets/<tenant>/`, served by `GET /api/offer-assets/…` (SVG with a no-script CSP).
+- **When it spends money (Nimit's rules):** a NEW offer gets words + a banner automatically (agent draft's first save,
+  or a new offer from the ops form). Existing offers are never backfilled. "Generate new image" on the offer's
+  Display elements step remakes one on demand; "Write the display" rewrites words only. `scripts/offer-content.ts`
+  fills many at once and must not be run without Nimit's yes to that run and its cost.
+- Sidebar: a CREATE heading over Benefits / CVP and Offers, like ENGAGE.

@@ -44,6 +44,8 @@ export interface KnowledgeOverrides {
   /** Seeded entry ids the user removed. Reversible, because the seed still has them. */
   hidden: string[];
   documents: KnowledgeDocument[];
+  /** Entry and document ids switched off (2026-12-03): kept on the page, not sent to the designer. */
+  off?: string[];
 }
 
 export const emptyOverrides = (): KnowledgeOverrides => ({
@@ -51,6 +53,7 @@ export const emptyOverrides = (): KnowledgeOverrides => ({
   added: [],
   hidden: [],
   documents: [],
+  off: [],
 });
 
 const read = (): KnowledgeOverrides => {
@@ -118,7 +121,26 @@ export function applyOverrides(seed: KnowledgeBase, o: KnowledgeOverrides): Know
         ? { ...e, value: ov.value, editedAt: ov.editedAt, status: 'authoritative' as const, source: 'your team' }
         : e;
     });
-  return { ...seed, entries: [...entries, ...o.added], documents: o.documents };
+  const off = new Set(o.off ?? []);
+  const mark = <T extends { id: string }>(x: T): T => (off.has(x.id) ? { ...x, off: true } : x);
+  return { ...seed, entries: [...entries, ...o.added].map(mark), documents: (o.documents ?? []).map(mark) };
+}
+
+/** Switch an entry or a document on or off for the designer. Nothing is deleted. */
+export function setOff(o: KnowledgeOverrides, id: string, isOff: boolean): KnowledgeOverrides {
+  const cur = new Set(o.off ?? []);
+  if (isOff) cur.add(id);
+  else cur.delete(id);
+  const next = { ...o, off: [...cur] };
+  write(next);
+  return next;
+}
+
+/** Change a note you added: its title, topic, kind or words. Its id stays, so nothing that points at it breaks. */
+export function updateAdded(o: KnowledgeOverrides, id: string, patch: Partial<Pick<KnowledgeEntry, 'label' | 'category' | 'value' | 'kind'>>): KnowledgeOverrides {
+  const next = { ...o, added: o.added.map((e) => (e.id === id ? { ...e, ...patch, editedAt: new Date().toISOString() } : e)) };
+  write(next);
+  return next;
 }
 
 /** What a seeded entry said before the user changed it, for showing alongside. */

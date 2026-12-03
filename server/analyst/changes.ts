@@ -13,7 +13,7 @@ import { deleteProduct, productsFor, putProduct, saveProduct, type Product } fro
 import { deleteLink, listLinks, putLink, saveLink, type BankLink } from '../links';
 import { listCampaigns, loadStores } from '../campaignFiles';
 import { walkSteps } from '../agent/stepIds';
-import { entryOf, newEntryId, seedEntry, setEntry } from '../knowledgeOverrides';
+import { entryOf, newEntryId, seedEntry, setEntry, setEntryOff } from '../knowledgeOverrides';
 import type { KnowledgeEntry } from '../../src/designer/types';
 import { catalogueKey, lineOf, logosFor, shippedFor, type Logo } from '../logos';
 import { applyOverrides, overridesFor, setCatalogueItem } from '../catalogue';
@@ -164,12 +164,24 @@ export function makeChange(tenantId: string, tab: OpsTab, action: string, id: st
 
   if (tab === 'knowledge') {
     let entryId = id;
-    let after: Pick<KnowledgeEntry, 'category' | 'label' | 'value'> | null;
+    let after: (Pick<KnowledgeEntry, 'category' | 'label' | 'value'> & { kind?: KnowledgeEntry['kind'] }) | null;
+    // Kinds (2026-12-03): a definition, a playbook or about the bank files under its own topic; a note under its category.
+    const KIND_TOPIC: Record<string, string> = { definition: 'Definitions', playbook: 'Playbooks', about: 'About the bank' };
+    if (action === 'switch-off' || action === 'switch-on') {
+      const cur = entryOf(tenantId, entryId);
+      if (!cur) return { ok: false, error: `No entry "${entryId}". Use list_items for the ids.` };
+      setEntryOff(tenantId, entryId, action === 'switch-off');
+      const now = entryOf(tenantId, entryId);
+      return { ok: true, change: logChange(tenantId, { tab, itemId: entryId, itemName: nameOf(tab, now), by, action, summary: action === 'switch-off' ? 'Switched off (kept, not sent to the designer)' : 'Switched back on', before: cur, after: now }) };
+    }
     if (action === 'add-entry') {
-      if (!s(fields.category) || !s(fields.label) || !s(fields.value)) return { ok: false, error: 'A new entry needs a category, a label and what it says.' };
-      entryId = newEntryId(s(fields.category), s(fields.label));
-      if (entryOf(tenantId, entryId)) return { ok: false, error: `There is already an entry "${s(fields.label)}" in ${s(fields.category)}. Edit that one instead.` };
-      after = { category: s(fields.category), label: s(fields.label), value: s(fields.value) };
+      const kind = s(fields.kind) || 'note';
+      if (!['note', 'definition', 'playbook', 'about'].includes(kind)) return { ok: false, error: 'kind is note, definition, playbook or about.' };
+      const category = KIND_TOPIC[kind] ?? s(fields.category);
+      if (!category || !s(fields.label) || !s(fields.value)) return { ok: false, error: 'A new note needs a label, what it says, and (for a note) a category.' };
+      entryId = newEntryId(category, s(fields.label));
+      if (entryOf(tenantId, entryId)) return { ok: false, error: `There is already an entry "${s(fields.label)}" in ${category}. Edit that one instead.` };
+      after = { category, label: s(fields.label), value: s(fields.value), ...(kind !== 'note' ? { kind: kind as KnowledgeEntry['kind'] } : {}) };
     } else {
       const cur = entryOf(tenantId, entryId) ?? (action === 'revert-entry' ? null : undefined);
       if (cur === undefined) return { ok: false, error: `No entry "${entryId}". Use list_items for the ids.` };
@@ -225,7 +237,7 @@ export function makeChange(tenantId: string, tab: OpsTab, action: string, id: st
 // ---------- Accounts & cards: the bank's products ----------
 const LINE_WORDS: Record<string, ProductLine> = { credit_card: 'credit_card', 'credit card': 'credit_card', credit: 'credit_card', card: 'credit_card', savings: 'savings', 'savings account': 'savings', savings_account: 'savings', debit_card: 'debit_card', 'debit card': 'debit_card', debit: 'debit_card' };
 const CATALOGUE_ALIAS: Record<string, string> = { id: 'logo_id', product_id: 'logo_id', product_name: 'name', type: 'line', product_type: 'line', benefits: 'key_benefits', minimum_balance: 'min_balance', min_average_balance: 'min_balance', interest: 'interest_rate', rate: 'interest_rate', fee: 'annual_fee', joining: 'joining_fee', rewards: 'rewards_rule', linked_debit_card: 'debit_card', linked_account: 'account', savings_account: 'account' };
-const CATALOGUE_FIELDS = ['name', 'line', 'tier', 'network', 'joining_fee', 'annual_fee', 'fee_waiver', 'rewards_rule', 'key_benefits', 'launch_date', 'min_balance', 'interest_rate', 'debit_card', 'account'];
+const CATALOGUE_FIELDS = ['name', 'logo_code', 'line', 'tier', 'network', 'joining_fee', 'annual_fee', 'fee_waiver', 'rewards_rule', 'key_benefits', 'launch_date', 'min_balance', 'interest_rate', 'debit_card', 'account'];
 
 /** A product's fields checked and cleaned for its type; the problems in words. */
 export function checkCatalogueItem(l: Record<string, unknown>, all: Logo[]): { item?: Logo; problems: string[] } {
@@ -246,8 +258,12 @@ export function checkCatalogueItem(l: Record<string, unknown>, all: Logo[]): { i
     if (v !== undefined && !(Number.isFinite(v) && v >= min && v <= max)) problems.push(`${what} must be a number from ${min} to ${max.toLocaleString('en-IN')}.`);
     return v;
   };
+  const code = s(l.logo_code);
+  if (code && !/^\d{3}$/.test(code)) problems.push('The logo number is the bank\'s 3-digit code (e.g. 103).');
+  if (code && all.some((x) => x.logo_id !== id && x.logo_code === code)) problems.push(`Logo ${code} is already used by another product.`);
   const item: Logo = {
     logo_id: id,
+    ...(code ? { logo_code: code } : {}),
     name,
     tier: s(l.tier),
     network: s(l.network),

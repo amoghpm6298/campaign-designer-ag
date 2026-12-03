@@ -230,7 +230,7 @@ export interface StreamChunk {
   toolUse?: ToolUseBlock;
   done?: {
     stopReason?: string;
-    usage?: { input_tokens?: number; output_tokens?: number };
+    usage?: ApiUsage;
     /** Full assistant content, for appending to the conversation. */
     content: unknown[];
     /**
@@ -259,6 +259,33 @@ export interface StreamChunk {
 }
 
 export type ApiMessage = { role: 'user' | 'assistant'; content: unknown };
+
+/**
+ * Token use for one call. With prompt caching, `input_tokens` is only the UNCACHED part: the whole prompt is
+ * input + cache written + cache read (totalInputTokens). Anything sizing the context must use the total.
+ */
+export type ApiUsage = { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
+export const totalInputTokens = (u?: ApiUsage) => (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0);
+
+/**
+ * PROMPT CACHING (2026-12-03). Every round of a designer turn re-sends the same tools, the same instructions and a
+ * conversation that only grew at the end, and was paying full price for all of it (measured: ~110k tokens a round,
+ * ~30 rounds a turn, 3-4M input tokens a turn). Two breakpoints: one on the instructions (tools render before them, so
+ * both are cached), and one that moves with the conversation, on the last block of the latest message, so each
+ * round reads everything up to the previous round from the cache. Cache reads bill at about a tenth of input.
+ */
+function withCacheMarker(messages: ApiMessage[]): ApiMessage[] {
+  if (!messages.length) return messages;
+  const out = messages.slice();
+  const last = out[out.length - 1];
+  const blocks: Record<string, unknown>[] =
+    typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : Array.isArray(last.content) ? (last.content as Record<string, unknown>[]).slice() : [];
+  if (!blocks.length) return messages;
+  const i = blocks.length - 1;
+  blocks[i] = { ...blocks[i], cache_control: { type: 'ephemeral' } };
+  out[out.length - 1] = { ...last, content: blocks };
+  return out;
+}
 
 /**
  * Streams one Messages API call, yielding deltas as the provider sends them.
@@ -369,8 +396,8 @@ export async function* streamClaude(opts: {
         // Default raised with the call sites. A truncated answer is reported
         // honestly below, but the honest report is still a failed turn.
         max_tokens: opts.maxTokens ?? 32000,
-        system: opts.system,
-        messages: opts.messages,
+        system: [{ type: 'text', text: opts.system, cache_control: { type: 'ephemeral' } }],
+        messages: withCacheMarker(opts.messages),
         ...(opts.disableThinking ? { thinking: { type: 'disabled' } } : {}),
         ...(opts.tools?.length ? { tools: opts.tools } : {}),
         ...(opts.toolChoice ? { tool_choice: opts.toolChoice } : {}),
@@ -390,7 +417,7 @@ export async function* streamClaude(opts: {
     const partialJson: Record<number, string> = {};
     let deltaChars = 0;
     let stopReason: string | undefined;
-    let usage: { input_tokens?: number; output_tokens?: number } | undefined;
+    let usage: ApiUsage | undefined;
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();

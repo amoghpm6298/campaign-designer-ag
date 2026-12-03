@@ -5,12 +5,14 @@
 // product page from Links. Every save is checked by the server
 // (server/products.ts checkProduct).
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CreditCard, PiggyBank, Wallet, type LucideIcon } from 'lucide-react';
 import { apiUrl } from './api';
 import { HistoryPanel } from './analyst/HistoryPanel';
 import { fmtDate } from './time';
-import { fetchLinks, type BankLink } from './LinksSection';
+import { fetchLinks, peekLinks, type BankLink } from './LinksSection';
 import type { Tenant } from './types';
 import './links.css';
+import { getFresh, peek } from './swr';
 import './offers.css';
 
 type ProductType = 'card' | 'loan' | 'fd' | 'rd' | 'sweep' | 'account' | 'insurance' | 'other';
@@ -19,7 +21,21 @@ interface Cond {
   operator?: string;
   value?: string;
 }
+/**
+ * The product type an offering is for: set on it (line), else read from what it is. Deposits, sweep and account
+ * upgrades are savings; cards, card loans and card insurance are credit cards.
+ */
+type OfferingLine = 'credit_card' | 'savings' | 'debit_card';
+const LINE_TABS: { line: OfferingLine; title: string; Icon: LucideIcon }[] = [
+  { line: 'credit_card', title: 'Credit cards', Icon: CreditCard },
+  { line: 'savings', title: 'Savings accounts', Icon: PiggyBank },
+  { line: 'debit_card', title: 'Debit cards', Icon: Wallet },
+];
+const offeringLine = (p: Pick<Product, 'product_type' | 'line'>): OfferingLine => p.line ?? (['fd', 'rd', 'sweep', 'account'].includes(p.product_type) ? 'savings' : 'credit_card');
+
 export interface Product {
+  /** The product type it is for (2026-12-03); read from its type when not set. */
+  line?: OfferingLine;
   product_id: string;
   product_name: string;
   product_type: ProductType;
@@ -48,10 +64,12 @@ async function post(path: string, body: unknown): Promise<{ ok: boolean; error?:
 }
 
 export function ProductsView({ tenant }: { tenant: Tenant | null }) {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [links, setLinks] = useState<BankLink[]>([]);
+  const keptProducts = tenant ? peek<{ products?: Product[] }>(`/api/products?tenantId=${encodeURIComponent(tenant.tenantId)}`)?.products : undefined;
+  const [products, setProducts] = useState<Product[]>(() => keptProducts ?? []);
+  const [links, setLinks] = useState<BankLink[]>(() => (tenant && peekLinks(tenant.tenantId)) || []);
   const [signals, setSignals] = useState<SignalInfo[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!keptProducts);
+  const [lineTab, setLineTab] = useState<OfferingLine>('credit_card');
   const [editing, setEditing] = useState<{ product: Product; isNew: boolean } | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -59,7 +77,7 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
 
   const reload = async () => {
     if (!tenantId) return;
-    const r = await fetch(apiUrl(`/api/products?tenantId=${encodeURIComponent(tenantId)}`)).then((x) => x.json()).catch(() => null);
+    const r = await getFresh<{ products?: Product[] }>(`/api/products?tenantId=${encodeURIComponent(tenantId)}`).catch(() => null);
     setProducts((r as { products?: Product[] } | null)?.products ?? []);
     setLoading(false);
   };
@@ -71,7 +89,10 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
   useEffect(() => {
-    setLoading(true);
+    // The list shown last time at once (swr.ts); the fresh one replaces it.
+    const kept = peek<{ products?: Product[] }>(`/api/products?tenantId=${encodeURIComponent(tenantId)}`)?.products;
+    if (kept) setProducts(kept);
+    setLoading(!kept);
     setEditing(null);
     reload();
     fetchLinks(tenantId).then(setLinks).catch(() => setLinks([]));
@@ -111,10 +132,6 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
       <div className="cd-page-head">
         <div>
           <h1>Offerings</h1>
-          <p className="cd-lede">
-            Everything {tenant.displayName} wants to sell to its customers: card upgrades and add-on cards, loans, deposits and sweep, account upgrades, insurance, and more. Product
-            campaigns pitch them, and other campaigns can cross-sell them when you ask. Each one links to its page from Links.
-          </p>
         </div>
         <button className="of-create hf-cta" onClick={() => open(blank(), true)}>
           Add offering
@@ -149,9 +166,22 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
 
       {loading && <div className="of-empty">Loading offerings…</div>}
       {!loading && !products.length && <div className="of-empty">No offerings yet. Add the first thing the bank wants to sell.</div>}
+      {/* Split by the product type each offering is for, like Accounts & cards (Nimit, 2026-12-03). */}
+      {!loading && !!products.length && (
+        <div className="lg-tabs" role="tablist" aria-label="Product type">
+          {LINE_TABS.map(({ line, title, Icon }) => (
+            <button key={line} role="tab" aria-selected={lineTab === line} className={lineTab === line ? 'on' : ''} onClick={() => setLineTab(line)}>
+              <Icon size={15} aria-hidden="true" /> {title} <span>{products.filter((p) => offeringLine(p) === line).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {!loading && !!products.length && !sorted.some((p) => offeringLine(p) === lineTab) && (
+        <div className="of-empty">No {LINE_TABS.find((t) => t.line === lineTab)!.title.toLowerCase()} offerings yet.</div>
+      )}
 
       <div className="of-list">
-        {sorted.map((p) => {
+        {sorted.filter((p) => offeringLine(p) === lineTab).map((p) => {
           const l = linkLabel.get(p.link);
           return (
             <article key={p.product_id} className={`of-card ${p.status}`}>
@@ -171,15 +201,24 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
               <p className="of-line pr-desc">{p.description}</p>
               <dl className="of-facts">
                 <div>
-                  <dt>Who it’s for</dt>
+                  <dt>Target audience</dt>
                   <dd>{p.target_audience_description || '—'}</dd>
                 </div>
                 <div>
+                  {/* The deep link itself (Nimit, 2026-12-03), not the link's name. */}
                   <dt>Product page</dt>
-                  <dd>{l ? `${l.label}${l.shortUrl ? '' : ' (no SMS link yet)'}` : <span className="kl-missing">No link “{p.link}” in Links</span>}</dd>
+                  <dd>
+                    {l ? (
+                      <a className="of-url" href={l.url} target="_blank" rel="noreferrer" title={l.label}>
+                        {l.url.replace(/^https?:\/\//, '')}
+                      </a>
+                    ) : (
+                      <span className="kl-missing">No link “{p.link}” in Links</span>
+                    )}
+                  </dd>
                 </div>
                 <div>
-                  <dt>Who can get it</dt>
+                  <dt>Eligibility</dt>
                   <dd>
                     {p.eligibility_rules.include.map((t, i) => (
                       <span key={`i${i}`} className="of-cond">
@@ -255,18 +294,18 @@ function ProductForm(props: {
             <option value="">Choose a link</option>
             {links.map((l) => (
               <option key={l.ref} value={l.ref}>
-                {l.label}
+                {l.label} · {l.url.replace(/^https?:\/\//, '')}
               </option>
             ))}
           </select>
-          <span className="kl-hint">From Links. Add the page there first if it’s missing.</span>
+          <span className="kl-hint">A deep link from the Links tab. Add the page there first if it’s missing.</span>
         </label>
         <label className="wide">
           What it is
           <textarea rows={2} value={p.description} onChange={(e) => set({ description: e.target.value })} />
         </label>
         <label className="wide">
-          Who it’s for
+          Target audience
           <input value={p.target_audience_description} placeholder="Customers whose top spend is travel." onChange={(e) => set({ target_audience_description: e.target.value })} />
         </label>
         <label>

@@ -1,6 +1,7 @@
 // SSE client for the v2 agent endpoint.
 import { apiUrl } from '../api';
 import type { AgentResponse, AgentState, CampaignContext, CampaignObject, Focus, TimelineEntry, V2Event, VersionEntry } from './types';
+import { getFresh, peek } from '../swr';
 import type { DirectOp } from './EditPopover';
 
 export interface AgentStreamBody {
@@ -235,10 +236,15 @@ export interface ConversionView {
   at: string;
 }
 
+type StoresBody = Partial<Stores> & { submission?: Submission | null; lastWithdrawal?: Withdrawal | null; conversions?: ConversionView[] };
+export const storesPath = (sessionId: string) => `/api/campaign?sessionId=${encodeURIComponent(sessionId)}`;
+/** What the item page showed last time (swr.ts), so it opens at once. */
+export function peekStores(sessionId: string): { stores: Stores; submission: Submission | null; lastWithdrawal: Withdrawal | null } | null {
+  const b = peek<StoresBody>(storesPath(sessionId));
+  return b && (b.campaign || b.context) ? { stores: { campaign: b.campaign ?? null, context: b.context ?? null }, submission: b.submission ?? null, lastWithdrawal: b.lastWithdrawal ?? null } : null;
+}
 export async function fetchStores(sessionId: string): Promise<Stores & { submission: Submission | null; lastWithdrawal: Withdrawal | null; conversions: ConversionView[] }> {
-  const res = await fetch(apiUrl(`/api/campaign?sessionId=${encodeURIComponent(sessionId)}`));
-  if (!res.ok) return { campaign: null, context: null, submission: null, lastWithdrawal: null, conversions: [] };
-  const body = (await res.json()) as Partial<Stores> & { submission?: Submission | null; lastWithdrawal?: Withdrawal | null; conversions?: ConversionView[] };
+  const body = (await getFresh<StoresBody>(storesPath(sessionId)).catch(() => ({}) as StoresBody)) ?? {};
   return { campaign: body.campaign ?? null, context: body.context ?? null, submission: body.submission ?? null, lastWithdrawal: body.lastWithdrawal ?? null, conversions: body.conversions ?? [] };
 }
 
@@ -284,6 +290,8 @@ export async function fetchProblems(sessionId: string, tenantId: string): Promis
 /** A card logo (card product) of the bank, as the Card logos page and the scope chips show it. */
 export interface LogoView {
   logo_id: string;
+  /** The bank's own 3-digit logo number (2026-12-03). */
+  logo_code?: string;
   name: string;
   /** Retired by the bank: kept for what uses it, not offered for anything new. */
   status?: 'retired';
@@ -307,10 +315,11 @@ export interface LogoView {
 }
 
 export async function fetchLogos(tenantId: string): Promise<LogoView[]> {
-  const res = await fetch(apiUrl(`/api/logos?tenantId=${encodeURIComponent(tenantId)}`));
-  if (!res.ok) return [];
-  return ((await res.json()) as { logos?: LogoView[] }).logos ?? [];
+  return (await getFresh<{ logos?: LogoView[] }>(logosPath(tenantId))).logos ?? [];
 }
+const logosPath = (tenantId: string) => `/api/logos?tenantId=${encodeURIComponent(tenantId)}`;
+/** The products shown last time (swr.ts), or null. */
+export const peekLogos = (tenantId: string): LogoView[] | null => peek<{ logos?: LogoView[] }>(logosPath(tenantId))?.logos ?? null;
 
 /** The target over the last 13 weeks: a campaign's cohort size, a flow's weekly inflow. */
 export interface TrendView {

@@ -558,6 +558,27 @@ export function agentApiPlugin(): Plugin {
             return send(res, 200, { incentives: (I.incentivesFor as (t: unknown) => unknown[])((T.resolveTenant as (id: string) => unknown)(tenantId)) });
           }
           // Ops manage the offer menu: add or change an offer, or pause / resume one. Every save is checked.
+          // An offer's banner image (server/offerImages.ts): plain file names inside data/offer-assets only.
+          if (url.startsWith('/api/offer-assets/') && req.method === 'GET') {
+            const OI = await load('offerImages.ts');
+            const [tenantId, name] = url.slice('/api/offer-assets/'.length).split('/');
+            const file = (OI.assetFile as (t: string, n: string) => Buffer | null)(decodeURIComponent(tenantId ?? ''), decodeURIComponent(name ?? ''));
+            if (!file) return send(res, 404, { error: 'Not found.' });
+            res.statusCode = 200;
+            res.setHeader('content-type', name.endsWith('.svg') ? 'image/svg+xml' : 'image/png');
+            res.setHeader('cache-control', 'public, max-age=31536000, immutable');
+            // An SVG is drawn by a model: never let it run anything.
+            if (name.endsWith('.svg')) res.setHeader('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'");
+            res.end(file);
+            return;
+          }
+          // Write (or rewrite) an offer's customer-facing display and its banner (server/offerAgent/creative.ts).
+          if (url === '/api/incentives/display' && req.method === 'POST') {
+            const C = await load('offerAgent/creative.ts');
+            const body = (await readBody(req)) as { tenantId?: string; id?: string; content?: boolean; image?: boolean };
+            const r = await (C.writeDisplay as (t: string, id: string, o: { content?: boolean; image?: boolean }) => Promise<{ ok: boolean }>)(String(body.tenantId ?? ''), String(body.id ?? ''), { content: body.content !== false, image: body.image !== false });
+            return send(res, r.ok ? 200 : 400, r);
+          }
           if ((url === '/api/incentives' || url === '/api/incentives/status') && req.method === 'POST') {
             const I = await load('incentives.ts');
             const T = await load('tenants.ts');
@@ -565,10 +586,18 @@ export function agentApiPlugin(): Plugin {
             const tenant = (T.resolveTenant as (id: string) => unknown)(String(body.tenantId ?? ''));
             if (!tenant) return send(res, 400, { ok: false, error: 'Unknown bank.' });
             try {
+              // A NEW offer from the ops form gets its display words and banner in the background (2026-12-03); an edit of an
+              // existing one never does (no backfill: images cost money).
+              const isNew = url === '/api/incentives' && !(I.incentivesFor as (t: unknown) => { id: string }[])(tenant).some((x) => x.id === (body.incentive as { id?: string } | undefined)?.id);
               const out =
                 url === '/api/incentives'
-                  ? (I.saveIncentive as (t: unknown, i: unknown) => { ok: boolean })(tenant, body.incentive ?? {})
+                  ? (I.saveIncentive as (t: unknown, i: unknown) => { ok: boolean; incentive?: { id: string } })(tenant, body.incentive ?? {})
                   : (I.setIncentiveStatus as (t: unknown, id: string, s: string) => { ok: boolean })(tenant, String(body.id ?? ''), String(body.status ?? ''));
+              const created = isNew && out.ok ? (out as { incentive?: { id: string } }).incentive?.id : undefined;
+              if (created)
+                void load('offerAgent/creative.ts')
+                  .then((C) => (C.writeDisplay as (t: string, id: string) => Promise<unknown>)(String(body.tenantId), created))
+                  .catch((e) => console.warn('[offer display]', (e as Error).message));
               return send(res, out.ok ? 200 : 400, out);
             } catch (e) {
               return send(res, 400, { ok: false, error: (e as Error).message });
@@ -657,6 +686,20 @@ export function agentApiPlugin(): Plugin {
           }
           // Accounts & cards: retire, put back in use or remove a product, by hand (an admin's job: the page's agent only
           // adds and edits). Logged like every other change, so it can be undone from its history.
+          // Deactivate a product: GET previews what stops and what keeps running; POST does it (server/deactivate.ts).
+          if (url === '/api/catalogue/deactivate') {
+            const D = await load('deactivate.ts');
+            if (req.method === 'GET') {
+              const q = new URL(req.url ?? '', 'http://x').searchParams;
+              const r = (D.deactivationImpact as (t: string, id: string) => object)(q.get('tenantId') ?? '', q.get('id') ?? '');
+              return send(res, 'error' in r ? 400 : 200, r);
+            }
+            if (req.method === 'POST') {
+              const body = (await readBody(req)) as { tenantId?: string; id?: string };
+              const r = (D.deactivateProduct as (t: string, id: string, by: string) => { ok: boolean })(String(body.tenantId ?? ''), String(body.id ?? ''), 'ops');
+              return send(res, r.ok ? 200 : 400, r);
+            }
+          }
           if (url === '/api/catalogue/change' && req.method === 'POST') {
             const C = await load('analyst/changes.ts');
             const body = (await readBody(req)) as { tenantId?: string; action?: string; id?: string };

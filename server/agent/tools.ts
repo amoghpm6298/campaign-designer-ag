@@ -11,6 +11,8 @@ import { findEvent, liveEvents, usableEventCategories } from '../eventLibrary';
 import { buildCampaignProposal } from '../../agent-proto/campaignFields';
 import { validateCampaignGraph } from '../../agent-proto/validate';
 import { bankContext } from '../knowledge';
+import { readKnowledge, searchKnowledge } from '../knowledgeSearch';
+import { attributeKey } from '../eventLibrary';
 import type { TenantConfig } from '../tenants';
 import type { Channel } from '../../src/data/sharedConstants';
 import { countCustomers, runWarehouseQuery, warehouseSchema } from '../warehouse';
@@ -279,6 +281,21 @@ const BASE_TOOLS: ToolDef[] = [
       'The named facts this bank has about each customer (signals): key, label, type, plain definition, the values it takes, where it may be used, and status (live = the engine evaluates it today; proposed = designed, not yet supplied). Use a signal in a bucket rule as {entity: "Signal", conditions: [{attribute: <key>, operator, value}]}; never invent a signal or what it means. Banks without data access have only journey signals.',
     input_schema: { type: 'object', properties: {} },
   },
+  // The bank's knowledge (2026-12-03, modelled on the propensity agent's search): general notes and the team's
+  // documents are listed by title in the instructions and found with these two tools (server/knowledgeSearch.ts).
+  {
+    name: 'search_knowledge',
+    title: "Searching the bank's knowledge",
+    description:
+      "Search the bank's knowledge base: its general notes (market facts, savings and debit account rules, past learnings, the team's own notes) and its uploaded documents. Keyword (BM25), meaning and title match, with the bank's glossary (dormant = inactive, AMB = average balance, FD = fixed deposit). Returns the best notes and document passages with their ids. Search for what the design depends on before you design; one focused query at a time.",
+    input_schema: { type: 'object', properties: { query: { type: 'string', description: 'What you need to know, in a few words, e.g. "inoperative accounts reactivation rules" or "Diwali timing".' } }, required: ['query'] },
+  },
+  {
+    name: 'read_knowledge',
+    title: "Reading the bank's knowledge",
+    description: 'Read whole notes or documents from the knowledge base by id (from its contents list or search_knowledge). A document comes back whole, up to 12,000 characters.',
+    input_schema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } }, required: ['ids'] },
+  },
   {
     name: 'get_context',
     title: 'Reading the context',
@@ -457,6 +474,8 @@ export const TOOL_TITLES: Record<string, { running: string; done: string }> = {
   create_bucket: { running: 'Creating a bucket', done: 'Created a bucket' },
   edit_bucket: { running: 'Editing a bucket', done: 'Edited a bucket' },
   get_context: { running: 'Reading the context', done: 'Read the context' },
+  search_knowledge: { running: "Searching the bank's knowledge", done: 'Looked up the knowledge base' },
+  read_knowledge: { running: "Reading the bank's knowledge", done: 'Read the knowledge base' },
   list_links: { running: "Checking the bank's links", done: "Checked the bank's links" },
   list_signals: { running: 'Checking customer signals', done: 'Checked customer signals' },
   ask_data: { running: 'Asking the data', done: 'Asked the data' },
@@ -879,6 +898,19 @@ function runToolCallInner(name: string, input: Record<string, unknown>, state: A
       }
     }
 
+    case 'read_knowledge': {
+      const ids = Array.isArray(input.ids) ? (input.ids as unknown[]).map(String) : [];
+      if (!ids.length) return { state, ok: false, summary: 'No ids', forModel: 'Give ids: the notes or documents to read, from the contents list or search_knowledge.' };
+      const r = readKnowledge(env.tenant.tenantId, ids);
+      return {
+        state,
+        ok: r.found.length > 0,
+        summary: r.found.length ? `Read ${r.found.map((f) => f.title).join(', ')}` : 'Nothing found',
+        result: r,
+        forModel: JSON.stringify(r),
+      };
+    }
+
     case 'build_campaign':
       // Scope first: nothing is built until it is clear which cards it is for.
       if (!state.campaign.scope)
@@ -911,7 +943,8 @@ export function eventEntry(tenantId: string, e: Record<string, unknown>): { entr
   if (ev.status === 'retired') return { error: `"${ev.name}" is retired in the bank's library: nothing new may start on it. Choose another: ${names()}.` };
   const where: { attribute: string; operator: string; value: unknown }[] = [];
   for (const w of (Array.isArray(e.where) ? e.where : []) as Record<string, unknown>[]) {
-    const attr = ev.attributes.find((a) => a.name.toLowerCase() === String(w?.attribute ?? '').toLowerCase());
+    // By its name or its payload key ("pre-approved amount" or pre_approved_amount); stored under its name.
+    const attr = ev.attributes.find((a) => a.name.toLowerCase() === String(w?.attribute ?? '').toLowerCase() || attributeKey(a.name) === String(w?.attribute ?? '').toLowerCase());
     if (!attr) return { error: `"${ev.name}" has no attribute "${String(w?.attribute)}". Its attributes: ${ev.attributes.map((a) => a.name).join(', ') || 'none'}.` };
     const op = String(w.operator ?? 'is');
     if (!(WHERE_OPS as readonly string[]).includes(op)) return { error: `Unknown operator "${op}": use ${WHERE_OPS.join(', ')}.` };
@@ -1019,5 +1052,22 @@ export function buildCampaign(state: AgentState, env: ToolEnv): ToolOutcome {
     result: { buckets: compiled.bucketsIncluded, messages: sends, steps: nodes.length, notes, ...(knockOns.length ? { toFix: knockOns } : {}), ...(openEndings.length ? { endingsToDecide: openEndings } : {}), ...(offers.cost.mode !== 'none' ? { potentialSpend: costLine(offers.cost) } : {}), ...(offers.problems.length ? { offersToFix: offers.problems } : {}) },
     build: { graph: built.graph, campaign, notes },
     forModel: `Built on the canvas as one campaign: ${summary} (buckets: ${compiled.bucketsIncluded.join(', ')}).${notes.length ? ` Notes: ${notes.join(' | ')}` : ' No problems reported.'}${knockOns.length ? ` FIX BEFORE YOU FINISH — a change left these problems further down the tree: ${knockOns.join(' | ')} Fix each one (edit_journey / edit_bucket), build again, and list what you fixed under "Also changed because of this".` : ''}${openEndings.length ? ` ENDINGS NOT DECIDED YET: ${openEndings.join(' | ')} Decide these for the journeys you designed or changed in this conversation turn; for journeys you did not touch, do not change them unasked — mention in one line that their endings are not decided.` : ''}${offers.cost.messages.length ? ` FUNNEL (worked out by code from the bank's delivery rates and your estimates; who arrives at each message is what your estimate for it is about): ${funnelReport(offers.cost, Object.fromEntries([...next.campaign.buckets.map((b) => [b.id, b.name]), ['everyone_else', 'Everyone else']]))}.` : ''}${offers.cost.mode !== 'none' ? ` COST OF OFFERS (worked out by code; quote these figures, never your own): ${costLine(offers.cost)}.${offers.cost.notes.length ? ` ${offers.cost.notes.join(' ')}` : ''}` : ''}${offers.problems.length ? ` OFFERS AND ROUTES TO FIX BEFORE YOU FINISH: ${offers.problems.join(' | ')}` : ''}${cites.errors.length ? ` CITATIONS TO FIX BEFORE YOU FINISH: ${cites.errors.join(' | ')}` : ''}${cites.stats.uncited ? ` (${cites.stats.uncited} figure${cites.stats.uncited === 1 ? '' : 's'} from data ha${cites.stats.uncited === 1 ? 's' : 've'} no source yet, e.g. ${cites.warnings.slice(0, 2).join(' / ')}. Add [Q…] where they came from a query.)` : ''} Tell the manager plainly what was built, anything that needs their attention, and that they can ask you to change any bucket or any step.`,
+  };
+}
+
+/** search_knowledge, the second async tool (the query is embedded). Each search shows in the turn's activity. */
+export async function runSearchKnowledge(input: Record<string, unknown>, state: AgentState, env: ToolEnv): Promise<ToolOutcome> {
+  const query = typeof input.query === 'string' ? input.query.trim() : '';
+  if (!query) return { state, ok: false, summary: 'No query', forModel: 'Give query: what you need to know, in a few words.' };
+  const hits = await searchKnowledge(env.tenant.tenantId, query);
+  return {
+    state,
+    ok: true,
+    summary: hits.length ? `"${query}": ${hits.map((h) => h.title).join(' · ')}` : `"${query}": nothing found`,
+    doneTitle: `Looked up the knowledge base: ${query}`,
+    result: { query, hits },
+    forModel: hits.length
+      ? JSON.stringify({ query, results: hits.map((h) => ({ id: h.id, kind: h.kind, title: h.title, from: h.from, text: h.text })) })
+      : `Nothing in the knowledge base matches "${query}". Try other words, or go on without it and say so if it matters.`,
   };
 }

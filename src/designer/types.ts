@@ -13,6 +13,14 @@ export interface KnowledgeEntry {
   status: VerificationStatus;
   scope?: string;
   editedAt?: string;
+  /**
+   * What kind of knowledge it is (2026-12-03, modelled on the propensity agent's Definitions and Skills): a note
+   * (free knowledge; every seeded entry), a definition (a term and its meaning, used exactly), a playbook (how to do
+   * something) or about the bank. Absent reads as a note.
+   */
+  kind?: 'note' | 'definition' | 'playbook' | 'about';
+  /** Switched off on the Knowledge Base: kept, but not sent to the designer. */
+  off?: boolean;
 }
 /**
  * A document uploaded to give the agent context.
@@ -33,6 +41,8 @@ export interface KnowledgeDocument {
   error?: string;
   /** The extracted text the agent reads. Absent when extraction failed. */
   text?: string;
+  /** Switched off on the Knowledge Base: kept, but not sent to the designer. */
+  off?: boolean;
 }
 
 export interface KnowledgeBase {

@@ -4,7 +4,8 @@
 // preview.
 import { createContext, useContext, useEffect, useState } from 'react';
 import { Handle, NodeToolbar, Position } from '@xyflow/react';
-import { ChevronDown, ChevronRight, Pencil, Play, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronRight, Pencil, Play } from 'lucide-react';
+import { AgentStar } from '../analyst/AgentStar';
 import type { CostReportView, FieldSampleView, LogoView, Offer, SizingRun, TrendView } from './api';
 import { scopeNames } from './api';
 import { apiUrl } from '../api';
@@ -304,7 +305,7 @@ function RationalePill({ st }: { st: CStep }) {
         <div className="cv-why-panel" onClick={(e) => e.stopPropagation()}>
           <header>
             <b>
-              <Sparkles size={12} /> AI rationale
+              <AgentStar size={12} /> AI rationale
             </b>
             <button className="cv-icon-btn" onClick={() => setOpen(false)} aria-label="Close">
               ×
@@ -694,7 +695,7 @@ function ApprovalChip({ stepId }: { stepId?: string }) {
           {v.reason && <div className="cv-appr-reason">“{v.reason}”</div>}
           {ap?.rewrite && (
             <button className="cv-btn cv-appr-rewrite nodrag" onClick={() => ap.rewrite!(stepId!, v.reason ?? '')}>
-              <Sparkles size={12} /> Rewrite with designer
+              <AgentStar size={12} /> Rewrite with designer
             </button>
           )}
         </>

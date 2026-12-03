@@ -28,6 +28,12 @@ export interface EventAttribute {
   /** What a number is counted in: ₹, %, months, days, minutes. */
   unit?: string;
 }
+/**
+ * An attribute's key in the event's JSON payload (2026-12-03): its name in snake_case, "pre-approved amount" →
+ * pre_approved_amount. The Events page's View JSON uses the same rule (src/designer/EventsView.tsx keyOf).
+ */
+export const attributeKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+
 export interface BankEvent {
   key: string;
   name: string;

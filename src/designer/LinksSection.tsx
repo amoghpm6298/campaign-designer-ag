@@ -7,6 +7,7 @@ import { apiUrl } from './api';
 import { HistoryPanel } from './analyst/HistoryPanel';
 import { fmtDate } from './time';
 import type { Tenant } from './types';
+import { getFresh, peek } from './swr';
 import './links.css';
 
 export interface BankLink {
@@ -26,10 +27,10 @@ const CH_LABEL: Record<string, string> = { SMS: 'SMS', WHATSAPP: 'WhatsApp', EMA
 const blank = (): BankLink => ({ ref: '', label: '', purpose: '', url: 'https://', shortUrl: '', channels: [...CHANNELS], status: 'active', updatedAt: '' });
 
 export async function fetchLinks(tenantId: string): Promise<BankLink[]> {
-  const res = await fetch(apiUrl(`/api/links?tenantId=${encodeURIComponent(tenantId)}`));
-  if (!res.ok) return [];
-  return ((await res.json()) as { links?: BankLink[] }).links ?? [];
+  return (await getFresh<{ links?: BankLink[] }>(`/api/links?tenantId=${encodeURIComponent(tenantId)}`)).links ?? [];
 }
+/** The links shown last time (swr.ts), or null. */
+export const peekLinks = (tenantId: string): BankLink[] | null => peek<{ links?: BankLink[] }>(`/api/links?tenantId=${encodeURIComponent(tenantId)}`)?.links ?? null;
 
 async function post(path: string, body: unknown): Promise<{ ok: boolean; error?: string }> {
   const res = await fetch(apiUrl(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -37,7 +38,7 @@ async function post(path: string, body: unknown): Promise<{ ok: boolean; error?:
 }
 
 export function LinksSection({ tenant }: { tenant: Tenant | null }) {
-  const [links, setLinks] = useState<BankLink[]>([]);
+  const [links, setLinks] = useState<BankLink[]>(() => (tenant && peekLinks(tenant.tenantId)) || []);
   const [editing, setEditing] = useState<{ link: BankLink; isNew: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);

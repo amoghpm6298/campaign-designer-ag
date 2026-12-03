@@ -1308,3 +1308,101 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 .ov-tile b { font-size: 20px; }
 .ov-table td:first-child { white-space: normal; min-width: 140px; }
 .ov-table th, .ov-table td { padding: 8px 10px; }
+
+/* ── Item page: tabs in the page, and one rhythm for Overview and Strategy (Nimit, 2026-12-03) ─────────────────────
+   The tab bar sits at the top of the stage, on the same left edge as everything under it. Each section: a title, one
+   line saying what it shows, then white cards. Spacing on an 8px grid. */
+.pg-tabs { position: absolute; top: 0; left: 0; right: 0; height: 46px; z-index: 7; display: flex; align-items: flex-end; gap: 4px; padding: 0 32px; background: var(--surface, #fff); border-bottom: 1px solid var(--border, #e4e7ec); }
+.pg-tabs button { position: relative; font: inherit; font-size: 14px; font-weight: 500; color: var(--text-muted, #667085); background: none; border: 0; padding: 0 12px 12px; cursor: pointer; }
+.pg-tabs button:first-child { padding-left: 0; }
+.pg-tabs button:hover { color: var(--text, #101828); }
+.pg-tabs button.on { color: var(--text, #101828); font-weight: 600; }
+.pg-tabs button.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent, #0a66f0); }
+.pg-tabs button.on:first-child::after { left: 0; }
+.pg-tabs button:focus-visible { outline: 2px solid var(--accent, #0a66f0); outline-offset: 2px; border-radius: 4px; }
+.cv-stage.with-tabs .cv-canvas, .cv-stage.with-tabs .cv-canvas-empty { top: 46px; }
+
+.pg-body { position: absolute; inset: 0; overflow-y: auto; padding: 28px 32px 56px; background: var(--bg, #f7f8fa); }
+.cv-stage.with-tabs .pg-body { top: 46px; }
+.pg-body > * { max-width: 1040px; }
+.pg-sec + .pg-sec { margin-top: 36px; }
+.pg-sec-head { margin-bottom: 12px; }
+.pg-sec-head h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.005em; color: var(--text, #101828); }
+.pg-sec-head p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-muted, #667085); max-width: 72ch; }
+.pg-card { background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 12px; }
+.pg-empty { padding: 18px 20px; font-size: 13.5px; color: var(--text-muted, #667085); }
+.pg-empty.bad { color: var(--danger, #b42318); }
+.pg-muted { margin: 0; font-size: 13px; color: var(--text-muted, #667085); }
+
+/* About: the brief, then the facts in a quiet grid. */
+.pg-about { padding: 20px 24px; }
+.pg-about-brief { margin: 0 0 18px; font-size: 14px; line-height: 1.6; color: var(--text, #101828); max-width: 80ch; }
+.pg-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px 24px; padding-top: 16px; border-top: 1px solid var(--border, #e4e7ec); }
+.pg-about-brief + .pg-facts { padding-top: 16px; }
+.pg-about:not(:has(.pg-about-brief)) .pg-facts { border-top: 0; padding-top: 0; }
+.pg-facts dt { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-faint, #98a2b3); margin-bottom: 4px; }
+.pg-facts dd { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--text, #101828); }
+.pg-testing { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-size: 12px; font-weight: 600; color: #6d28d9; }
+
+/* Results, funnel and table: the shared parts, sized to this rhythm. */
+.pg-body .ov-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.pg-body .ov-tile { padding: 16px 18px; gap: 4px; }
+.pg-body .ov-tile b { font-size: 26px; font-weight: 650; }
+.pg-body .ov-funnel { padding: 18px 20px; border-radius: 12px; }
+.pg-body .ov-table-wrap { margin-top: 12px; }
+
+/* Trends: two equal cards. */
+.pg-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+.pg-chart { padding: 16px 18px 8px; }
+.pg-chart h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; color: var(--text, #101828); }
+
+/* Custom analytics: the designer's own charts, on the same edge as everything else. */
+.pg-custom > :not(.an-empty) { padding: 0 !important; height: auto !important; overflow: visible !important; background: none !important; }
+
+/* Strategy: a reading measure. */
+.pg-prose { padding: 24px 28px; max-width: 76ch; font-size: 14px; line-height: 1.65; }
+.pg-foot { margin: 12px 0 0; font-size: 12.5px; color: var(--text-faint, #98a2b3); }
+.pg-body .ov-tiles { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+.pg-body .ov-tile b { font-size: 24px; }
+.pg-custom .an-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0; padding: 32px 24px; text-align: center; background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 12px; }
+.pg-custom .an-empty b { font-size: 14px; font-weight: 600; color: var(--text, #101828); }
+.pg-custom .an-empty p { margin: 0 auto 10px; font-size: 13.5px; line-height: 1.5; color: var(--text-muted, #667085); max-width: 64ch; }
+.pg-custom .an-empty .cv-btn { display: inline-flex; align-items: center; gap: 6px; }
+.cv-stage.with-tabs .cv-stage-ctas { top: 58px; }
+.cv-stage.with-tabs .cv-drawer { top: 58px; }
+.cv-stage.with-tabs .cv-viewing { top: 58px; }
+
+/* ── The Campaign / Journey agent (2026-12-03): the page agents' sidebar (analyst.css), sized for the item page ── */
+.cv-agent { flex: 0 0 380px; width: 380px; }
+.cv-agent .ag-head { height: 46px; }
+.cv-agent.full .ag-head { height: 52px; }
+.cv-agent.full { z-index: 60; }
+.cv-agent-rail { position: relative; }
+.cv-agent-rail .cv-rail-unread { position: absolute; top: 10px; right: 9px; }
+.cv-agent-user .cv-focus-tag { margin-bottom: 6px; }
+.cv-agent-answer .cv-cue { margin-top: 4px; }
+.cv-agent-steps { list-style: none; padding-left: 0 !important; gap: 4px !important; }
+.cv-agent-step { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 0; font: inherit; font-size: var(--t-xs); color: var(--text-muted); cursor: pointer; text-align: left; }
+.cv-agent-step svg { color: var(--good, #067647); flex: none; }
+.cv-agent-step.failed svg { color: var(--bad, #b42318); }
+.cv-agent-step:hover, .cv-agent-step.on { color: var(--text); }
+.cv-agent-steps .cv-tool-detail { margin: 6px 0 8px; }
+.cv-agent .ag-starters button:disabled { opacity: .5; cursor: default; }
+
+/* Cards lift off the grey page (Nimit, 2026-12-03: "a bit too flush"): a soft resting shadow, a little more on hover.
+   Shared by Campaigns, Journeys (.cc-card) and Offers, Benefits (.og-card). */
+.cc-card, .og-card { box-shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 2px 6px rgba(16, 24, 40, .05); transition: box-shadow .15s ease, border-color .15s ease, transform .15s ease; }
+.cc-card:hover, .og-card:hover { box-shadow: 0 2px 4px rgba(16, 24, 40, .06), 0 8px 20px rgba(16, 24, 40, .08); transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) { .cc-card, .og-card { transition: none; } .cc-card:hover, .og-card:hover { transform: none; } }
+
+/* Accounts & cards (2026-12-03): the bank's logo number beside the network; Deactivate's preview of what expires. */
+.lg-code { font-weight: 600; color: var(--text-muted, #667085); font-variant-numeric: tabular-nums; }
+.lg-impact { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--bad-edge, #fecdca); background: var(--bad-bg, #fef3f2); border-radius: 10px; }
+.lg-impact.keeps { border-color: var(--border, #e4e7ec); background: var(--n-50, #f9fafb); }
+.lg-impact b { display: block; font-size: 13px; color: var(--text, #101828); margin-bottom: 6px; }
+.lg-impact ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text, #101828); max-height: 180px; overflow-y: auto; }
+.lg-impact-kind { display: inline-block; min-width: 64px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted, #667085); }
+.lg-impact-note { margin: 12px 0 0; font-size: 13px; color: var(--text-muted, #667085); }
+
+/* An item in experiment mode, in its header: the flask with the word (2026-12-03), the Testing filter's purple. */
+.cv-testing-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 1.4; color: #6d28d9; background: #f5f3ff; border: 1px solid #ddd6fe; white-space: nowrap; }

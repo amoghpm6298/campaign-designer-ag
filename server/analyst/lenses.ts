@@ -69,7 +69,7 @@ export function itemsFor(tab: Tab, tenant: TenantConfig): ItemSummary[] {
   if (tab === 'links')
     return listLinks(tenant.tenantId).map((l) => ({ id: l.ref, name: l.label, status: l.status, cards: '', dates: '', detail: `${l.purpose}${l.shortUrl ? '' : ' (no short link: not usable in SMS)'}`, updatedAt: l.updatedAt ?? '' }));
   if (tab === 'knowledge')
-    return knowledgeFor(tenant.tenantId).entries.map((e) => ({ id: e.id, name: `${e.category}: ${e.label}`, status: e.source === 'your team' ? 'changed by your team' : 'as shipped', cards: '', dates: '', detail: e.value.slice(0, 200), updatedAt: e.editedAt ?? '' }));
+    return knowledgeFor(tenant.tenantId).entries.map((e) => ({ id: e.id, name: `${e.category}: ${e.label}`, status: `${e.kind && e.kind !== 'note' ? `${e.kind} · ` : ''}${e.source === 'your team' ? 'changed by your team' : 'as shipped'}${e.off ? ' · switched off' : ''}`, cards: '', dates: '', detail: e.value.slice(0, 200), updatedAt: e.editedAt ?? '' }));
   const kind = tab === 'flows' ? 'flow' : 'campaign';
   return listCampaigns(tenant.tenantId)
     .filter((c) => c.kind === kind)
@@ -137,8 +137,9 @@ The bank's event library: what customers do that the bank tells us about, beyond
 - How many arrive: the events table (customer_id, event, category, occurred_at, attributes as JSON; read one with json_extract(attributes, '$.product')). In this demo it stands in for the bank's feed.
 - Events are never removed (journeys refer to them by name): retire one so nothing new uses it. A used event can't be renamed.`,
   knowledge: `# This tab: Knowledge Base
-What the campaign designer knows: entries it reads with every journey and campaign it designs (the bank's rules, channels, timing, market facts), plus the team's documents.
-- Entries are either as shipped or changed by the team. revert-entry puts one back to how it shipped.
+What the campaign designer knows: notes it reads with every journey and campaign it designs, plus the team's documents. Each note is a kind: about the bank, a definition (a term and its exact meaning), a playbook (how the bank wants something done) or a note (market facts, brand, past learnings). Channel, timing and approach settings live on Communication settings, which the manager changes there.
+- Entries are either as shipped or changed by the team. revert-entry puts one back to how it shipped. A note can be switched off: kept, but not sent to the designer.
+- Pick the kind that fits: "Dormant means no card spend in 90 days" is a definition; "for festive campaigns, launch 10 days early" is a playbook.
 - The designer reads every entry every time, so an entry states one thing plainly. Never leave two entries that disagree: when a change contradicts another entry, say which, and change or remove that one too.
 - With each change, say in one sentence what the designer will now do differently.`,
 };
@@ -154,5 +155,5 @@ export const STARTERS: Record<Tab, string[]> = {
   links: ['Which links would block a send?', 'Which links get the most clicks?', 'Add a link to the EMI conversion page'],
   catalogue: ['Which products have the most customers?', 'Add a Family savings account with a ₹25,000 minimum balance', 'What changed on this tab recently?'],
   events: ['How many customers abandoned a personal loan application, and at which step?', 'Which card declines could a message have prevented?', 'Add a Home Loan Application Abandoned event'],
-  knowledge: ['Are any entries contradicting each other?', 'What does the designer know about quiet hours?', 'What did the team change recently?'],
+  knowledge: ['Are any notes contradicting each other?', 'Add a definition: dormant means no card spend in 90 days', 'What did the team change recently?'],
 };

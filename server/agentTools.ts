@@ -4,7 +4,7 @@
 // resolved tenant. None of them is a stub, and the agent never
 // fabricates a call or a result: a tool event is emitted only when the model
 // genuinely requested it and the function below genuinely ran.
-import { liveEvents, usableEventCategories } from './eventLibrary';
+import { attributeKey, liveEvents, usableEventCategories } from './eventLibrary';
 import {
   EVENT_CATEGORIES,
   ELIGIBILITY_META,
@@ -217,7 +217,7 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
             category,
             {
               /** Events the bank sends: can start a journey or campaign, be a goal, or be waited for. */
-              ...(lib.length ? { events: lib.map((e) => ({ name: e.name, meaning: e.description, fires: e.fires, useFor: e.useFor, attributes: e.attributes })) } : {}),
+              ...(lib.length ? { events: lib.map((e) => ({ name: e.name, key: e.key, meaning: e.description, fires: e.fires, useFor: e.useFor, attributes: e.attributes.map((a) => ({ ...a, key: attributeKey(a.name) })) })) } : {}),
               /** Account-level outcomes from the bank's data: a goal or a wait only, never what starts it. */
               ...(fromData.length ? { outcomesFromData: fromData } : {}),
               /** Whose attributes a goal or wait condition on this category filters (in the builder). */

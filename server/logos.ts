@@ -22,6 +22,8 @@ import { applyOverrides, overridesFor } from './catalogue';
 
 export interface Logo {
   logo_id: string;
+  /** The bank's own 3-digit logo number (2026-12-03). */
+  logo_code?: string;
   name: string;
   tier: string;
   network: string;

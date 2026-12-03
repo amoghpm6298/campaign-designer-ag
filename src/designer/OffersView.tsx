@@ -7,13 +7,14 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Plus, X } from 'lucide-react';
 import { apiUrl } from './api';
 import type { Tenant } from './types';
-import { fetchLogos, scopeNames, shortLogoName, type LogoView } from './v2/api';
+import { fetchLogos, peekLogos, scopeNames, shortLogoName, type LogoView } from './v2/api';
 import { OfferChatModal } from './offers/OfferChat';
 import { DashboardsSection } from './analyst/Dashboards';
 import { OfferDetail, laneOf } from './offers/OfferDetail';
 import { OfferTypeModal } from './offers/OfferTypeModal';
 import { ProductPicker } from './ProductPicker';
 import './links.css';
+import { getFresh, peek } from './swr';
 import './offers.css';
 
 type CostType = 'flat' | 'pctOfSpend' | 'interest' | 'cardFee' | 'pctOfBalanceGrowth' | 'rateBonus';
@@ -116,10 +117,11 @@ function statusOf(o: { status: 'live' | 'paused' | 'draft'; validFrom?: string; 
 }
 const inr = (n: number | undefined) => (n == null || !Number.isFinite(n) ? '—' : `₹${Math.round(n).toLocaleString('en-IN')}`);
 
-async function getJson<T>(path: string): Promise<T | null> {
-  const res = await fetch(apiUrl(path));
-  return res.ok ? ((await res.json()) as T) : null;
-}
+// Answers are kept (swr.ts) so the page opens at once on what it showed last time.
+const getJson = <T,>(path: string): Promise<T | null> => getFresh<T>(path).catch(() => null);
+const incentivesPath = (t: string) => `/api/incentives?tenantId=${encodeURIComponent(t)}`;
+const usagePath = (t: string) => `/api/incentives/usage?tenantId=${encodeURIComponent(t)}`;
+type Usage = Record<string, { id: string; name: string; kind: string; state: string }[]>;
 async function post(path: string, body: unknown): Promise<{ ok: boolean; error?: string; problems?: string[] }> {
   const res = await fetch(apiUrl(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return (await res.json().catch(() => ({ ok: false, error: `Request failed (${res.status})` }))) as { ok: boolean; error?: string; problems?: string[] };
@@ -138,11 +140,12 @@ function costText(o: Offer): string {
 
 export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null; kind: 'cvp' | 'offer'; onOpenItem?: (id: string, kind: string) => void }) {
   const isBenefit = kind === 'cvp';
-  const [offers, setOffers] = useState<Offer[]>([]);
+  const keptOffers = tenant ? peek<{ incentives?: Offer[] }>(incentivesPath(tenant.tenantId))?.incentives : undefined;
+  const [offers, setOffers] = useState<Offer[]>(() => keptOffers ?? []);
   const [signals, setSignals] = useState<SignalInfo[]>([]);
-  const [logos, setLogos] = useState<LogoView[]>([]);
-  const [usage, setUsage] = useState<Record<string, { id: string; name: string; kind: string; state: string }[]>>({});
-  const [loading, setLoading] = useState(true);
+  const [logos, setLogos] = useState<LogoView[]>(() => (tenant && peekLogos(tenant.tenantId)) || []);
+  const [usage, setUsage] = useState<Usage>(() => (tenant && peek<{ usage?: Usage }>(usagePath(tenant.tenantId))?.usage) || {});
+  const [loading, setLoading] = useState(!keptOffers);
   const [editing, setEditing] = useState<{ offer: Offer; isNew: boolean } | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -163,15 +166,17 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
   const reload = async () => {
     if (!tenantId) return;
     const [r, u] = await Promise.all([
-      getJson<{ incentives?: Offer[] }>(`/api/incentives?tenantId=${encodeURIComponent(tenantId)}`).catch(() => null),
-      getJson<{ usage?: Record<string, { id: string; name: string; kind: string; state: string }[]> }>(`/api/incentives/usage?tenantId=${encodeURIComponent(tenantId)}`).catch(() => null),
+      getJson<{ incentives?: Offer[] }>(incentivesPath(tenantId)),
+      getJson<{ usage?: Usage }>(usagePath(tenantId)),
     ]);
     setOffers(r?.incentives ?? []);
     setUsage(u?.usage ?? {});
     setLoading(false);
   };
   useEffect(() => {
-    setLoading(true);
+    const kept = peek<{ incentives?: Offer[] }>(incentivesPath(tenantId))?.incentives;
+    if (kept) setOffers(kept);
+    setLoading(!kept);
     setEditing(null);
     setOpenId(null);
     setCardF('any');
@@ -291,6 +296,7 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
           onResume={() => setStatus(current.id, 'live')}
           onContinueChat={() => setChat({ chatId: current.chatId })}
           onOpenItem={(id, kind) => onOpenItem?.(id, kind)}
+          onChanged={() => void reload()}
         />
         {chatModal}
       </>

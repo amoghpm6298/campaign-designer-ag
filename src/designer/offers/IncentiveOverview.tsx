@@ -4,7 +4,7 @@
 // (server/incentiveOverview.ts). A draft has no Overview: it opens on its setup.
 import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { apiUrl } from '../api';
+import { load, peek } from '../swr';
 import { LineChart } from '../v2/Charts';
 import { GroupTable, StageFunnel, Tiles, fmtCount, fmtInr, fmtPct, type FunnelStage } from '../v2/overviewParts';
 
@@ -25,19 +25,19 @@ const fmt = (v: number | null, unit: 'count' | '%' | '₹') => (unit === '%' ? f
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 export function IncentiveOverview({ id, tenantId, setup, onOpenSetup }: { id: string; tenantId: string; setup: React.ReactNode; onOpenSetup: () => void }) {
-  const [data, setData] = useState<Data | null>(null);
+  const path = `/api/incentives/overview?id=${encodeURIComponent(id)}&tenantId=${encodeURIComponent(tenantId)}`;
+  const [data, setData] = useState<Data | null>(() => peek<Data>(path) ?? null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    let live = true;
-    setData(null);
-    fetch(apiUrl(`/api/incentives/overview?id=${encodeURIComponent(id)}&tenantId=${encodeURIComponent(tenantId)}`))
-      .then((r) => r.json())
-      .then((d) => live && (d.error ? setError(String(d.error)) : setData(d as Data)))
-      .catch(() => live && setError('Could not load the results.'));
-    return () => {
-      live = false;
-    };
-  }, [id, tenantId]);
+    // The last numbers at once when coming back; fresh ones replace them if they changed (swr.ts).
+    const l = load<Data & { error?: string }>(
+      path,
+      (d) => (d.error ? setError(String(d.error)) : (setError(null), setData(d))),
+      () => setError('Could not load the results.'),
+    );
+    if (!l.cached) setData(null);
+    return l.cancel;
+  }, [path]);
   const groups = (data?.groups ?? []).map((g) => ({ id: g.id, name: g.name }));
   return (
     <div className="ov-inline">

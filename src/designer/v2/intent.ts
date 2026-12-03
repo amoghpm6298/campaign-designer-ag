@@ -4,7 +4,15 @@
 // sessionStorage.
 import type { CampaignKind } from './kind';
 
-export type CampaignIntent = 'usage' | 'activation' | 'adoption' | 'churn' | 'other' | 'deposits' | 'salary' | 'reactivate' | 'autopay' | 'term_deposit' | 'debit_activation' | 'debit_usage';
+export type CampaignIntent =
+  | 'usage' | 'activation' | 'adoption' | 'churn' | 'other'
+  | 'deposits' | 'salary' | 'reactivate' | 'autopay' | 'term_deposit' | 'debit_activation' | 'debit_usage'
+  // 2026-12-03: the full lifecycle per product, cross-bank goals, and campaign occasions.
+  | 'reactivate_card' | 'emi' | 'rewards' | 'first_funding' | 'savings_churn' | 'debit_reactivate'
+  | 'upgrade' | 'digital' | 'service'
+  | 'festive' | 'limited_offer' | 'event' | 'launch' | 'test_idea'
+  // A custom use case under every product (2026-12-03): 'other' is credit cards' (its original meaning).
+  | 'custom_savings' | 'custom_debit' | 'custom_bank';
 export interface IntentChoice {
   intent: CampaignIntent;
   productId?: string;
@@ -21,7 +29,7 @@ export interface IntentChoice {
  * one fills the box; it stays editable.
  */
 type Suggestion = { title: string; brief: string };
-export const BRIEF_SUGGESTIONS: Record<CampaignKind, Record<CampaignIntent, Suggestion[]>> = {
+export const BRIEF_SUGGESTIONS: Record<CampaignKind, Partial<Record<CampaignIntent, Suggestion[]>>> = {
   flow: {
     usage: [
       { title: 'Light users become regulars', brief: 'An always-on journey for light users: cardholders who used the card only 1 to 3 times in the last 90 days join as they fall into that group. Success is a second transaction within 30 days of joining. WhatsApp first, SMS as backup, at most 4 messages each.' },
@@ -43,10 +51,50 @@ export const BRIEF_SUGGESTIONS: Record<CampaignKind, Record<CampaignIntent, Sugg
       { title: 'After a trigger moment', brief: 'An always-on journey selling {product} to customers right after the moment they are most likely to need it (for example a large purchase). Success is a sign-up within 14 days of joining. At most 2 messages each, helpful in tone.' },
       { title: 'Steady cross-sell', brief: 'An always-on journey selling {product} to active customers who use their card or account regularly, as they reach 6 months with the bank. Success is a sign-up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
     ],
-    other: [
+    reactivate_card: [
+      { title: 'Regulars gone quiet for 60 days', brief: 'An always-on journey for cardholders who used the card at least monthly but have not transacted in 60 days: they join on day 60. Success is a transaction within 30 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
+      { title: 'Dormant for 6 months', brief: 'An always-on journey for cards unused for 6 months: they join as they reach 6 months. Success is any transaction within 45 days of joining. At most 3 messages each; a small comeback offer from our menu if words alone do not move them.' },
+      { title: 'Moved spend to UPI', brief: 'An always-on journey for cardholders whose card spend stopped while their UPI payments kept going: they join after 45 days without a card transaction. Success is a card transaction within 30 days of joining. WhatsApp first, at most 3 messages each.' },
+    ],
+    emi: [
       { title: 'Big purchase to EMI', brief: 'An always-on journey: cardholders join right after a purchase of ₹10,000 or more. Success is converting it into an EMI within 14 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
-      { title: 'Late payers to autopay', brief: 'An always-on journey for cardholders who paid a bill late: they join after the late payment. Success is autopay set up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'Viewed EMI offers, did not convert', brief: 'An always-on journey for cardholders who opened the EMI offers page and did not convert: they join the day after. Success is an EMI conversion within 7 days of joining. At most 2 messages each.' },
+      { title: 'High balance, paying the minimum', brief: 'An always-on journey for cardholders who paid only the minimum due twice in a row: they join after the second time. Success is converting the balance into an EMI within 21 days of joining. At most 3 messages each.' },
+    ],
+    rewards: [
       { title: 'Rewards about to expire', brief: 'An always-on journey for cardholders whose reward points expire in the next 45 days: they join 45 days before expiry. Success is redeeming points before they expire. At most 3 messages each.' },
+      { title: 'Big balance, never redeemed', brief: 'An always-on journey for cardholders with over 5,000 points who have never redeemed: they join as they cross 5,000. Success is a first redemption within 30 days of joining. WhatsApp first, at most 3 messages each.' },
+      { title: 'Viewed rewards, did not redeem', brief: 'An always-on journey for cardholders who opened the rewards page and left without redeeming: they join the day after. Success is a redemption within 7 days of joining. At most 2 messages each.' },
+    ],
+    first_funding: [
+      { title: 'New account, no money in yet', brief: 'An always-on journey for new savings accounts with no deposit 3 days after opening: they join on day 3. Success is a first deposit within 21 days of joining. WhatsApp first, SMS as backup, at most 3 messages each.' },
+      { title: 'Funded, but below minimum balance', brief: 'An always-on journey for new accounts funded below the minimum balance in their first month: they join at the end of month one. Success is an average balance at or above the minimum in month two. At most 3 messages each.' },
+    ],
+    savings_churn: [
+      { title: 'Money moving out', brief: 'An always-on journey for savings customers who moved more than half their balance to another bank in a month: they join as it happens. Success is their average balance recovering within 60 days of joining. At most 3 messages each; never pressure.' },
+      { title: 'Closure request started', brief: 'An always-on journey for customers who started closing their account in the app or branch: they join the same day. Success is the account still open and in use 30 days later. One call-back offer, at most 2 messages.' },
+    ],
+    debit_reactivate: [
+      { title: 'Debit card unused for 90 days', brief: 'An always-on journey for activated debit cards unused for 90 days while the account stays active: they join on day 90. Success is a debit card purchase within 30 days of joining. WhatsApp first, at most 3 messages each.' },
+    ],
+    upgrade: [
+      { title: 'Ready for a better card', brief: 'An always-on journey for cardholders whose spend has outgrown their card (over ₹50,000 a month for 3 months): they join as they qualify. Success is an upgrade within 30 days of joining. At most 3 messages each.' },
+      { title: 'Balance fits a higher account', brief: 'An always-on journey for savings customers whose average balance has met a higher variant\'s minimum for 3 months: they join as they qualify. Success is moving to that variant within 30 days of joining. At most 3 messages each.' },
+      { title: 'Abandoned an upgrade', brief: 'An always-on journey for cardholders who started a card upgrade and stopped: they join the day after. Success is the upgrade submitted within 7 days of joining. At most 2 messages each.' },
+    ],
+    digital: [
+      { title: 'Never used the app', brief: 'An always-on journey for customers who have not signed in to the app 30 days after opening an account or getting a card: they join on day 30. Success is a first app sign-in within 21 days of joining. SMS and WhatsApp, at most 3 messages each.' },
+      { title: 'Card not in a wallet', brief: 'An always-on journey for active cardholders who have not added the card to a phone wallet: they join after their third card purchase. Success is the card added to a wallet within 14 days of joining. At most 2 messages each.' },
+      { title: 'Paper statements to e-statements', brief: 'An always-on journey for customers still on paper statements: they join after their next statement. Success is switching to e-statements within 30 days of joining. At most 2 messages each.' },
+    ],
+    service: [
+      { title: 'KYC due', brief: 'An always-on journey for customers whose KYC update is due in 60 days: they join 60 days before. Success is KYC updated before the due date. SMS and WhatsApp, at most 4 messages each, with video KYC as the easy route.' },
+      { title: 'No nominee', brief: 'An always-on journey for savings customers with no nominee on the account: they join 30 days after opening. Success is a nominee added within 30 days of joining. At most 2 messages each.' },
+      { title: 'Contact details out of date', brief: 'An always-on journey for customers whose messages keep failing to deliver: they join after 3 failed deliveries. Success is updated contact details within 21 days of joining. At most 2 messages each, by the channel that still works.' },
+    ],
+    other: [
+      { title: 'Credit limit increase', brief: 'An always-on journey for cardholders who keep using over 80% of their limit and pay on time: they join as they qualify. Success is accepting a limit increase within 21 days of joining. At most 2 messages each.' },
+      { title: 'Late payers to autopay', brief: 'An always-on journey for cardholders who paid a bill late: they join after the late payment. Success is autopay set up within 30 days of joining. WhatsApp first, at most 3 messages each.' },
     ],
     deposits: [
       { title: 'Salary day, save a little', brief: 'An always-on journey for salaried savings customers whose balance runs down to near zero before the next salary: they join the day salary lands. Success is a higher average monthly balance within 60 days of joining. WhatsApp first, at most 3 messages each.' },
@@ -94,9 +142,44 @@ export const BRIEF_SUGGESTIONS: Record<CampaignKind, Record<CampaignIntent, Sugg
       { title: 'Limited-time offer', brief: 'A one-time 4-week campaign selling {product} to active customers, with an offer from our menu that ends with the campaign. Success is sign-ups by the end date. WhatsApp first, at most 3 messages each.' },
       { title: 'A short, focused push', brief: 'A one-time two-week push to sell {product} to the best-fit customers. Success is sign-ups by the end date. At most 2 messages each, WhatsApp first.' },
     ],
-    other: [
-      { title: 'Diwali campaign', brief: 'A Diwali campaign for our cardholders over the festive weeks: more card spend, using offers from our menu where they help. Success is total extra card spend by the end date. WhatsApp first, SMS as backup, at most 4 messages each.' },
+    festive: [
+      { title: 'Diwali spend push', brief: 'A Diwali campaign over the festive weeks for cardholders who spend below ₹5,000 a month: more card spend, with offers from our menu where they help. Success is total extra card spend by the end date. WhatsApp first, SMS as backup, at most 4 messages each.' },
+      { title: 'Christmas travel and dining', brief: 'A Christmas to New Year campaign: more card spend on travel and dining from cardholders who travelled or dined out last year. Success is travel and dining spend by the end date. At most 3 messages each.' },
+      { title: 'Year-end fee waiver push', brief: 'A one-time campaign for the last 6 weeks of the year: cardholders close to their annual fee waiver spend get there before the year ends. Success is the number who reach the waiver by the end date. At most 3 messages each, with a last call 3 days before the end.' },
+    ],
+    limited_offer: [
+      { title: 'Cashback for 3 weeks', brief: 'A one-time 3-week campaign promoting a cashback offer from our menu to active cardholders. Success is offer take-up by the end date. WhatsApp first, at most 3 messages each, the last one 2 days before it ends.' },
+      { title: 'Bonus FD rate this month', brief: 'A one-time 4-week campaign promoting a bonus FD rate to savings customers with idle balances. Success is FDs opened by the end date. At most 3 messages each. Never to anyone near their minimum balance.' },
+    ],
+    event: [
+      { title: 'Cricket season', brief: 'A campaign for the cricket season: more card spend on food delivery, streaming and match-day shopping. Success is total spend in those categories by the end date. WhatsApp first, at most 4 messages each, timed around big matches.' },
+      { title: 'Big online sale', brief: 'A one-time campaign around the upcoming online sale weeks: get cardholders to shop online with the card, with partner offers from our menu. Success is total online spend by the end date. At most 4 messages each.' },
+    ],
+    launch: [
+      { title: 'New card launch', brief: 'A one-time 6-week launch campaign for a new card: tell the customers it suits best and get them to apply. Success is applications by the end date. WhatsApp first, at most 3 messages each.' },
+      { title: 'New app feature', brief: 'A one-time 4-week campaign introducing a new app feature to the customers who will use it most. Success is the number who try it by the end date. At most 2 messages each.' },
+    ],
+    test_idea: [
+      { title: 'Does a reminder alone work?', brief: 'A one-time 4-week test: a plain reminder with no offer, against a control group, for light cardholders. Success is the difference in spend against control by the end date. At most 2 messages each.' },
+      { title: 'Which message wins?', brief: 'A one-time 3-week A/B test of two message angles (rewards against convenience) for inactive cardholders. Success is the conversion rate of each by the end date. At most 2 messages each.' },
+    ],
+    reactivate_card: [
+      { title: 'Win-back drive', brief: 'A one-time 8-week win-back campaign for cardholders who used the card regularly but have not transacted in the last 45 days. Success is the number who transact by the end date. WhatsApp and SMS, at most 4 messages each. Offers from our menu that end with the campaign are fine.' },
+      { title: 'Dormant cards before year end', brief: 'A one-time 6-week campaign before the year ends for cards unused in 6 months or more. Success is any transaction by the end date. At most 3 messages each, with a last call a few days before the end.' },
+    ],
+    emi: [
       { title: 'EMI conversion drive', brief: 'A one-time 6-week campaign: get cardholders who made a big purchase (₹10,000 or more) in the last 30 days to convert it into an EMI. Success is EMI conversions by the end date. At most 3 messages each.' },
+      { title: 'Festive EMI', brief: 'A one-time festive campaign: turn big festive purchases into EMIs, with a reduced-interest offer from our menu that ends with the campaign. Success is EMI conversions by the end date. At most 3 messages each.' },
+    ],
+    upgrade: [
+      { title: 'Upgrade month', brief: 'A one-time 4-week campaign inviting cardholders whose spend has outgrown their card to upgrade. Success is upgrades by the end date. At most 3 messages each.' },
+    ],
+    service: [
+      { title: 'KYC before the deadline', brief: 'A one-time campaign before a KYC deadline: every customer with KYC due updates it in time. Success is the share updated by the deadline. SMS and WhatsApp, at most 4 messages each, with video KYC as the easy route.' },
+      { title: 'Add a nominee', brief: 'A one-time 4-week drive to get savings customers with no nominee to add one. Success is nominees added by the end date. At most 2 messages each.' },
+    ],
+    other: [
+      { title: 'Credit limit increase push', brief: 'A one-time 4-week campaign offering a limit increase to cardholders who use over 80% of their limit and pay on time. Success is increases accepted by the end date. At most 2 messages each.' },
       { title: 'Autopay sign-up month', brief: 'A one-time 4-week campaign to get cardholders who pay their bill manually to set up autopay. Success is the number of autopay set-ups by the end date. WhatsApp first, at most 3 messages each.' },
     ],
     deposits: [
@@ -123,25 +206,104 @@ export const BRIEF_SUGGESTIONS: Record<CampaignKind, Record<CampaignIntent, Sugg
   },
 };
 
-export const INTENTS: { key: CampaignIntent; letter: string; label: string; hint: string }[] = [
-  { key: 'usage', letter: 'A', label: 'Increase card usage', hint: 'Get cardholders to use the card more often, or for more.' },
-  { key: 'activation', letter: 'B', label: 'Increase card activation', hint: 'Get cardholders to start using a card they already have.' },
-  { key: 'adoption', letter: 'C', label: 'Drive product sign-ups', hint: 'Sell an offering to your customers: a card upgrade, an FD, a loan, insurance.' },
-  { key: 'churn', letter: 'D', label: 'Reduce churn', hint: 'Keep cardholders who are drifting away.' },
-  { key: 'other', letter: 'E', label: 'Custom campaign', hint: 'Any other credit card campaign. Describe it in your own words.' },
-  { key: 'deposits', letter: 'F', label: 'Grow savings deposits', hint: 'Grow balances in savings accounts, measured on the average balance.' },
-  { key: 'salary', letter: 'G', label: 'Bring salary in', hint: 'Win back salaries that stopped, and bring salary here from elsewhere.' },
-  { key: 'reactivate', letter: 'H', label: 'Reactivate inoperative accounts', hint: 'Wake up quiet and inoperative accounts. Reactivating is free.' },
-  { key: 'autopay', letter: 'I', label: 'Set up autopay', hint: 'Get bills, SIPs and subscriptions on autopay from the account.' },
-  { key: 'term_deposit', letter: 'J', label: 'Move idle money to FDs and RDs', hint: 'Put idle balances to work, and renew FDs before they mature.' },
-  { key: 'debit_activation', letter: 'K', label: 'Activate debit cards', hint: 'Get customers to activate their debit card and make a first purchase.' },
-  { key: 'debit_usage', letter: 'L', label: 'Grow debit card spend', hint: 'Get customers to shop with their debit card, not only UPI.' },
+/** Every intent with a plain name (old items included); the pickers below word them per kind. */
+export const INTENTS: { key: CampaignIntent; label: string; hint: string }[] = [
+  { key: 'usage', label: 'Increase card usage', hint: 'Get cardholders to use the card more often, or for more.' },
+  { key: 'activation', label: 'Activate the card', hint: 'Get cardholders to start using a card they already have.' },
+  { key: 'reactivate_card', label: 'Reactivate the card', hint: 'Win back cardholders whose card has gone quiet.' },
+  { key: 'churn', label: 'Reduce churn', hint: 'Keep cardholders who are drifting away or about to close.' },
+  { key: 'emi', label: 'Convert big purchases to EMI', hint: 'Turn big purchases and high balances into EMIs.' },
+  { key: 'rewards', label: 'Redeem rewards', hint: 'Get points redeemed before they expire.' },
+  { key: 'first_funding', label: 'Fund new accounts', hint: 'Get money into a newly opened account.' },
+  { key: 'deposits', label: 'Grow the balance', hint: 'Grow average balances in savings accounts.' },
+  { key: 'reactivate', label: 'Reactivate inoperative accounts', hint: 'Wake up quiet and inoperative accounts. Reactivating is free.' },
+  { key: 'savings_churn', label: 'Reduce account churn', hint: 'Stop closures and money leaving for another bank.' },
+  { key: 'salary', label: 'Bring salary in', hint: 'Win back salaries that stopped, and bring salary here from elsewhere.' },
+  { key: 'autopay', label: 'Set up autopay', hint: 'Get bills, SIPs and subscriptions on autopay from the account.' },
+  { key: 'term_deposit', label: 'Move idle money to FDs and RDs', hint: 'Put idle balances to work, and renew FDs before they mature.' },
+  { key: 'debit_activation', label: 'Activate the debit card', hint: 'Get customers to activate their debit card and make a first purchase.' },
+  { key: 'debit_usage', label: 'Increase debit card usage', hint: 'Get customers to shop with their debit card, not only UPI.' },
+  { key: 'debit_reactivate', label: 'Reactivate the debit card', hint: 'Win back debit cards that have gone unused.' },
+  { key: 'adoption', label: 'Cross-sell an offering', hint: 'Sell an FD, a loan, insurance or another card to existing customers.' },
+  { key: 'upgrade', label: 'Upgrade', hint: 'Move customers to a better card or account.' },
+  { key: 'digital', label: 'Go digital', hint: 'Get customers onto the app, a phone wallet or e-statements.' },
+  { key: 'service', label: 'Service and compliance', hint: 'KYC updates, nominees and contact details.' },
+  { key: 'festive', label: 'Festive or seasonal push', hint: 'Make the most of Diwali, Christmas, year-end or wedding season.' },
+  { key: 'limited_offer', label: 'Limited-time offer', hint: 'Promote an offer that ends on a set date.' },
+  { key: 'event', label: 'Event tie-in', hint: "Ride a cricket season, a big sale or a partner's event." },
+  { key: 'launch', label: 'New launch', hint: 'Introduce a new card, feature or partner.' },
+  { key: 'test_idea', label: 'Test a new idea', hint: 'Try a hunch on a group, then make it a journey if it works.' },
+  { key: 'other', label: 'Custom use case', hint: 'Any other credit card use case. Describe it in your own words.' },
+  { key: 'custom_savings', label: 'Custom use case', hint: 'Any other savings account use case. Describe it in your own words.' },
+  { key: 'custom_debit', label: 'Custom use case', hint: 'Any other debit card use case. Describe it in your own words.' },
+  { key: 'custom_bank', label: 'Custom use case', hint: 'Anything else, across the bank. Describe it in your own words.' },
 ];
-/** The intent's name; on a flow, "Custom campaign" reads "Custom flow". */
-export const intentLabel = (k: string | null | undefined, kind?: CampaignKind) => {
-  const label = INTENTS.find((i) => i.key === k)?.label ?? 'Custom campaign';
-  return kind === 'flow' && label === 'Custom campaign' ? 'Custom journey' : label;
+
+export type PickerSection = { title: 'Occasions' | 'Credit cards' | 'Savings accounts' | 'Debit cards' | 'Across the bank'; items: { key: CampaignIntent; label?: string; hint?: string }[] };
+/**
+ * What the "What do you want this … to do?" picker offers (Nimit, 2026-12-03). Journeys are recurring: the full
+ * lifecycle of each product (activate, use more, reactivate, keep), then each product's own extras. Campaigns are for
+ * a while: occasions first, then lifecycle goals worded as one-off drives.
+ */
+export const PICKER: Record<CampaignKind, PickerSection[]> = {
+  flow: [
+    { title: 'Credit cards', items: [{ key: 'activation' }, { key: 'usage' }, { key: 'reactivate_card' }, { key: 'churn' }, { key: 'emi' }, { key: 'rewards' }, { key: 'other', hint: 'Any other credit card journey. Describe it in your own words.' }] },
+    { title: 'Savings accounts', items: [{ key: 'first_funding' }, { key: 'deposits' }, { key: 'reactivate' }, { key: 'savings_churn' }, { key: 'salary' }, { key: 'autopay' }, { key: 'term_deposit' }, { key: 'custom_savings', hint: 'Any other savings account journey. Describe it in your own words.' }] },
+    { title: 'Debit cards', items: [{ key: 'debit_activation' }, { key: 'debit_usage' }, { key: 'debit_reactivate' }, { key: 'custom_debit', hint: 'Any other debit card journey. Describe it in your own words.' }] },
+    { title: 'Across the bank', items: [{ key: 'adoption' }, { key: 'upgrade' }, { key: 'digital' }, { key: 'service' }, { key: 'custom_bank', hint: 'Any other journey across the bank. Describe it in your own words.' }] },
+  ],
+  campaign: [
+    { title: 'Occasions', items: [{ key: 'festive' }, { key: 'limited_offer' }, { key: 'event' }, { key: 'launch' }, { key: 'test_idea' }] },
+    {
+      title: 'Credit cards',
+      items: [
+        { key: 'activation', label: 'Activation drive', hint: 'Get unused cards making a first purchase this month.' },
+        { key: 'usage', label: 'Spend push', hint: 'Lift card spend for a short window.' },
+        { key: 'reactivate_card', label: 'Win-back drive', hint: 'Bring back cardholders who went quiet.' },
+        { key: 'emi', label: 'EMI conversion drive', hint: 'Turn recent big purchases into EMIs.' },
+        { key: 'other', hint: 'Any other credit card campaign. Describe it in your own words.' },
+      ],
+    },
+    {
+      title: 'Savings accounts',
+      items: [
+        { key: 'deposits', label: 'Deposit drive', hint: 'Grow balances by a date, such as quarter-end.' },
+        { key: 'salary', label: 'Salary account drive', hint: 'Bring salary credits here, from new or lapsed customers.' },
+        { key: 'reactivate', label: 'Reactivation drive', hint: 'Wake up inoperative accounts in one push.' },
+        { key: 'term_deposit', label: 'FD drive', hint: 'Move idle balances into FDs while a rate lasts.' },
+        { key: 'custom_savings', hint: 'Any other savings account campaign. Describe it in your own words.' },
+      ],
+    },
+    {
+      title: 'Debit cards',
+      items: [
+        { key: 'debit_activation', label: 'Activation drive', hint: 'Get unused debit cards activated and used once.' },
+        { key: 'debit_usage', label: 'Spend push', hint: 'Get customers shopping with the debit card for a short window.' },
+        { key: 'custom_debit', hint: 'Any other debit card campaign. Describe it in your own words.' },
+      ],
+    },
+    {
+      title: 'Across the bank',
+      items: [
+        { key: 'adoption' },
+        { key: 'upgrade', label: 'Upgrade drive' },
+        { key: 'service', hint: 'Chase KYC, nominees or contact details by a deadline.' },
+        { key: 'custom_bank', hint: 'Any other campaign across the bank. Describe it in your own words.' },
+      ],
+    },
+  ],
 };
+
+/** The intent's name, as the picker for this kind words it; old intents and the other kind's fall back to the plain name. */
+export const intentLabel = (k: string | null | undefined, kind?: CampaignKind) => {
+  const key = (k ?? 'other') as CampaignIntent;
+  const sec = PICKER[kind ?? 'campaign'].flatMap((x) => x.items).find((x) => x.key === key);
+  const base = INTENTS.find((i) => i.key === key);
+  if (sec?.label) return sec.label;
+  return base?.label ?? (kind === 'flow' ? 'Custom journey' : 'Custom campaign');
+};
+/** The one-line description, as the picker for this kind words it. */
+export const intentHint = (k: CampaignIntent, kind: CampaignKind) => PICKER[kind].flatMap((x) => x.items).find((x) => x.key === k)?.hint ?? INTENTS.find((i) => i.key === k)?.hint ?? '';
 
 const mem = new Map<string, IntentChoice>();
 const key = (id: string) => `cd.intent.${id}`;

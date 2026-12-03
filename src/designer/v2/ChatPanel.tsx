@@ -1,9 +1,12 @@
-// The chat on the right: the conversation, what the agent did on each turn
-// (as compact chips you can open), and a cue card that points at the canvas.
+// The chat on the right of a campaign or journey: the Campaign agent / Journey agent (Nimit, 2026-12-03). Same look as
+// the page agents' sidebar (analyst/analyst.css: header with the star, collapse to a rail, full page, the mic), with
+// what this agent did on each turn folded behind "How we got this", and a cue card that points at the canvas.
+// No history or new chat: one item has exactly one conversation, which is its design history.
 import { useEffect, useRef, useState } from 'react';
 import { MicButton } from '../voice/MicButton';
 import { capFirst } from '../capFirst';
-import { AlertCircle, ArrowRight, ArrowUp, Check, ChevronRight, Highlighter, LayoutDashboard, Loader2, MessageCircleQuestion, MessageSquare, PanelRightClose, Pencil, Wrench, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, Highlighter, LayoutDashboard, Loader2, Maximize2, MessageCircleQuestion, Minimize2, PanelRightClose, Pencil, Wrench, X } from 'lucide-react';
+import { AgentStar } from '../analyst/AgentStar';
 import { RichText } from '../RichText';
 import { buildTrace } from './logic';
 import type { AnswerItem, Focus, V2Event, V2Turn } from './types';
@@ -44,6 +47,9 @@ export function ChatPanel({
   onSend,
   locked,
   onShowFocus,
+  title = 'Campaign agent',
+  noun = 'campaign',
+  tenantId = '',
 }: {
   turns: V2Turn[];
   live: V2Event[];
@@ -53,7 +59,17 @@ export function ChatPanel({
   onSend: (text: string) => void;
   locked?: boolean;
   onShowFocus?: (f: Focus) => void;
+  title?: string;
+  noun?: string;
+  tenantId?: string;
 }) {
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false);
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [full]);
   const [draft, setDraft] = useState('');
   const composeBox = useRef<HTMLTextAreaElement>(null);
   const [openAnswers, setOpenAnswers] = useState<AnswerItem[] | null>(null);
@@ -83,35 +99,49 @@ export function ChatPanel({
   const narrow = typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 900px)').matches;
   if (collapsed && !narrow)
     return (
-      <button className="cv-chat-rail" onClick={() => setCollapsed(false)} aria-label={`Open the chat${unread ? ' (new reply)' : ''}`} title="Open the chat">
-        <MessageSquare size={18} />
-        {unread && <span className="cv-rail-unread" aria-hidden="true" />}
-        <span className={`cv-rail-dot${busy ? ' busy' : ''}`} title={busy ? 'Working' : 'Ready'} />
-        <span className="cv-rail-label">Chat</span>
-      </button>
+      <aside className="ag-rail cv-agent-rail" aria-label={title}>
+        <button className="ag-rail-btn" onClick={() => setCollapsed(false)} aria-label={`Open the ${title}${unread ? ' (new reply)' : ''}`} title={`Open the ${title}`}>
+          <AgentStar size={18} />
+          {unread && <span className="cv-rail-unread" aria-hidden="true" />}
+        </button>
+        <span className="ag-rail-label">Ask about this {noun}</span>
+      </aside>
     );
 
   return (
-    <section className="cv-chat">
-      <header className="cv-chat-head">
-        <b>Chat</b>
-        <span className="cv-chat-head-r">
-          <span className={`cv-status${busy ? ' busy' : ''}`}>{busy ? 'Working' : 'Ready'}</span>
-          <button className="cv-icon-btn cv-chat-collapse" onClick={() => setCollapsed(true)} aria-label="Collapse the chat" title="Collapse the chat">
-            <PanelRightClose size={16} />
+    <aside className={`ag-panel cv-agent${full ? ' full' : ''}`} aria-label={title}>
+      <header className="ag-head">
+        <span className="ag-title">
+          <AgentStar size={16} /> {title}
+        </span>
+        <span className="ag-head-btns">
+          {full && (
+            <button className="ag-back" onClick={() => setFull(false)} title="Back (Esc)">
+              Back to the {noun}
+            </button>
+          )}
+          <button className="ag-icon" onClick={() => setFull((v) => !v)} title={full ? 'Back to the side panel' : 'Full page'} aria-label={full ? 'Back to the side panel' : 'Open as a full page'} aria-pressed={full}>
+            {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>
+          {!full && (
+            <button className="ag-icon" onClick={() => setCollapsed(true)} title="Collapse" aria-label={`Collapse the ${title}`}>
+              <PanelRightClose size={16} />
+            </button>
+          )}
         </span>
       </header>
-      <div className="cv-msgs">
+      <div className="ag-body cv-agent-body">
         {!turns.length && (
-          <div className="cv-empty">
-            <h2>What should this campaign achieve?</h2>
-            <p>Say it in a sentence. The agent asks a few questions, splits your customers into behavioural buckets, and builds one campaign with a path for each. Change anything afterwards by asking here.</p>
-            {STARTERS.map((s) => (
-              <button key={s} className="v2-chip" onClick={() => onSend(s)}>
-                {s}
-              </button>
-            ))}
+          <div className="ag-empty">
+            <b>What should this {noun} achieve?</b>
+            <p>Say it in a sentence. The agent asks a few questions, splits your customers into groups, and builds one {noun} with a path for each. Change anything afterwards by asking here.</p>
+            <div className="ag-starters">
+              {STARTERS.map((s) => (
+                <button key={s} onClick={() => onSend(s)} disabled={busy || locked}>
+                  {s}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {turns.map((t, i) =>
@@ -122,7 +152,7 @@ export function ChatPanel({
               ) : t.answerSet ? (
                 <AnswersBubble items={t.answerSet} onOpen={() => setOpenAnswers(t.answerSet!)} />
               ) : (
-                <div className="cv-bubble user">
+                <div className="ag-user cv-agent-user">
                   {t.focus && (
                     <button className="cv-focus-tag" onClick={() => onShowFocus?.(t.focus!)} title="Show this box on the canvas">
                       <Pencil size={11} /> {t.focusLabel ?? 'A box on the canvas'}
@@ -133,13 +163,9 @@ export function ChatPanel({
               )}
             </div>
           ) : (
-            <div className="cv-msg agent" key={i}>
+            <div className="ag-answer cv-agent-answer" key={i}>
+              {t.content && <RichText text={t.content} />}
               <ToolChips events={t.events ?? []} live={false} finalText={t.content} />
-              {t.content && (
-                <div className="cv-bubble agent">
-                  <RichText text={t.content} />
-                </div>
-              )}
               {t.error && (
                 <div className="v2-error">
                   <AlertCircle size={14} /> {t.error}
@@ -149,7 +175,7 @@ export function ChatPanel({
           ),
         )}
         {busy && (
-          <div className="cv-msg agent">
+          <div className="ag-answer cv-agent-answer">
             <ToolChips events={live} live finalText="" />
           </div>
         )}
@@ -190,7 +216,13 @@ export function ChatPanel({
         <div ref={endRef} />
       </div>
       {openAnswers && <AnswersModal items={openAnswers} onClose={() => setOpenAnswers(null)} />}
-      <div className="cv-compose">
+      <form
+        className="ag-compose"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
         <textarea
           ref={composeBox}
           value={draft}
@@ -203,62 +235,62 @@ export function ChatPanel({
             }
           }}
           rows={1}
+          aria-label={`Ask the ${title}`}
           disabled={busy || locked}
         />
-        <MicButton value={draft} onChange={(v) => setDraft(capFirst(v))} target={composeBox} disabled={busy || locked} />
-        <button className="cv-send" onClick={submit} disabled={busy || !draft.trim()} aria-label="Send">
-          {busy ? <Loader2 size={16} className="v2-spin" /> : <ArrowUp size={16} />}
+        <MicButton value={draft} onChange={(v) => setDraft(capFirst(v))} tenantId={tenantId} target={composeBox} disabled={busy || locked} />
+        <button type="submit" className="ag-send" disabled={busy || locked || !draft.trim()} aria-label="Send">
+          {busy ? <Loader2 size={16} className="ag-spin" /> : <ArrowUp size={16} />}
         </button>
-      </div>
-    </section>
+      </form>
+    </aside>
   );
 }
 
-/** What the agent did on a turn: its tool calls as chips, and while live, its running text. */
+/**
+ * What the agent did on a turn. While it works: one line saying what it is doing now, and its words as they stream.
+ * Once done: its steps folded behind "How we got this" (the page agents' pattern), each step openable.
+ */
 function ToolChips({ events, live, finalText }: { events: V2Event[]; live: boolean; finalText: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const items = buildTrace(events);
   const tools = items.filter((it) => it.kind === 'tool');
-  // While live the agent's words stream in here; once done they move to the bubble.
   const liveText = live ? items.filter((it) => it.kind === 'text').slice(-1)[0] : null;
-  if (!tools.length && !live) return null;
+  if (live) {
+    const now = [...tools].reverse().find((t) => t.kind === 'tool' && t.event.status === 'running') ?? tools[tools.length - 1];
+    return (
+      <>
+        {liveText && liveText.kind === 'text' && !finalText && <RichText text={liveText.text} />}
+        <div className="ag-step" role="status">
+          <Loader2 size={14} className="ag-spin" aria-hidden="true" /> {now && now.kind === 'tool' ? now.event.title : 'Thinking'}…
+          {tools.length > 1 && <span className="ag-step-n">{tools.length} steps</span>}
+        </div>
+      </>
+    );
+  }
+  if (!tools.length) return null;
   const opened = tools.find((t) => t.id === open);
-  // Once the turn is done, only the last step shows; the rest fold behind "+ N more".
-  const folded = !live && !expanded && tools.length > 1;
-  const shown = folded ? tools.slice(-1) : tools;
   return (
-    <div className="cv-chips-wrap">
-      {tools.length > 0 && (
-        <div className="cv-chips">
-          {folded && (
-            <button className="cv-chip more" onClick={() => setExpanded(true)} aria-expanded={false}>
-              + {tools.length - 1} more
-            </button>
-          )}
-          {shown.map((it) => {
+    <div className="ag-how">
+      <button className="ag-how-btn" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+        How we got this <ChevronDown size={13} className={expanded ? 'up' : ''} aria-hidden="true" />
+      </button>
+      {expanded && (
+        <ol className="cv-agent-steps">
+          {tools.map((it) => {
             if (it.kind !== 'tool') return null;
             const e = it.event;
-            const running = e.status === 'running' && live;
             return (
-              <button key={it.id} className={`cv-chip ${e.status}${open === it.id ? ' on' : ''}`} onClick={() => setOpen(open === it.id ? null : it.id)} title={e.detail ?? e.title}>
-                {running ? <Loader2 size={11} className="v2-spin" /> : e.status === 'failed' ? <AlertCircle size={11} /> : <Check size={11} />}
-                {e.title}
-              </button>
+              <li key={it.id}>
+                <button className={`cv-agent-step${open === it.id ? ' on' : ''}${e.status === 'failed' ? ' failed' : ''}`} onClick={() => setOpen(open === it.id ? null : it.id)} title={e.detail ?? e.title}>
+                  {e.status === 'failed' ? <AlertCircle size={11} aria-hidden="true" /> : <Check size={11} aria-hidden="true" />} {e.title}
+                </button>
+                {opened?.id === it.id && <ToolDetail e={e} />}
+              </li>
             );
           })}
-          {!live && expanded && tools.length > 1 && (
-            <button className="cv-chip more" onClick={() => setExpanded(false)} aria-expanded={true}>
-              Show less
-            </button>
-          )}
-        </div>
-      )}
-      {opened && opened.kind === 'tool' && <ToolDetail e={opened.event} />}
-      {liveText && liveText.kind === 'text' && !finalText && (
-        <div className="cv-bubble agent live">
-          <RichText text={liveText.text} />
-        </div>
+        </ol>
       )}
     </div>
   );

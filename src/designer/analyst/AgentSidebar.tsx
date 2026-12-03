@@ -305,7 +305,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
         {!messages.length && !busy && (
           <div className="ag-empty">
             <b>Ask anything about your {noun}.</b>
-            <p>{tab === 'catalogue' ? 'Ask it to add a product or change one. Changes go live at once, and every one can be undone. Retiring or removing a product is done on the page, from its ⋯ menu.' : OPS_TABS.has(tab) ? 'Ask it to add, change or retire anything here. Changes go live at once, and every one can be undone.' : "How they're doing, what they cost, who uses them, what to try next. It can also build a dashboard, or draft a new one for you to approve."}</p>
+            <p>{tab === 'catalogue' ? 'Ask it to add a product or change one. Changes go live at once, and every one can be undone. Deactivating a product is done on the page, from its ⋯ menu.' : OPS_TABS.has(tab) ? 'Ask it to add, change or retire anything here. Changes go live at once, and every one can be undone.' : "How they're doing, what they cost, who uses them, what to try next. It can also build a dashboard, or draft a new one for you to approve."}</p>
             <div className="ag-starters">
               {starters.map((s) => (
                 <button key={s} onClick={() => void send(s)}>

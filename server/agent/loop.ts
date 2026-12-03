@@ -2,18 +2,19 @@
 // The application only keeps the record (plan file, flags, timeline) and
 // reports what happened; it never switches the prompt or hides a tool.
 
-import { callClaude, resolveModel, streamClaude, type ApiMessage, type ToolUseBlock } from '../anthropic';
+import { callClaude, resolveModel, streamClaude, totalInputTokens, type ApiMessage, type ApiUsage, type ToolUseBlock } from '../anthropic';
 import { compactIfNeeded, compactionCutoff, contextWindow, estimateTokens, isTooLong, type ApiMessage as CompactMessage, type Summarise } from './compaction';
 import { EventEmitterSeq, type RunEvent } from '../runEvents';
 import { resolveTenant } from '../tenants';
 import { benefitsBlock, rewardsOn } from '../incentives';
 import { todayIST } from './schedule';
-import { bankContext, knowledgeForPrompt, seedKnowledgeBase, type KnowledgeBase } from '../knowledge';
+import { bankContext, seedKnowledgeBase, type KnowledgeBase } from '../knowledge';
 import { knowledgeFor, readOverrides } from '../knowledgeOverrides';
 import { issuerContext } from '../blueprint';
 import type { Channel } from '../../src/data/sharedConstants';
 import { systemPrompt, statusBlock } from './prompt';
-import { TOOL_TITLES, runToolCall, toolsFor, type ToolEnv } from './tools';
+import { TOOL_TITLES, runSearchKnowledge, runToolCall, toolsFor, type ToolEnv } from './tools';
+import { knowledgeForDesigner, warmKnowledgeSearch } from '../knowledgeSearch';
 import { runAskData } from './askData';
 import { costSnapshot, type CostSnapshot } from '../costModel';
 import { addContext, emptyCampaign, emptyContext, normaliseState, recordAnswers, recordSkips } from './state';
@@ -251,12 +252,16 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
   // before that, what the browser sent, or the seed.
   const shared = readOverrides(tenant.tenantId);
   const knowledge = shared.exists ? knowledgeFor(tenant.tenantId) : ((req.knowledge as KnowledgeBase | undefined) ?? (seedKnowledgeBase() as KnowledgeBase));
+  // Ready the knowledge search (index and model) while the turn starts; the first search is then quick.
+  void warmKnowledgeSearch(tenant.tenantId);
   const availableChannels = channelsFor(tenant);
   const warehouseBank = tenant.warehouse && warehouseAvailable(tenant.warehouse.bank) ? tenant.warehouse.bank : undefined;
   const system = [
     systemPrompt(!!warehouseBank, rewardsOn(tenant), kindOf(state.campaign)),
     `# Context\nIssuer: ${tenant.issuer} (synthetic tenant).\n${issuerContext(availableChannels, tenant.templateLibraryAccess === 'synthetic-demo' ? 'synthetic-demo' : 'unavailable')}`,
-    `# Knowledge base\n${knowledgeForPrompt(knowledge, tenant.tenantId)}`,
+    // About the bank, definitions, playbooks, settings and calendar in full; general notes and documents by title, to
+    // search (2026-12-03, server/knowledgeSearch.ts).
+    `# Knowledge base\n${knowledgeForDesigner(knowledge, tenant.tenantId)}`,
   ].join('\n\n');
   void bankContext;
 
@@ -350,7 +355,7 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
 
       await compactNow(round, false);
       yield* drain();
-      let usage: { input_tokens?: number; output_tokens?: number } | undefined;
+      let usage: ApiUsage | undefined;
       let sentTokens = 0;
       for (let attempt = 0; ; attempt++) {
         try {
@@ -407,10 +412,12 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
         }
       }
       // What the context actually cost this round: kept with the turn's events, not shown in the chat.
-      if (usage?.input_tokens) {
-        scale = Math.min(3, Math.max(0.5, usage.input_tokens / Math.max(1, fixedEstimate + sentTokens)));
+      // With prompt caching, input_tokens is only the uncached part: the context's real size is the total.
+      const promptTokens = totalInputTokens(usage);
+      if (promptTokens) {
+        scale = Math.min(3, Math.max(0.5, promptTokens / Math.max(1, fixedEstimate + sentTokens)));
         overhead = Math.round(fixedEstimate * scale);
-        em.emit('model.completed', 'understanding', '', { data: { round, inputTokens: usage.input_tokens, outputTokens: usage.output_tokens ?? 0, pctOfWindow: Math.round((usage.input_tokens / window) * 1000) / 10, cutoff } });
+        em.emit('model.completed', 'understanding', '', { data: { round, inputTokens: promptTokens, uncachedTokens: usage?.input_tokens ?? 0, cacheReadTokens: usage?.cache_read_input_tokens ?? 0, cacheWriteTokens: usage?.cache_creation_input_tokens ?? 0, outputTokens: usage?.output_tokens ?? 0, pctOfWindow: Math.round((promptTokens / window) * 1000) / 10, cutoff } });
       }
       if (roundText.trim()) textSegments.push(roundText.trim());
       // Tool calls are only run when the reply asks for them (stop reason "tool_use"). Any others, e.g. a
@@ -547,7 +554,7 @@ export async function* agentStream(req: AgentRequest): AsyncGenerator<RunEvent, 
           continue;
         }
         // ask_data runs its own analyst model, so it is the one async tool.
-        const out = tu.name === 'ask_data' ? await runAskData(tu.input ?? {}, state, env) : runToolCall(tu.name, tu.input ?? {}, state, env);
+        const out = tu.name === 'ask_data' ? await runAskData(tu.input ?? {}, state, env) : tu.name === 'search_knowledge' ? await runSearchKnowledge(tu.input ?? {}, state, env) : runToolCall(tu.name, tu.input ?? {}, state, env);
         const planChanged = out.state.campaign !== state.campaign || out.state.context !== state.context || out.state.flags !== state.flags;
         persistIfChanged(state, out.state, req.sessionId, tenant.tenantId);
         state = out.state;

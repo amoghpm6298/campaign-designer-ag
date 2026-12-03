@@ -29,7 +29,7 @@ export function readOverrides(tenantId: string): { overrides: KnowledgeOverrides
 export function writeOverrides(tenantId: string, o: KnowledgeOverrides): void {
   const f = fileFor(tenantId);
   mkdirSync(dirname(f), { recursive: true });
-  const clean: KnowledgeOverrides = { overrides: o.overrides ?? {}, added: o.added ?? [], hidden: o.hidden ?? [], documents: o.documents ?? [] };
+  const clean: KnowledgeOverrides = { overrides: o.overrides ?? {}, added: o.added ?? [], hidden: o.hidden ?? [], documents: o.documents ?? [], off: o.off ?? [] };
   writeFileSync(`${f}.tmp`, JSON.stringify(clean));
   renameSync(`${f}.tmp`, f);
 }
@@ -50,7 +50,7 @@ export const isAdded = (o: KnowledgeOverrides, id: string) => o.added.some((e) =
  * otherwise a seeded entry's value is overridden (or, if it equals the seed, the override is dropped) and an added
  * entry is written in place. Used by edits, undo and restore alike.
  */
-export function setEntry(tenantId: string, id: string, entry: Pick<KnowledgeEntry, 'category' | 'label' | 'value'> | null): void {
+export function setEntry(tenantId: string, id: string, entry: (Pick<KnowledgeEntry, 'category' | 'label' | 'value'> & { kind?: KnowledgeEntry['kind'] }) | null): void {
   const { overrides: o } = readOverrides(tenantId);
   const seed = (seedKnowledgeBase() as KnowledgeBase).entries.find((e) => e.id === id);
   const next: KnowledgeOverrides = { ...o, overrides: { ...o.overrides }, added: [...o.added], hidden: [...o.hidden] };
@@ -63,10 +63,21 @@ export function setEntry(tenantId: string, id: string, entry: Pick<KnowledgeEntr
     if (entry.value === seed.value) delete next.overrides[id];
     else next.overrides[id] = { value: entry.value, editedAt: now() };
   } else {
+    const prev = next.added.find((e) => e.id === id);
     const rest = next.added.filter((e) => e.id !== id);
-    next.added = [...rest, { id, category: entry.category, label: entry.label, value: entry.value, status: 'authoritative', source: 'your team', editedAt: now() }];
+    // Keep a note's kind when it is edited (2026-12-03).
+    next.added = [...rest, { id, category: entry.category, label: entry.label, value: entry.value, status: 'authoritative', source: 'your team', editedAt: now(), ...((entry.kind ?? prev?.kind) && (entry.kind ?? prev?.kind) !== 'note' ? { kind: entry.kind ?? prev?.kind } : {}) }];
   }
   writeOverrides(tenantId, next);
+}
+
+/** Switch an entry or a document off (kept, not sent to the designer) or back on (2026-12-03). */
+export function setEntryOff(tenantId: string, id: string, isOff: boolean): void {
+  const { overrides: o } = readOverrides(tenantId);
+  const cur = new Set(o.off ?? []);
+  if (isOff) cur.add(id);
+  else cur.delete(id);
+  writeOverrides(tenantId, { ...o, off: [...cur] });
 }
 
 /** The id a new entry gets (the same rule as the Knowledge Base page). */

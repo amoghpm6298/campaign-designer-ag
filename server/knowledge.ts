@@ -48,6 +48,14 @@ export interface KnowledgeEntry {
   scope?: string;
   /** Set when a user has edited the seeded value. */
   editedAt?: string;
+  /**
+   * What kind of knowledge it is (2026-12-03, modelled on the propensity agent's Definitions and Skills): a note
+   * (free knowledge; every seeded entry), a definition (a term and its meaning, used exactly), a playbook (how to do
+   * something) or about the bank. Absent reads as a note.
+   */
+  kind?: 'note' | 'definition' | 'playbook' | 'about';
+  /** Switched off on the Knowledge Base: kept, but not sent to the designer. */
+  off?: boolean;
 }
 
 export interface KnowledgeDocument {
@@ -59,6 +67,8 @@ export interface KnowledgeDocument {
   status: 'ready' | 'failed';
   error?: string;
   text?: string;
+  /** Switched off on the Knowledge Base: kept, but not sent to the designer. */
+  off?: boolean;
 }
 
 export interface KnowledgeBase {
@@ -267,11 +277,26 @@ export function seedKnowledgeBase(): KnowledgeBase {
     });
   }
 
+  // A title a person would write, never the internal number (Nimit, 2026-12-03: "remove the P-001 terminology
+  // altogether"). The id keeps the number, so the bank's saved edits still find their entry.
+  const PRINCIPLE_TITLE: Record<string, string> = {
+    'P-001': 'No past results to lean on',
+    'P-002': 'Never quote a conversion rate',
+    'P-003': 'EMI requests stay open for 7 days',
+    'P-004': 'Which guardrails really exist',
+    'P-005': 'Change one thing per test',
+    'P-006': 'Lift needs a control group',
+    'P-007': 'Checkpoints from one date run side by side',
+    'P-008': 'Stop once they have converted',
+    'P-009': 'Fallback is for failed delivery',
+    'P-010': "Don't lead with email to save money",
+    'P-011': 'No fixed messaging rhythm',
+  };
   for (const p of principles.principles) {
     push({
       id: `principle-${p.id}`,
       category: 'Campaign principles',
-      label: p.id,
+      label: PRINCIPLE_TITLE[p.id] ?? String(p.statement).split(/[.:]/)[0].slice(0, 60),
       value: p.statement,
       source: p.source,
       status: p.classification === 'verified' ? 'verified' : p.classification === 'observation' ? 'observation' : 'hypothesis',
@@ -299,7 +324,21 @@ export function seedKnowledgeBase(): KnowledgeBase {
     scope: 'all campaigns',
   });
 
-  return { version: `seed-${bank.contextVersion}`, entries };
+  // What kind each shipped entry is (Nimit, 2026-12-03): the bank itself, its definitions, and its playbooks (how it
+  // wants things done). Everything else is a general note. Same words; the designer reads them under these headings.
+  const KIND: Record<string, KnowledgeEntry['kind']> = {
+    'market-country-and-customers': 'about',
+    'market-regulator': 'about',
+    'savings-accounts-inoperative-accounts-rbi-': 'definition',
+    'savings-accounts-measure-deposits-by-average-balance': 'definition',
+    'savings-accounts-minimum-balance': 'definition',
+    'savings-accounts-salary-accounts': 'definition',
+    'brand-guidance-tone-of-voice': 'playbook',
+    'market-currency': 'playbook',
+    'market-language': 'playbook',
+    ...Object.fromEntries(entries.filter((e) => e.id.startsWith('principle-')).map((e) => [e.id, 'playbook' as const])),
+  };
+  return { version: `seed-${bank.contextVersion}`, entries: entries.map((e) => (KIND[e.id] ? { ...e, kind: KIND[e.id] } : e)) };
 }
 
 /**
@@ -321,14 +360,33 @@ export const documentsForAgent = (kb: KnowledgeBase, tenantId?: string) => docsF
 
 export function knowledgeForPrompt(kb: KnowledgeBase, tenantId?: string): string {
   const lines: string[] = [];
-  for (const { category: cat, entries: items } of groupedKnowledge(kb)) {
+  // Switched-off entries are kept on the page and never sent. About the bank, definitions and playbooks (2026-12-03)
+  // come first, each in its own section; every other entry is a note and reads exactly as before.
+  const on = kb.entries.filter((e) => !e.off);
+  const kindOf = (e: KnowledgeEntry) => e.kind ?? 'note';
+  const about = on.filter((e) => kindOf(e) === 'about');
+  const defs = on.filter((e) => kindOf(e) === 'definition');
+  const plays = on.filter((e) => kindOf(e) === 'playbook');
+  if (about.length) {
+    lines.push('## About the bank');
+    for (const e of about) lines.push(`- ${e.label}: ${e.value}`);
+  }
+  if (defs.length) {
+    lines.push('## Definitions (the bank\'s own meanings: use them exactly, never redefine them)');
+    for (const e of defs) lines.push(`- ${e.label}: ${e.value}`);
+  }
+  if (plays.length) {
+    lines.push('## Playbooks (how this bank wants these done: follow them when they apply)');
+    for (const e of plays) lines.push(`### ${e.label}\n${e.value}`);
+  }
+  for (const { category: cat, entries: items } of groupedKnowledge({ ...kb, entries: on.filter((e) => kindOf(e) === 'note') })) {
     lines.push(`## ${cat}`);
     for (const e of items) {
       const edited = e.editedAt ? ' [USER-EDITED]' : '';
       lines.push(`- ${e.label}: ${e.value} [status: ${e.status}]${edited}`);
     }
   }
-  const docs = documentsForAgent(kb, tenantId);
+  const docs = documentsForAgent(kb, tenantId).filter((d) => !d.off);
   if (docs.length) {
     lines.push('');
     lines.push('## Uploaded documents');

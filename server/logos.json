@@ -1,8 +1,9 @@
 {
- "_about": "Card logos (card products) per bank: the starting catalogue. Researched from public comparison sites (Paisabazaar, BankBazaar, CardAdvisor, CardInsider, the banks' own pages) on 2026-11-28. Fees and rewards are indicative, not the banks' official terms. Read by scripts/add-logos.mjs (to build the mock warehouse) and server/logos.ts (for the app and the designer). 'share' is the logo's share of primary cards in the mock data. Since 2026-12-02 the catalogue also holds each bank's savings account and debit card variants ('line': 'savings' | 'debit_card'; card logos have no line, meaning 'credit_card'). Their names, minimum balances, rates and benefits are indicative, from the banks' public pages; savings variants name their linked debit card. Savings and debit data is added by scripts/add-casa.mjs.",
+ "_about": "Card logos (card products) per bank: the starting catalogue. Researched from public comparison sites (Paisabazaar, BankBazaar, CardAdvisor, CardInsider, the banks' own pages) on 2026-11-28. Fees and rewards are indicative, not the banks' official terms. Read by scripts/add-logos.mjs (to build the mock warehouse) and server/logos.ts (for the app and the designer). 'share' is the logo's share of primary cards in the mock data. Since 2026-12-02 the catalogue also holds each bank's savings account and debit card variants ('line': 'savings' | 'debit_card'; card logos have no line, meaning 'credit_card'). Their names, minimum balances, rates and benefits are indicative, from the banks' public pages; savings variants name their linked debit card. Savings and debit data is added by scripts/add-casa.mjs. Since 2026-12-03 each product has 'logo_code': the bank's own 3-digit logo number, shown on Accounts & cards (indicative for the demo banks: 1xx credit cards, 2xx savings, 3xx debit cards).",
  "yesbank": [
   {
    "logo_id": "yes_marquee",
+   "logo_code": "101",
    "name": "YES BANK MARQUEE",
    "tier": "super-premium",
    "network": "Visa Infinite",
@@ -21,6 +22,7 @@
   },
   {
    "logo_id": "yes_reserv",
+   "logo_code": "102",
    "name": "YES BANK RESERV",
    "tier": "premium",
    "network": "Mastercard World",
@@ -38,6 +40,7 @@
   },
   {
    "logo_id": "yes_elite_plus",
+   "logo_code": "103",
    "name": "YES BANK ELITE+",
    "tier": "rewards",
    "network": "Mastercard",
@@ -55,6 +58,7 @@
   },
   {
    "logo_id": "yes_ace",
+   "logo_code": "104",
    "name": "YES BANK ACE",
    "tier": "entry rewards",
    "network": "Visa",
@@ -72,6 +76,7 @@
   },
   {
    "logo_id": "yes_prosperity_edge",
+   "logo_code": "105",
    "name": "YES Prosperity Edge",
    "tier": "everyday",
    "network": "Mastercard",
@@ -89,6 +94,7 @@
   },
   {
    "logo_id": "yes_klick",
+   "logo_code": "106",
    "name": "YES BANK KLICK (RuPay)",
    "tier": "UPI",
    "network": "RuPay",
@@ -106,6 +112,7 @@
   },
   {
    "logo_id": "yes_paisasave",
+   "logo_code": "107",
    "name": "YES BANK PaisaSave",
    "tier": "co-brand",
    "network": "Visa / RuPay",
@@ -123,6 +130,7 @@
   },
   {
    "logo_id": "yes_sa_value",
+   "logo_code": "201",
    "line": "savings",
    "name": "YES BANK Savings Value",
    "tier": "regular",
@@ -143,6 +151,7 @@
   },
   {
    "logo_id": "yes_sa_pro_plus",
+   "logo_code": "202",
    "line": "savings",
    "name": "YES BANK Savings Pro Plus",
    "tier": "mid",
@@ -163,6 +172,7 @@
   },
   {
    "logo_id": "yes_sa_pro_max",
+   "logo_code": "203",
    "line": "savings",
    "name": "YES BANK Savings Pro Max",
    "tier": "premium",
@@ -184,6 +194,7 @@
   },
   {
    "logo_id": "yes_sa_smart_salary",
+   "logo_code": "204",
    "line": "savings",
    "name": "YES BANK SMART Salary",
    "tier": "salary",
@@ -205,6 +216,7 @@
   },
   {
    "logo_id": "yes_dc_rupay",
+   "logo_code": "301",
    "line": "debit_card",
    "name": "YES BANK RuPay Platinum Debit",
    "tier": "entry",
@@ -222,6 +234,7 @@
   },
   {
    "logo_id": "yes_dc_mastercard",
+   "logo_code": "302",
    "line": "debit_card",
    "name": "YES BANK Mastercard World Debit",
    "tier": "mid",
@@ -239,6 +252,7 @@
   },
   {
    "logo_id": "yes_dc_signature",
+   "logo_code": "303",
    "line": "debit_card",
    "name": "YES BANK Visa Signature Debit",
    "tier": "premium",
@@ -259,6 +273,7 @@
  "indusind": [
   {
    "logo_id": "ibl_pinnacle",
+   "logo_code": "101",
    "name": "IndusInd Pinnacle",
    "tier": "super-premium",
    "network": "Mastercard World Elite",
@@ -276,6 +291,7 @@
   },
   {
    "logo_id": "ibl_legend",
+   "logo_code": "102",
    "name": "IndusInd Legend",
    "tier": "premium",
    "network": "Visa Signature",
@@ -293,6 +309,7 @@
   },
   {
    "logo_id": "ibl_tiger",
+   "logo_code": "103",
    "name": "IndusInd Tiger",
    "tier": "rewards",
    "network": "Visa",
@@ -310,6 +327,7 @@
   },
   {
    "logo_id": "ibl_platinum_aura_edge",
+   "logo_code": "104",
    "name": "IndusInd Platinum Aura Edge",
    "tier": "everyday",
    "network": "Visa / Mastercard",
@@ -327,6 +345,7 @@
   },
   {
    "logo_id": "ibl_eazydiner",
+   "logo_code": "105",
    "name": "EazyDiner IndusInd Bank",
    "tier": "co-brand",
    "network": "Mastercard",
@@ -344,6 +363,7 @@
   },
   {
    "logo_id": "ibl_nexxt",
+   "logo_code": "106",
    "name": "IndusInd Nexxt",
    "tier": "everyday",
    "network": "Mastercard",
@@ -361,6 +381,7 @@
   },
   {
    "logo_id": "ibl_platinum_rupay",
+   "logo_code": "107",
    "name": "IndusInd Platinum RuPay",
    "tier": "UPI",
    "network": "RuPay",
@@ -378,6 +399,7 @@
   },
   {
    "logo_id": "ibl_sa_online",
+   "logo_code": "201",
    "line": "savings",
    "name": "IndusInd Indie Online Savings",
    "tier": "digital",
@@ -398,6 +420,7 @@
   },
   {
    "logo_id": "ibl_sa_select",
+   "logo_code": "202",
    "line": "savings",
    "name": "IndusInd Indus Select Savings",
    "tier": "mid",
@@ -418,6 +441,7 @@
   },
   {
    "logo_id": "ibl_sa_exclusive",
+   "logo_code": "203",
    "line": "savings",
    "name": "IndusInd Indus Exclusive",
    "tier": "premium",
@@ -438,6 +462,7 @@
   },
   {
    "logo_id": "ibl_sa_salary",
+   "logo_code": "204",
    "line": "savings",
    "name": "IndusInd Salary Account",
    "tier": "salary",
@@ -458,6 +483,7 @@
   },
   {
    "logo_id": "ibl_dc_rupay",
+   "logo_code": "301",
    "line": "debit_card",
    "name": "IndusInd RuPay Debit",
    "tier": "entry",
@@ -475,6 +501,7 @@
   },
   {
    "logo_id": "ibl_dc_platinum",
+   "logo_code": "302",
    "line": "debit_card",
    "name": "IndusInd Platinum Debit",
    "tier": "mid",
@@ -492,6 +519,7 @@
   },
   {
    "logo_id": "ibl_dc_signature",
+   "logo_code": "303",
    "line": "debit_card",
    "name": "IndusInd Signature Debit",
    "tier": "premium",

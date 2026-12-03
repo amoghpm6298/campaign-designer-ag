@@ -1,7 +1,7 @@
 // The standalone application shell: its own header, navigation and global
 // tenant selector. Nothing here comes from the ib-face-mock chrome.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, Trophy, X } from 'lucide-react';
+import { Activity, Check, ChevronRight, CreditCard, Gift, Library, Link2, Megaphone, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Route, ShieldCheck, SlidersHorizontal, Trophy, X } from 'lucide-react';
 import logo from '../assets/hyperfaceMark.jpeg';
 import {
   applyOverrides,
@@ -23,11 +23,16 @@ import { TAB_OF } from '../designer/analyst/api';
 import { fetchLogos } from '../designer/v2/api';
 import { CommApprovalsView } from '../designer/CommApprovalsView';
 import { KnowledgeBaseView } from '../designer/KnowledgeBaseView';
+import { CommSettingsView } from '../designer/CommSettingsView';
 import { ReloadPrompt } from './ReloadPrompt';
 import { listTenants, seedKnowledge } from '../designer/api';
 import { apiUrl } from '../designer/api';
 import { prefetchLists } from './fetchCache';
 import { loadTenantId, saveTenantId } from '../designer/storage';
+import { peek, remember } from '../designer/swr';
+
+const KEPT_TENANTS = 'POST /api/tenants';
+const KEPT_SEED = 'POST /api/knowledge/seed';
 import type { Capabilities, KnowledgeBase, Tenant } from '../designer/types';
 
 /** The bank, and whether the designer can read its data: "Yes Bank (Data access: Allowed)". */
@@ -36,13 +41,14 @@ const tenantLabel = (t: Tenant) => `${t.displayName} (Data access: ${t.warehouse
 // 'flows' (always on) is the first page; 'designer' is Campaigns (one-time). Both list items and open one on the canvas.
 const OPS: [Page, string, typeof Megaphone][] = [
   ['logos', 'Accounts & cards', CreditCard],
+  ['comms', 'Communication settings', SlidersHorizontal],
   ['events', 'Events', Activity],
   ['products', 'Offerings', Package],
   ['links', 'Links', Link2],
   ['knowledge', 'Knowledge Base', Library],
   ['approvals', 'Comm approvals', ShieldCheck],
 ];
-type Page = 'benefits' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'events' | 'approvals';
+type Page = 'benefits' | 'flows' | 'designer' | 'knowledge' | 'links' | 'offers' | 'products' | 'logos' | 'events' | 'approvals' | 'comms';
 const isList = (p: Page) => p === 'flows' || p === 'designer';
 
 export function DesignerShell() {
@@ -71,7 +77,8 @@ export function DesignerShell() {
     else url.searchParams.delete('tab');
     history.replaceState(null, '', url);
   }, [openId, page]);
-  const [tenants, setTenants] = useState<Tenant[]>([]);
+  // A reload opens at once on the banks and knowledge kept from last time (swr.ts); the fresh ones replace them.
+  const [tenants, setTenants] = useState<Tenant[]>(() => peek<{ tenants: Tenant[] }>(KEPT_TENANTS)?.tenants ?? []);
   // A link from the MCP names its bank (?bank=), so it opens on the right one whatever this browser last used.
   const [tenantId, setTenantId] = useState<string>(() => new URLSearchParams(location.search).get('bank') ?? loadTenantId() ?? '');
   // THE SEED IS RECOMPUTED EVERY LOAD, and the user's changes are applied on
@@ -79,10 +86,10 @@ export function DesignerShell() {
   // present, which froze all 35 entries the first time anyone edited one —
   // every later seed improvement became invisible to that user and to their
   // agent, with nothing on screen to say so.
-  const [seed, setSeed] = useState<KnowledgeBase | null>(null);
+  const [seed, setSeed] = useState<KnowledgeBase | null>(() => peek<{ knowledge: KnowledgeBase }>(KEPT_SEED)?.knowledge ?? null);
   const [overrides, setOverrides] = useState<KnowledgeOverrides>(() => loadOverrides());
   const knowledge = useMemo(() => (seed ? applyOverrides(seed, overrides) : null), [seed, overrides]);
-  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(() => peek<{ capabilities: Capabilities | null }>(KEPT_SEED)?.capabilities ?? null);
   const [bootError, setBootError] = useState<string | null>(null);
   // Persisted, because a collapsed rail that springs back open on every
   // reload is a preference the product keeps overruling.
@@ -114,6 +121,7 @@ export function DesignerShell() {
     listTenants()
       .then(({ tenants: list }) => {
         if (cancelled) return;
+        remember(KEPT_TENANTS, { tenants: list });
         setTenants(list);
         setTenantId((current) => (current && list.some((t) => t.tenantId === current) ? current : list[0]?.tenantId ?? ''));
       })
@@ -121,6 +129,7 @@ export function DesignerShell() {
     seedKnowledge()
       .then(({ knowledge: seeded, capabilities: caps }) => {
         if (cancelled) return;
+        remember(KEPT_SEED, { knowledge: seeded, capabilities: caps });
         setCapabilities(caps);
         setSeed(seeded);
       })
@@ -377,8 +386,12 @@ export function DesignerShell() {
           return (
             <>
               {/* Two teams, two tabs: the card team's standing benefits, and marketing's offers. A bank may use either or both. */}
-              {tenant?.modules?.benefits !== false && item(['benefits', 'Benefits / CVP', Trophy])}
-              {tenant?.modules?.offers !== false && item(['offers', 'Offers', Gift])}
+              {/* Named like Engage below (Nimit, 2026-12-03): what the bank creates, then how it engages customers. */}
+              <div role="group" aria-label="Create" className="flex flex-col gap-1">
+                {railOpen && <span className="hf-group-h">Create</span>}
+                {tenant?.modules?.benefits !== false && item(['benefits', 'Benefits / CVP', Trophy])}
+                {tenant?.modules?.offers !== false && item(['offers', 'Offers', Gift])}
+              </div>
               <span className="hf-rule" aria-hidden="true" />
               {/* What runs around the offers: always-on flows and one-time campaigns. */}
               <div role="group" aria-label="Engage" className="flex flex-col gap-1">
@@ -507,6 +520,9 @@ export function DesignerShell() {
               setOpenId(id);
             }}
           />
+        )}
+        {!bootError && page === 'comms' && knowledge && (
+          <CommSettingsView knowledge={knowledge} seed={seed} overrides={overrides} onOverrides={setOverrides} tenant={tenant} />
         )}
         {!bootError && page === 'knowledge' && knowledge && (
           <KnowledgeBaseView

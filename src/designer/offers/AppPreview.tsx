@@ -1,0 +1,118 @@
+// How the offer looks in the customer's app (Nimit, 2026-12-03), beside its Setup, as the Hyperface dashboard shows
+// it: two tabs, Home display (the card on the app's home page) and Offer display (the page that opens on tapping it).
+// Hyperface powers that app too. Drawn from the translation layer's display content (src/data/offerSetup.ts): what
+// the content pass wrote (server/offerAgent/creative.ts), or the offer's own words where nothing was written yet.
+import { useState } from 'react';
+import { ChevronDown, ChevronUp, Lock } from 'lucide-react';
+import { apiUrl } from '../api';
+import type { DisplayContent } from '../../data/offerSetup';
+
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
+function Banner({ d, tall }: { d: DisplayContent; tall?: boolean }) {
+  return (
+    <div className={`ap-banner${tall ? ' tall' : ''}`} style={{ background: `linear-gradient(135deg, ${d.color}, ${d.color}cc)` }}>
+      {d.imageUrl ? <img src={apiUrl(d.imageUrl)} alt="" loading="lazy" /> : <span className="ap-banner-empty">No image yet</span>}
+      <span className="ap-logo" style={{ color: d.color }}>
+        {d.logoUrl ? <img src={apiUrl(d.logoUrl)} alt="" /> : d.logoText}
+      </span>
+    </div>
+  );
+}
+
+export function AppPreview({ d }: { d: DisplayContent }) {
+  const [tab, setTab] = useState<'home' | 'offer'>('home');
+  const [aboutOpen, setAboutOpen] = useState(true);
+  const [termsOpen, setTermsOpen] = useState(false);
+  // A sample point on the milestone, to show the progress bar the customer sees.
+  const done = d.milestone ? Math.round(d.milestone.threshold * 0.65) : 0;
+  return (
+    <aside className="ap" aria-label="How it looks in the app">
+      <div className="ap-tabs" role="tablist">
+        {(
+          [
+            ['home', 'Home display'],
+            ['offer', 'Offer display'],
+          ] as const
+        ).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="ap-stage">
+        {tab === 'home' ? (
+          <div className="ap-card">
+            <Banner d={d} />
+            <div className="ap-card-body">
+              <span className="ap-label">{d.label}</span>
+              <b>{d.title}</b>
+            </div>
+          </div>
+        ) : (
+          <div className="ap-phone">
+            <div className="ap-screen">
+              {/* An iPhone's status bar and Dynamic Island, so it reads like the real thing. */}
+              <div className="ap-status" aria-hidden="true">
+                <span>9:41</span>
+                <span className="ap-island" />
+                <span className="ap-icons">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </div>
+              <Banner d={d} tall />
+              <div className="ap-page">
+                <h3>{d.bannerTitle}</h3>
+                <p className="ap-sub">{d.bannerDescription}</p>
+                {d.milestone && (
+                  <div className="ap-progress">
+                    <span className="ap-lock" aria-hidden="true">
+                      <Lock size={14} />
+                    </span>
+                    <div>
+                      <b>{d.milestone.measure === 'COUNT' ? `${d.milestone.threshold - Math.round(d.milestone.threshold * 0.65)} more transactions to unlock` : `Spend ${inr(d.milestone.threshold - done)} more to unlock`}</b>
+                      <span className="ap-bar">
+                        <span style={{ width: '65%', background: d.color }} />
+                      </span>
+                      <span className="ap-ends">
+                        <span>{d.milestone.measure === 'COUNT' ? '0' : '₹0'}</span>
+                        <span>{d.milestone.measure === 'COUNT' ? d.milestone.threshold : inr(d.milestone.threshold)}</span>
+                      </span>
+                    </div>
+                  </div>
+                )}
+                <div className="ap-box">
+                  <button className="ap-acc" aria-expanded={aboutOpen} onClick={() => setAboutOpen((v) => !v)}>
+                    About the offer {aboutOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                  </button>
+                  {aboutOpen && (
+                    <ul>
+                      {d.about.map((a) => (
+                        <li key={a}>
+                          <span style={{ background: d.color }} aria-hidden="true" />
+                          {a}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <button className="ap-acc" aria-expanded={termsOpen} onClick={() => setTermsOpen((v) => !v)}>
+                    Offer terms {termsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                  </button>
+                  {termsOpen && <p className="ap-terms">{d.terms}</p>}
+                </div>
+              </div>
+              <div className="ap-cta-bar">
+                <span className="ap-cta" style={{ background: d.color }}>
+                  {d.ctaText}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      {d.defaulted.length > 0 && <p className="ap-note">Some display content isn't written yet, so the offer's own words show instead.</p>}
+    </aside>
+  );
+}

@@ -2,10 +2,11 @@
 // The choice points the designer at the right goal, data and levers. For
 // product sign-ups, the product is picked from the bank's Products list.
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Banknote, BriefcaseBusiness, Sparkles, Building2, CalendarClock, CreditCard, KeyRound, Landmark, Package, Store, PiggyBank, RefreshCw, ShieldCheck, ShoppingBag, TrendingUp, UserCheck, Wallet, Wrench, X, Zap, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowUpCircle, Banknote, BriefcaseBusiness, Building2, Calculator, CalendarClock, CreditCard, FileCheck, FlaskConical, Gift, HandCoins, KeyRound, Landmark, Package, PartyPopper, Rocket, RotateCcw, Store, PiggyBank, RefreshCw, ShieldCheck, ShoppingBag, Smartphone, Timer, Trophy, TrendingUp, UserCheck, UserMinus, Wallet, Wrench, X, Zap, type LucideIcon } from 'lucide-react';
+import { AgentStar } from '../analyst/AgentStar';
 import { apiUrl } from '../api';
 import { MicButton } from '../voice/MicButton';
-import { BRIEF_SUGGESTIONS, INTENTS, intentLabel, type CampaignIntent, type IntentChoice } from './intent';
+import { BRIEF_SUGGESTIONS, PICKER, intentHint, intentLabel, type CampaignIntent, type IntentChoice, type PickerSection } from './intent';
 import type { CampaignKind } from './kind';
 
 interface ProductLite {
@@ -30,15 +31,27 @@ export const LOOK: Record<CampaignIntent, { Icon: LucideIcon; tone: string }> = 
   term_deposit: { Icon: Landmark, tone: 'blue' },
   debit_activation: { Icon: KeyRound, tone: 'blue' },
   debit_usage: { Icon: Store, tone: 'blue' },
+  reactivate_card: { Icon: RotateCcw, tone: 'blue' },
+  emi: { Icon: Calculator, tone: 'blue' },
+  rewards: { Icon: Gift, tone: 'blue' },
+  first_funding: { Icon: HandCoins, tone: 'blue' },
+  savings_churn: { Icon: UserMinus, tone: 'blue' },
+  debit_reactivate: { Icon: RotateCcw, tone: 'blue' },
+  upgrade: { Icon: ArrowUpCircle, tone: 'blue' },
+  digital: { Icon: Smartphone, tone: 'blue' },
+  service: { Icon: FileCheck, tone: 'blue' },
+  festive: { Icon: PartyPopper, tone: 'blue' },
+  limited_offer: { Icon: Timer, tone: 'blue' },
+  event: { Icon: Trophy, tone: 'blue' },
+  launch: { Icon: Rocket, tone: 'blue' },
+  test_idea: { Icon: FlaskConical, tone: 'blue' },
+  custom_savings: { Icon: Wrench, tone: 'blue' },
+  custom_debit: { Icon: Wrench, tone: 'blue' },
+  custom_bank: { Icon: Wrench, tone: 'blue' },
 };
 
-/** The intents, by the product type they're about (bank-wide since 2026-12-02: savings accounts and debit cards are live). */
-const SECTIONS: { title: string; Icon: LucideIcon; keys: CampaignIntent[] }[] = [
-  { title: 'Credit cards', Icon: CreditCard, keys: ['usage', 'activation', 'churn', 'other'] },
-  { title: 'Savings accounts', Icon: PiggyBank, keys: ['deposits', 'salary', 'reactivate', 'autopay', 'term_deposit'] },
-  { title: 'Debit cards', Icon: Wallet, keys: ['debit_activation', 'debit_usage'] },
-  { title: 'Across the bank', Icon: Building2, keys: ['adoption'] },
-];
+/** Each picker section's icon (the sections and their order live in intent.ts, per kind). */
+const SECTION_ICON: Record<PickerSection['title'], LucideIcon> = { Occasions: PartyPopper, 'Credit cards': CreditCard, 'Savings accounts': PiggyBank, 'Debit cards': Wallet, 'Across the bank': Building2 };
 
 /** One icon and colour per product type. */
 const PRODUCT_LOOK: Record<string, { Icon: LucideIcon; tone: string }> = {
@@ -115,29 +128,31 @@ export function IntentModal({ tenantId, kind = 'campaign', initialBrief, onPick,
               <b>Your idea:</b> “{initialBrief}”. Pick what it is for; you can edit the words on the next step.
             </p>
           )}
-          {SECTIONS.map((sec, n) => (
+          {PICKER[kind].map((sec, n) => {
+            const SecIcon = SECTION_ICON[sec.title];
+            return (
             <div key={sec.title} className="im-section">
               <div className={`im-group${n ? ' divided' : ''}`}>
-                <sec.Icon size={16} aria-hidden="true" /> {sec.title}
+                <SecIcon size={16} aria-hidden="true" /> {sec.title}
               </div>
               <div className="im-grid" role="radiogroup" aria-label={sec.title}>
-                {sec.keys.map((k, idx) => {
-                  const i = INTENTS.find((x) => x.key === k)!;
+                {sec.items.map(({ key: k }, idx) => {
                   const { Icon, tone } = LOOK[k];
-                  const wide = sec.keys.length % 2 === 1 && idx === sec.keys.length - 1;
+                  const wide = sec.items.length % 2 === 1 && idx === sec.items.length - 1;
                   return (
                     <button key={k} role="radio" aria-checked={intent === k} className={`im-tile${intent === k ? ' on' : ''}${wide ? ' wide' : ''}`} onClick={() => setIntent(k)}>
                       <span className={`im-icon ${tone}`} aria-hidden="true">
                         <Icon size={20} />
                       </span>
                       <b>{intentLabel(k, kind)}</b>
-                      <span>{kind === 'flow' && k === 'other' ? 'Any other always-on credit card journey. Describe it in your own words.' : i.hint}</span>
+                      <span>{intentHint(k, kind)}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
-          ))}
+            );
+          })}
           </>
         ) : step === 'brief' ? (
           <div className="im-brief">
@@ -164,10 +179,10 @@ export function IntentModal({ tenantId, kind = 'campaign', initialBrief, onPick,
             <MicButton value={brief} onChange={setBrief} tenantId={tenantId} target={briefBox} />
             </div>
             <div className="im-sugg-h">
-              <Sparkles size={14} aria-hidden="true" /> Start from a suggestion
+              <AgentStar size={14} /> Start from a suggestion
             </div>
             <div className="im-sugg">
-              {(intent ? BRIEF_SUGGESTIONS[kind][intent] : []).map((x) => {
+              {(intent ? (BRIEF_SUGGESTIONS[kind][intent] ?? []) : []).map((x) => {
                 const text = x.brief.replace(/\{product\}/g, productName);
                 return (
                   <button key={x.title} className={`im-sugg-card${brief === text ? ' on' : ''}`} onClick={() => setBrief(text)}>

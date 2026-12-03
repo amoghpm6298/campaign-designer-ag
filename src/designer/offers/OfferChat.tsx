@@ -4,7 +4,8 @@
 // the offer and approving it.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUp, Sparkles, X } from 'lucide-react';
+import { ArrowUp, X } from 'lucide-react';
+import { AgentStar } from '../analyst/AgentStar';
 import { apiUrl } from '../api';
 import { Markdown } from '../v2/Markdown';
 import { MicButton } from '../voice/MicButton';
@@ -144,7 +145,7 @@ export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer';
         <header className="oa-head">
           <div>
             <h2>
-              <Sparkles aria-hidden="true" /> {props.kind === 'cvp' ? 'Benefits agent' : 'Offer agent'}
+              <AgentStar size={16} /> {props.kind === 'cvp' ? 'Benefits agent' : 'Offer agent'}
             </h2>
             <p>The agent saves it as a draft; you make it live from its page.</p>
           </div>

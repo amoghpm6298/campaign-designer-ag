@@ -286,3 +286,160 @@
 .og-line { min-height: calc(2 * 1.55em); }
 .og-chips { flex-wrap: nowrap; overflow: hidden; }
 .og-chips > * { flex: none; }
+/* Offerings: the product page as its deep link (2026-12-03). */
+.of-url { color: var(--accent); text-decoration: none; word-break: break-all; font-size: 13px; }
+.of-url:hover { text-decoration: underline; }
+
+/* Events: the payload as JSON (2026-12-03). */
+.ev-json-btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--accent); cursor: pointer; }
+.ev-json-btn:hover { text-decoration: underline; }
+.ev-json { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 64px); display: flex; flex-direction: column; background: var(--surface); border-radius: 14px; box-shadow: 0 24px 48px rgba(16, 24, 40, .18); padding: 20px 24px 22px; }
+.ev-json > header { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.ev-json h2 { margin: 0; font-size: 18px; font-weight: 650; color: var(--text); }
+.ev-json header p { margin: 3px 0 0; font-size: 13px; color: var(--text-muted); }
+.ev-json-x { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--text-muted); cursor: pointer; }
+.ev-json-x:hover { background: var(--n-50); color: var(--text); }
+.ev-json-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.ev-json-tabs { display: inline-flex; padding: 3px; gap: 2px; background: var(--n-50); border-radius: 8px; }
+.ev-json-tabs button { padding: 5px 12px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 13px; color: var(--text-muted); cursor: pointer; }
+.ev-json-tabs button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, .1); }
+.ev-json-copy { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font: inherit; font-size: 12.5px; color: var(--text); cursor: pointer; }
+.ev-json-code { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 14px 16px; border-radius: 10px; background: #0f172a; color: #e2e8f0; font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+/* Events: View JSON sits at the foot of every card, in line across a row (2026-12-03). */
+.lg-card:has(.ev-json-btn) { display: flex; flex-direction: column; }
+.lg-card .ev-json-btn { margin-top: auto; padding-top: 14px; }
+
+/* ── Setup as a stepper, with the app preview beside it (Nimit, 2026-12-03; the Hyperface dashboard's layout) ── */
+.od-setup { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 32px; align-items: start; margin-top: 8px; }
+
+.od-steps { position: relative; padding-left: 40px; }
+.od-steps::before { content: ''; position: absolute; left: 13px; top: 14px; bottom: 14px; width: 2px; background: #d1fadf; border-radius: 2px; }
+.od-step { position: relative; padding: 4px 0 28px; }
+.od-step-mark { position: absolute; left: -40px; top: 2px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--surface, #fff); border: 2px solid #12b76a; color: #067647; font-size: 12.5px; font-weight: 700; }
+.od-step-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; min-height: 30px; }
+.od-step-head h2 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; color: var(--text, #101828); }
+.od-step-act { display: inline-flex; gap: 6px; }
+.od-btn.sm { padding: 5px 10px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; }
+.od-group { background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 12px; padding: 14px 18px; }
+.od-group + .od-group { margin-top: 10px; }
+.od-group h3 { margin: 0 0 10px; font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted, #667085); }
+.od-rows { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.od-row { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 16px; align-items: baseline; }
+@media (max-width: 700px) { .od-row { grid-template-columns: 1fr; gap: 2px; } }
+.od-row dt { font-size: 12.5px; font-weight: 600; color: var(--text-muted, #667085); }
+.od-row dd { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text, #101828); min-width: 0; }
+.od-note { display: block; font-size: 12px; color: #b54708; margin-top: 2px; }
+.od-warn { margin: -4px 0 10px; font-size: 12.5px; color: #b54708; }
+.od-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.od-chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 6px; background: #eef4ff; color: #1d4ed8; font-size: 12.5px; font-weight: 500; line-height: 20px; }
+.od-rule { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.od-verb { color: var(--text-muted, #667085); }
+.od-tag { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid; line-height: 20px; }
+.od-tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.od-tag.allowed { color: #067647; border-color: #abefc6; background: #ecfdf3; }
+.od-tag.denied { color: #b42318; border-color: #fecdca; background: #fef3f2; }
+.od-slabs { border-collapse: collapse; font-size: 13px; }
+.od-slabs td { padding: 4px 14px 4px 0; border-bottom: 1px solid var(--n-100, #f2f4f7); }
+.od-color { display: inline-flex; align-items: center; gap: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.od-color span { width: 18px; height: 18px; border-radius: 5px; border: 1px solid rgba(0,0,0,.08); }
+.od-img { width: 220px; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 8px; border: 1px solid var(--border, #e4e7ec); }
+
+/* The app preview: Home display (the card) and Offer display (the page). */
+.ap { position: sticky; top: 16px; background: var(--surface, #fff); border: 1px solid var(--border, #e4e7ec); border-radius: 14px; overflow: hidden; }
+.ap-tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--border, #e4e7ec); }
+.ap-tabs button { padding: 12px 8px 10px; border: 0; background: none; font: inherit; font-size: 13.5px; font-weight: 500; color: var(--text-muted, #667085); cursor: pointer; border-bottom: 2px solid transparent; }
+.ap-tabs button.on { color: var(--accent, #0a66f0); border-bottom-color: var(--accent, #0a66f0); font-weight: 600; }
+.ap-stage { background: #f6f7f9; padding: 28px 20px; min-height: 520px; display: grid; place-items: center; }
+.ap-note { margin: 0; padding: 10px 14px; font-size: 12px; color: var(--text-muted, #667085); border-top: 1px solid var(--border, #e4e7ec); }
+.ap-banner { position: relative; height: 128px; overflow: hidden; }
+.ap-banner.tall { height: 150px; }
+.ap-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ap-banner-empty { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255,255,255,.75); font-size: 12px; }
+.ap-logo { position: absolute; left: 12px; bottom: 10px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 10px; background: #fff; font-weight: 800; font-size: 16px; box-shadow: 0 2px 6px rgba(16,24,40,.18); overflow: hidden; }
+.ap-logo img { width: 100%; height: 100%; object-fit: cover; }
+.ap-card { width: 220px; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(16,24,40,.12); }
+.ap-card-body { padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.ap-label { font-size: 10.5px; letter-spacing: .06em; color: #98a2b3; font-weight: 600; }
+.ap-card-body b { font-size: 14.5px; line-height: 1.35; color: #101828; }
+.ap-phone { width: 270px; border-radius: 30px; padding: 10px; background: #e9ebef; box-shadow: 0 10px 30px rgba(16,24,40,.15); }
+.ap-screen { position: relative; border-radius: 22px; overflow: hidden; background: #f4f6fa; height: 500px; display: flex; flex-direction: column; }
+.ap-page { flex: 1; overflow-y: auto; padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 10px; }
+.ap-page h3 { margin: 4px 0 0; font-size: 15px; line-height: 1.3; color: #101828; }
+.ap-sub { margin: 0; font-size: 12px; color: #475467; }
+.ap-progress { display: flex; gap: 10px; align-items: center; background: #fff; border: 1px solid #c7d7fe; border-radius: 12px; padding: 10px; }
+.ap-progress b { display: block; font-size: 11.5px; color: #101828; margin-bottom: 6px; }
+.ap-progress > div { flex: 1; }
+.ap-lock { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: #f2f4f7; color: #475467; flex: none; }
+.ap-bar { display: block; height: 5px; border-radius: 4px; background: #e4e7ec; overflow: hidden; }
+.ap-bar span { display: block; height: 100%; border-radius: 4px; }
+.ap-ends { display: flex; justify-content: space-between; font-size: 10px; color: #98a2b3; margin-top: 3px; }
+.ap-box { background: #fff; border-radius: 12px; padding: 4px 12px; }
+.ap-acc { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: #101828; cursor: pointer; }
+.ap-acc + ul + .ap-acc, .ap-box ul + .ap-acc { border-top: 1px solid #f2f4f7; }
+.ap-box ul { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ap-box li { display: flex; gap: 8px; font-size: 11.5px; line-height: 1.45; color: #475467; }
+.ap-box li span { width: 6px; height: 6px; border-radius: 50%; margin-top: 5px; flex: none; }
+.ap-terms { margin: 0 0 10px; font-size: 11px; line-height: 1.5; color: #475467; }
+.ap-cta-bar { padding: 10px 12px 14px; background: #fff; border-top: 1px solid #eaecf0; }
+.ap-cta { display: block; text-align: center; padding: 10px; border-radius: 10px; color: #fff; font-size: 13px; font-weight: 600; }
+/* Fit to the space the page actually has (the page agent's panel takes some): labels above values when narrow. */
+.cd-page.od { container-type: inline-size; }
+@container (max-width: 1060px) {
+  .od-setup { grid-template-columns: minmax(0, 1fr) 290px; gap: 24px; }
+  .od-row { grid-template-columns: 1fr; gap: 2px; }
+  .ap-stage { padding: 22px 12px; }
+  .ap-phone { width: 250px; }
+}
+@container (max-width: 880px) {
+  .od-setup { grid-template-columns: minmax(0, 1fr) 256px; gap: 18px; }
+  .ap-phone { width: 232px; }
+  .ap-screen { height: 470px; }
+  .ap-card { width: 200px; }
+}
+@container (max-width: 560px) {
+  .od-setup { grid-template-columns: 1fr; }
+  .od-setup .ap { position: static; max-width: 340px; }
+}
+
+/* Stepper in the product's blue, aligned (Nimit, 2026-12-03: "not the green timeline… align properly… a highlight
+   behind the title"). The title sits on a light blue band; the number is centred on the band; the line runs through
+   the numbers' centres. Fields in a two-column grid; long ones take the full width. */
+.od-steps { padding-left: 44px; }
+.od-steps::before { left: 15px; top: 22px; bottom: 22px; width: 2px; background: #c7d7fe; }
+.od-step { padding: 0 0 26px; }
+.od-step-head { margin-bottom: 10px; min-height: 44px; padding: 8px 12px 8px 16px; border-radius: 10px; background: #eef4ff; border: 1px solid #dbe6ff; }
+.od-step-head h2 { font-size: 16px; font-weight: 650; color: #1e3a8a; }
+.od-step-mark { left: -44px; top: 8px; width: 30px; height: 30px; border: 0; background: var(--accent, #1d4ed8); color: #fff; font-size: 13px; box-shadow: 0 0 0 4px var(--bg, #f7f8fa); }
+.od-group { padding: 16px 18px; }
+.od-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; }
+.od-row { display: flex; flex-direction: column; gap: 3px; grid-template-columns: none; }
+.od-row.wide { grid-column: 1 / -1; }
+.od-row dt { font-size: 12px; font-weight: 600; color: var(--text-muted, #667085); letter-spacing: .01em; }
+@container (max-width: 640px) { .od-rows { grid-template-columns: 1fr; } }
+/* Field labels: small uppercase grey, as on the Overview's About card (Nimit, 2026-12-03). */
+.od-row dt { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-faint, #98a2b3); }
+
+/* The Offer display as an iPhone (Nimit, 2026-12-03: "feels cramped; should feel like reading on an iPhone"):
+   iPhone proportions (~19.5:9), a status bar with the Dynamic Island, room to read. */
+.od-setup { grid-template-columns: minmax(0, 1fr) 360px; }
+.ap-stage { padding: 24px 16px; min-height: 0; }
+.ap-phone { width: 312px; border-radius: 46px; padding: 11px; background: #1f2937; box-shadow: 0 18px 40px rgba(16,24,40,.22), inset 0 0 0 2px #374151; }
+.ap-screen { height: 660px; border-radius: 36px; background: #f4f6fa; }
+.ap-status { position: absolute; z-index: 3; top: 0; left: 0; right: 0; height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; color: #fff; font-size: 13px; font-weight: 600; text-shadow: 0 1px 2px rgba(0,0,0,.25); pointer-events: none; }
+.ap-island { position: absolute; left: 50%; top: 9px; transform: translateX(-50%); width: 92px; height: 25px; border-radius: 14px; background: #000; }
+.ap-icons { display: inline-flex; gap: 3px; align-items: flex-end; }
+.ap-icons i { display: block; width: 4px; background: #fff; border-radius: 1px; }
+.ap-icons i:nth-child(1) { height: 6px; } .ap-icons i:nth-child(2) { height: 9px; } .ap-icons i:nth-child(3) { height: 12px; }
+.ap-banner.tall { height: 196px; }
+.ap-page { padding: 16px 16px 10px; gap: 12px; }
+.ap-page h3 { font-size: 17px; line-height: 1.32; }
+.ap-sub { font-size: 13.5px; line-height: 1.45; }
+.ap-acc { font-size: 14px; padding: 12px 0; }
+.ap-box { padding: 4px 14px; border-radius: 14px; }
+.ap-box li { font-size: 13px; line-height: 1.45; }
+.ap-progress b { font-size: 12.5px; }
+.ap-terms { font-size: 12px; }
+.ap-cta-bar { padding: 12px 16px 22px; }
+.ap-cta { padding: 13px; border-radius: 12px; font-size: 15px; }
+@container (max-width: 1060px) { .od-setup { grid-template-columns: minmax(0, 1fr) 330px; } .ap-phone { width: 296px; } .ap-screen { height: 630px; } }
+@container (max-width: 880px) { .od-setup { grid-template-columns: minmax(0, 1fr) 310px; } .ap-phone { width: 282px; } .ap-screen { height: 604px; } .ap-banner.tall { height: 178px; } }

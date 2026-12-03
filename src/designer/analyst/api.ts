@@ -1,4 +1,5 @@
 // The page agents' API: chats (streamed turns) and dashboards.
+import { getFresh, peek } from '../swr';
 import { apiUrl } from '../api';
 
 export type Tab = 'benefits' | 'offers' | 'flows' | 'campaigns' | 'offerings' | 'links' | 'knowledge' | 'catalogue' | 'events';
@@ -76,11 +77,12 @@ export const TAB_NOUN: Record<Tab, string> = { benefits: 'benefits', offers: 'of
 export const TAB_TITLE: Record<Tab, string> = { benefits: 'Benefits', offers: 'Offers', flows: 'Journeys', campaigns: 'Campaigns', offerings: 'Offerings', links: 'Links', knowledge: 'Knowledge Base', catalogue: 'Accounts & cards' , events: 'Events' };
 
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(apiUrl(path));
-  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status}).`);
+  const body = (await getFresh<T & { error?: string }>(path).catch(() => ({}) as T & { error?: string })) ?? ({} as T & { error?: string });
+  if (body.error) throw new Error(body.error);
   return body;
 }
+/** The dashboards shown last time (swr.ts), or null. */
+export const peekDashboards = (tenantId: string, tab: Tab): Dashboard[] | null => peek<{ dashboards?: Dashboard[] }>(`/api/dashboards?tenantId=${encodeURIComponent(tenantId)}&tab=${tab}`)?.dashboards ?? null;
 
 export const fetchChats = (tenantId: string, tab: Tab) => getJson<{ chats: { id: string; title: string; updatedAt: string }[]; starters: string[] }>(`/api/analyst/chats?tenantId=${encodeURIComponent(tenantId)}&tab=${tab}`);
 export const fetchChat = (tenantId: string, tab: Tab, chatId: string) => getJson<{ chat: AnalystChat }>(`/api/analyst/chat?tenantId=${encodeURIComponent(tenantId)}&tab=${tab}&chatId=${encodeURIComponent(chatId)}`).then((r) => r.chat);

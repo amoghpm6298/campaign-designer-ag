@@ -7,9 +7,10 @@
 // a labelled latest value, hover for every point, and a table view.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { RefreshCw, Sparkles, X } from 'lucide-react';
+import { RefreshCw, X } from 'lucide-react';
+import { AgentStar } from '../analyst/AgentStar';
 import { BarChart, LineChart, seriesName } from './Charts';
-import { apiUrl } from '../api';
+import { getFresh, load, peek } from '../swr';
 
 export type ChartType = 'line' | 'bar' | 'funnel' | 'number';
 export interface ChartSpec {
@@ -38,10 +39,10 @@ export interface AnalyticsView {
   insights?: Record<string, string>;
 }
 
+const analyticsPath = (sessionId: string, tenantId: string, refresh = false) => `/api/campaign/analytics?${new URLSearchParams({ sessionId, tenantId, ...(refresh ? { refresh: '1' } : {}) })}`;
 export async function fetchAnalytics(sessionId: string, tenantId: string, refresh = false): Promise<AnalyticsView> {
   try {
-    const res = await fetch(apiUrl(`/api/campaign/analytics?${new URLSearchParams({ sessionId, tenantId, ...(refresh ? { refresh: '1' } : {}) })}`));
-    return (await res.json()) as AnalyticsView;
+    return await getFresh<AnalyticsView>(analyticsPath(sessionId, tenantId, refresh));
   } catch {
     return { spec: null, results: {}, error: 'Could not reach the server.' };
   }
@@ -60,15 +61,13 @@ const wk = (iso: unknown) => {
 };
 
 export function AnalyticsPanel({ sessionId, tenantId, kind, busy, onAsk }: { sessionId: string; tenantId: string; kind: 'flow' | 'campaign'; busy: boolean; onAsk: () => void }) {
-  const [data, setData] = useState<AnalyticsView | null>(null);
+  const [data, setData] = useState<AnalyticsView | null>(() => peek<AnalyticsView>(analyticsPath(sessionId, tenantId)) ?? null);
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
-    let live = true;
-    setData(null);
-    fetchAnalytics(sessionId, tenantId).then((d) => live && setData(d));
-    return () => {
-      live = false;
-    };
+    // The last charts at once when coming back; fresh ones replace them if they changed (swr.ts).
+    const l = load<AnalyticsView>(analyticsPath(sessionId, tenantId), setData, () => setData({ spec: null, results: {}, error: 'Could not reach the server.' }));
+    if (!l.cached) setData(null);
+    return l.cancel;
     // Re-read after the designer finishes a turn (it may have rewritten the analytics).
   }, [sessionId, tenantId, busy]);
   const refresh = async () => {
@@ -84,7 +83,7 @@ export function AnalyticsPanel({ sessionId, tenantId, kind, busy, onAsk }: { ses
         <b>No analytics yet</b>
         <p>The designer writes them when it builds this {kind}: the KPI and the charts that show whether its bet is working.</p>
         <button className="cv-btn primary" disabled={busy} onClick={onAsk}>
-          <Sparkles size={14} /> Ask the designer for analytics
+          <AgentStar size={14} /> Ask the designer for analytics
         </button>
       </div>
     );

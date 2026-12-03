@@ -131,8 +131,15 @@ export interface CampaignObject {
 }
 
 /** usage: more card use · activation: first use · adoption: sign up for a product · churn: keep at-risk customers · other: anything else. */
-export type CampaignIntent = 'usage' | 'activation' | 'adoption' | 'churn' | 'other' | 'deposits' | 'salary' | 'reactivate' | 'autopay' | 'term_deposit' | 'debit_activation' | 'debit_usage';
-export const CAMPAIGN_INTENTS: CampaignIntent[] = ['usage', 'activation', 'adoption', 'churn', 'other', 'deposits', 'salary', 'reactivate', 'autopay', 'term_deposit', 'debit_activation', 'debit_usage'];
+export const CAMPAIGN_INTENTS = [
+  'usage', 'activation', 'adoption', 'churn', 'other', 'deposits', 'salary', 'reactivate', 'autopay', 'term_deposit', 'debit_activation', 'debit_usage',
+  // 2026-12-03: the full lifecycle per product, cross-bank goals, and campaign occasions.
+  'reactivate_card', 'emi', 'rewards', 'first_funding', 'savings_churn', 'debit_reactivate', 'upgrade', 'digital', 'service',
+  'festive', 'limited_offer', 'event', 'launch', 'test_idea',
+  // A custom use case under every product (2026-12-03); 'other' is credit cards'.
+  'custom_savings', 'custom_debit', 'custom_bank',
+] as const;
+export type CampaignIntent = (typeof CAMPAIGN_INTENTS)[number];
 
 export type AfterOutcome = 'converted' | 'no_response' | 'not_reachable' | 'declined';
 export const AFTER_OUTCOMES: AfterOutcome[] = ['no_response', 'not_reachable', 'declined', 'converted'];

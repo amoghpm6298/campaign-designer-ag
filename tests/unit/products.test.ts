@@ -69,8 +69,10 @@ describe('products in journeys', () => {
 
 describe('the intent tells the designer where to look', () => {
   it('sign-ups names the product; other intents say nothing about products; old campaigns read as "something else"', () => {
-    expect(intentBlock(camp([], { intent: 'adoption', productId: 'travel_card' }), YES)).toMatch(/Drive product sign-ups[\s\S]*"name":"Travel credit card"/);
+    // Renamed "Cross-sell an offering" (Nimit, 2026-12-03); the intent key stays 'adoption'.
+    expect(intentBlock(camp([], { intent: 'adoption', productId: 'travel_card' }), YES)).toMatch(/Cross-sell an offering[\s\S]*"name":"Travel credit card"/);
     expect(intentBlock(camp([], { intent: 'usage' }), YES)).not.toMatch(/product/i);
-    expect(intentBlock(camp([]), YES)).toMatch(/Custom campaign/);
+    // An old campaign with no intent reads as the custom use case (renamed per product, 2026-12-03).
+    expect(intentBlock(camp([]), YES)).toMatch(/Custom use case/);
   });
 });

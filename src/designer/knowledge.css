@@ -1,0 +1,148 @@
+/* Knowledge Base as note cards, and Communication settings as controls (2026-12-03). Tokens only. */
+
+/* ---------- shared: the switch ---------- */
+.cs-switch { position: relative; width: 36px; height: 20px; flex: none; border: 0; border-radius: 999px; background: var(--n-200, #e4e7ec); cursor: pointer; transition: background .15s ease; padding: 0; }
+.cs-switch span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .2); transition: transform .15s ease; }
+.cs-switch.on { background: var(--accent, #0a66f0); }
+.cs-switch.on span { transform: translateX(16px); }
+.cs-switch.sm { width: 30px; height: 17px; }
+.cs-switch.sm span { width: 13px; height: 13px; }
+.cs-switch.sm.on span { transform: translateX(13px); }
+.cs-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .cs-switch, .cs-switch span { transition: none; } }
+
+/* ---------- Knowledge Base ---------- */
+.kn-page { max-width: 1120px; }
+.kn-head { align-items: center; }
+.kn-head-act { display: inline-flex; align-items: center; gap: 8px; }
+.kn-add { display: inline-flex; align-items: center; gap: 6px; }
+.kn-icon { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: var(--r-md, 8px); background: var(--surface); color: var(--text-muted); cursor: pointer; }
+.kn-icon:hover { color: var(--text); background: var(--n-50); }
+.kn-more { position: relative; }
+.kn-menu { position: absolute; right: 0; top: 40px; z-index: 20; min-width: 260px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(16, 24, 40, .12); }
+.kn-menu button { width: 100%; text-align: left; padding: 8px 10px; border: 0; background: none; border-radius: 6px; font: inherit; font-size: 13.5px; cursor: pointer; color: var(--text); }
+.kn-menu button.danger { color: var(--bad, #b42318); }
+.kn-menu button:hover { background: var(--n-50); }
+
+.kn-search { display: flex; align-items: center; gap: 8px; max-width: 420px; margin: 4px 0 24px; padding: 0 12px; height: 38px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-muted); }
+.kn-search:focus-within { border-color: var(--accent-edge); box-shadow: var(--ring); }
+.kn-search input { flex: 1; border: 0; outline: 0; background: none; font: inherit; font-size: 14px; color: var(--text); }
+
+.kn-about { display: grid; gap: 12px; margin-bottom: 28px; }
+.kn-sec + .kn-sec, .kn-about + .kn-sec { margin-top: 28px; }
+.kn-sec h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+.kn-sec h2 span { margin-left: 6px; color: var(--text-faint); font-weight: 500; }
+.kn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+
+.kn-card { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 2px 6px rgba(16, 24, 40, .05); transition: box-shadow .15s ease, transform .15s ease; min-height: 168px; }
+.kn-card:hover { box-shadow: 0 2px 4px rgba(16, 24, 40, .06), 0 8px 20px rgba(16, 24, 40, .08); transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) { .kn-card { transition: none; } .kn-card:hover { transform: none; } }
+.kn-card.about { min-height: 0; border-color: var(--accent-edge); background: var(--accent-wash, #f5f8ff); }
+.kn-card.off { opacity: .55; }
+.kn-card.off:hover { opacity: .8; }
+.kn-card-body { flex: 1; display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px 16px 10px; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; border-radius: 12px 12px 0 0; }
+.kn-card-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.kn-card-body b { font-size: 14.5px; font-weight: 600; color: var(--text); line-height: 1.35; }
+.kn-card-body p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+.kn-card.about .kn-card-body p { -webkit-line-clamp: 6; color: var(--text); }
+.kn-card footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px 12px; border-top: 1px solid var(--n-100, #f2f4f7); }
+.kn-src { font-size: 11.5px; color: var(--text-faint); }
+.kn-tags { display: flex; flex-wrap: wrap; gap: 6px; min-height: 20px; }
+.kn-topic, .kn-kind, .kn-edited { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 18px; }
+.kn-topic { background: var(--n-50); color: var(--text-muted); border: 1px solid var(--border); font-weight: 500; }
+.kn-kind.definition { background: #eef4ff; color: #1d4ed8; }
+.kn-kind.playbook { background: #ecfdf3; color: #067647; }
+.kn-kind.about { background: var(--accent-tint, #e8efff); color: var(--accent); }
+.kn-kind.doc { background: #fff6ed; color: #b54708; }
+.kn-edited { background: #fffaeb; color: #b54708; }
+
+/* ---------- the modals ---------- */
+.kn-modal { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow-y: auto; background: var(--surface); border-radius: 14px; box-shadow: 0 24px 48px rgba(16, 24, 40, .18); padding: 20px 24px 22px; }
+.kn-modal > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.kn-modal > header h2 { margin: 0; font-size: 18px; font-weight: 650; color: var(--text); }
+.kn-modal > header .kn-icon { border: 0; }
+.kn-how { display: flex; gap: 6px; padding: 4px; margin-bottom: 18px; background: var(--n-50); border-radius: 10px; }
+.kn-how button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13.5px; font-weight: 500; color: var(--text-muted); cursor: pointer; }
+.kn-how button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(16, 24, 40, .08); }
+.kn-fields { display: flex; flex-direction: column; gap: 14px; }
+.kn-fields label { display: flex; flex-direction: column; gap: 6px; }
+.kn-fields label > span { font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
+.kn-fields input, .kn-fields textarea { font: inherit; font-size: 14px; color: var(--text); padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.kn-fields textarea { resize: vertical; line-height: 1.55; flex: 1; }
+.kn-fields input:focus, .kn-fields textarea:focus { outline: none; border-color: var(--accent-edge); box-shadow: var(--ring); }
+.kn-fields input[readonly] { background: var(--n-50); color: var(--text-muted); }
+.kn-body { display: flex; gap: 8px; align-items: flex-start; }
+.kn-hint { font-size: 12px; color: var(--text-muted); }
+.kn-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.kn-kinds button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font: inherit; font-size: 13px; color: var(--text-muted); cursor: pointer; }
+.kn-kinds button.on { border-color: var(--accent-edge); background: var(--accent-wash); color: var(--accent); font-weight: 600; }
+.kn-actions { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
+.kn-gap { flex: 1; }
+.kn-confirm { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); }
+.kn-meta { margin: 12px 0 0; font-size: 12.5px; color: var(--text-muted); }
+.kn-doc-text { max-height: 50vh; overflow: auto; margin: 12px 0 0; padding: 12px 14px; background: var(--n-50); border-radius: 8px; font: inherit; font-size: 13px; line-height: 1.55; white-space: pre-wrap; color: var(--text); }
+.kn-upload { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 28px 16px; border: 1.5px dashed var(--border); border-radius: 12px; color: var(--text-muted); }
+.kn-upload b { color: var(--text); font-size: 14px; }
+.kn-upload p { margin: 0 0 6px; font-size: 13px; max-width: 46ch; }
+.cd-link.danger { color: var(--bad, #b42318); }
+
+/* ---------- Communication settings ---------- */
+.cs-page { max-width: 880px; }
+.cs-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); margin-bottom: 16px; }
+.cs-card > header { padding: 16px 20px 12px; border-bottom: 1px solid var(--n-100, #f2f4f7); }
+.cs-card > header h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.cs-card > header p { margin: 3px 0 0; font-size: 13px; color: var(--text-muted); }
+.cs-rows > .cs-row + .cs-row { border-top: 1px solid var(--n-100, #f2f4f7); }
+.cs-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 20px; }
+.cs-row.top { align-items: flex-start; }
+.cs-row.off .cs-label b { color: var(--text-muted); }
+.cs-label { display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: 52ch; }
+.cs-label b { font-size: 14px; font-weight: 600; color: var(--text); }
+.cs-label > span { font-size: 12.5px; line-height: 1.45; color: var(--text-muted); }
+.cs-changed { font-size: 12px; color: #b54708; }
+.cs-ctl { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+.cs-ctl input[type='time'], .cs-ctl input[type='number'] { font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--surface); }
+.cs-ctl input[type='number'] { width: 76px; }
+.cs-to { font-size: 13px; color: var(--text-muted); }
+.cs-seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--n-50); border-radius: 8px; }
+.cs-seg button { min-width: 44px; padding: 5px 10px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 13px; color: var(--text-muted); cursor: pointer; }
+.cs-seg button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, .1); }
+.cs-seg button:disabled { opacity: .4; cursor: default; }
+.cs-seg.wide button { min-width: 84px; }
+.cs-order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
+.cs-order li { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13.5px; color: var(--text); background: var(--surface); }
+.cs-n { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-wash); color: var(--accent); font-size: 11.5px; font-weight: 700; }
+.cs-move { margin-left: auto; display: inline-flex; gap: 2px; }
+.cs-move button { width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--text-muted); cursor: pointer; }
+.cs-move button:hover:not(:disabled) { background: var(--n-50); color: var(--text); }
+.cs-move button:disabled { opacity: .3; cursor: default; }
+.cs-locked { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); padding: 4px 10px; border-radius: 999px; background: var(--n-50); }
+.cs-delivery { margin-top: 8px; }
+
+/* Buttons on these pages (the v2 button colours are scoped to the item page). */
+.kn-head { max-width: none; }
+.kn-page .cv-btn, .kn-modal .cv-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; }
+.kn-page .cv-btn.primary, .kn-modal .cv-btn.primary { background: var(--accent, #0a66f0); border-color: var(--accent, #0a66f0); color: #fff; font-weight: 600; }
+.kn-page .cv-btn.primary:hover:not(:disabled), .kn-modal .cv-btn.primary:hover:not(:disabled) { filter: brightness(.95); }
+.kn-modal .cv-btn.danger { background: var(--bad, #b42318); border-color: var(--bad, #b42318); color: #fff; }
+.kn-page .cv-btn:disabled, .kn-modal .cv-btn:disabled { opacity: .45; cursor: default; }
+/* The eye on each card (2026-12-03): shown to the designer, or hidden from it. */
+.kn-eye { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--text-muted); cursor: pointer; }
+.kn-eye:hover { background: var(--n-50); color: var(--text); }
+.kn-eye.off { color: var(--text-faint); }
+.kn-eye:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kn-card footer { padding: 6px 10px 8px 16px; }
+/* Edit and Delete appear on hover or keyboard focus (2026-12-03); the eye is always there. */
+.kn-card-act { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+.kn-hover { opacity: 0; transition: opacity .12s ease; }
+.kn-card:hover .kn-hover, .kn-card:focus-within .kn-hover { opacity: 1; }
+@media (hover: none) { .kn-hover { opacity: 1; } }
+.kn-del-ask { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-size: 12.5px; color: var(--text); }
+.kn-del-yes, .kn-del-no { padding: 4px 10px; border-radius: 6px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.kn-del-yes { border: 0; background: var(--bad, #b42318); color: #fff; font-weight: 600; }
+.kn-del-no { border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+/* The modal backdrop covers the whole window (it is drawn on document.body). */
+.kn-back { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(16, 24, 40, .45); padding: 16px; }
+.kn-tabs { margin-bottom: 16px; overflow-x: auto; }
+.kn-tabs button { white-space: nowrap; flex: none; }
+.kn-empty { display: flex; align-items: center; gap: 6px; }

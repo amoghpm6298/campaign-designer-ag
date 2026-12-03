@@ -1,14 +1,20 @@
-// What a journey or campaign opens on (Nimit, 2026-12-02): is it working? Headline numbers, a funnel from joined to
-// converted split by group, each group against its control group, weekly trends, the designer's own charts, and a small
-// picture of the design that opens the full canvas. Fixed code; the numbers come from GET /api/campaign/overview
-// (server/itemOverview.ts): actual results. Shown only once the item has been submitted; a draft opens on its design.
+// What a submitted journey or campaign opens on (Nimit, 2026-12-02/03). One page, one rhythm: every section is a title,
+// one line saying what it shows, then white cards, all on the same left edge as the tabs.
+//   About            what it is: the brief, goal, products, dates, who joins, the groups
+//   Results          the headline numbers
+//   Funnel           joined → converted, each bar split by group; then each group against its control group
+//   Trends           two lines over time
+//   Custom analytics the designer's own charts for this item's questions
+// Fixed code; the numbers come from GET /api/campaign/overview (server/itemOverview.ts).
 import { useEffect, useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronRight } from 'lucide-react';
-import { apiUrl } from '../api';
+import { FlaskConical } from 'lucide-react';
 import { LineChart } from './Charts';
 import { AnalyticsPanel } from './AnalyticsView';
 import { GroupTable, StageFunnel, Tiles, fmtCount, fmtInr, fmtPct, type FunnelStage, type Tile } from './overviewParts';
+import { scopeNames, type LogoView } from './api';
 import type { CampaignKind } from './kind';
+import { load, peek } from '../swr';
+import type { CampaignObject } from './types';
 
 interface Overview {
   mode: 'actual' | 'none';
@@ -20,23 +26,82 @@ interface Overview {
   note?: string;
 }
 
-const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const day = (d: string, year = false) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000) + 1;
 
-export function OverviewView(props: { sessionId: string; tenantId: string; kind: CampaignKind; busy: boolean; onAsk: () => void; onOpenDesign: () => void; design: React.ReactNode }) {
-  const [data, setData] = useState<Overview | null>(null);
+function Section({ title, sub, children }: { title: string; sub?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="pg-sec">
+      <header className="pg-sec-head">
+        <h2>{title}</h2>
+        {sub && <p>{sub}</p>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** What it is, before any number: the brief and the facts that frame the results. */
+function About({ c, kind, logos }: { c: CampaignObject; kind: CampaignKind; logos: LogoView[] }) {
+  const journey = kind === 'flow';
+  const products = !c.scope ? 'Not set' : 'all' in c.scope ? 'All products' : (scopeNames(c.scope, logos) ?? []).join(', ');
+  const s = c.schedule;
+  const when = !s ? 'Not scheduled' : journey ? `Live from ${day(s.startDate, true)}, until stopped` : s.endDate ? `${day(s.startDate)} to ${day(s.endDate, true)} · ${daysBetween(s.startDate, s.endDate)} days` : `From ${day(s.startDate, true)}`;
+  const e = c.entry;
+  const joins =
+    e?.kind === 'event'
+      ? `The moment it happens: ${e.eventType}`
+      : journey
+        ? `New customers who qualify, checked ${c.membership?.refresh ?? 'weekly'}`
+        : 'Everyone eligible on the start date';
+  const groups = `${c.buckets.length} group${c.buckets.length === 1 ? '' : 's'}${c.everyoneElse?.approach === 'journey' ? ' + everyone else' : ''}`;
+  const facts: [string, React.ReactNode][] = [
+    ['Goal', c.goalLine || c.goal?.eventType || 'Not set'],
+    ['Products', products],
+    [journey ? 'Running' : 'Dates', when],
+    ['Who joins', joins],
+    [
+      'Groups',
+      <>
+        {groups}
+        {c.testing && (
+          <span className="pg-testing">
+            <FlaskConical size={12} aria-hidden="true" /> Testing
+          </span>
+        )}
+      </>,
+    ],
+  ];
+  return (
+    <div className="pg-card pg-about">
+      {c.description && <p className="pg-about-brief">{c.description}</p>}
+      <dl className="pg-facts">
+        {facts.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+export function OverviewView(props: { sessionId: string; tenantId: string; kind: CampaignKind; busy: boolean; onAsk: () => void; campaign: CampaignObject | null; logos: LogoView[] }) {
+  const path = `/api/campaign/overview?sessionId=${encodeURIComponent(props.sessionId)}&tenantId=${encodeURIComponent(props.tenantId)}`;
+  const [data, setData] = useState<Overview | null>(() => peek<Overview>(path) ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [more, setMore] = useState(false);
+  const noun = props.kind === 'flow' ? 'journey' : 'campaign';
   useEffect(() => {
-    let live = true;
-    setData(null);
-    fetch(apiUrl(`/api/campaign/overview?sessionId=${encodeURIComponent(props.sessionId)}&tenantId=${encodeURIComponent(props.tenantId)}`))
-      .then((r) => r.json())
-      .then((d) => live && (d.error ? setError(String(d.error)) : setData(d as Overview)))
-      .catch(() => live && setError('Could not load the results.'));
-    return () => {
-      live = false;
-    };
-  }, [props.sessionId, props.tenantId, props.busy]);
+    // The last numbers at once when coming back; fresh ones replace them if they changed (swr.ts).
+    const l = load<Overview & { error?: string }>(
+      path,
+      (d) => (d.error ? setError(String(d.error)) : (setError(null), setData(d))),
+      () => setError('Could not load the results.'),
+    );
+    if (!l.cached) setData(null);
+    return l.cancel;
+  }, [path]);
 
   const h = data?.headline;
   const tiles: Tile[] = h
@@ -52,22 +117,23 @@ export function OverviewView(props: { sessionId: string; tenantId: string; kind:
   const hasControl = (data?.buckets ?? []).some((b) => b.control);
 
   return (
-    <div className="ov-page">
-      {error && <div className="ov-note bad">{error}</div>}
-      {!data && !error && <div className="ov-note">Loading…</div>}
+    <div className="pg-body">
+      {props.campaign && (
+        <Section title={`About this ${noun}`}>
+          <About c={props.campaign} kind={props.kind} logos={props.logos} />
+        </Section>
+      )}
 
-      {data && data.mode === 'none' && <div className="ov-note">{data.note ?? 'Nothing to show yet.'}</div>}
+      <Section title="Results" sub={data?.window ? `Actual results, ${day(data.window.from)} to ${day(data.window.to, true)}.` : undefined}>
+        {error && <div className="pg-card pg-empty bad">{error}</div>}
+        {!data && !error && <div className="pg-card pg-empty">Loading the results…</div>}
+        {data?.mode === 'none' && <div className="pg-card pg-empty">{data.note ?? 'Results start once it is live.'}</div>}
+        {data?.mode === 'actual' && <Tiles tiles={tiles} />}
+      </Section>
 
-      {data && data.mode !== 'none' && (
+      {data?.mode === 'actual' && (
         <>
-          <div className="ov-kicker">
-            <span className="ov-pill">Actual{data.window ? `, ${day(data.window.from)} to ${day(data.window.to)}` : ''}</span>
-          </div>
-          <Tiles tiles={tiles} />
-
-          <section className="ov-sec">
-            <h2>Funnel</h2>
-            <p className="ov-sub">The people messaged, at each stage, by group. The control group gets no messages; it is in the table below.</p>
+          <Section title="Funnel" sub={`The people messaged, at each stage, split by group.${hasControl ? ' The control group gets no messages; it is in the table.' : ''}`}>
             <StageFunnel stages={data.funnel} groups={groups} />
             <GroupTable
               groups={groups}
@@ -85,57 +151,28 @@ export function OverviewView(props: { sessionId: string; tenantId: string; kind:
                 ],
               }))}
             />
-          </section>
+          </Section>
 
-          <section className="ov-sec">
-            <h2>Trends</h2>
-            {data.trends?.length ? (
-              <div className="ov-trends">
+          {!!data.trends?.length && (
+            <Section title="Trends" sub={props.kind === 'flow' ? 'Week by week, from the day each customer joined.' : 'Week by week through the campaign.'}>
+              <div className="pg-grid2">
                 {data.trends.map((t) => (
-                  <div key={t.title} className="ov-trend">
-                    <b>{t.title}</b>
-                    {t.rows.length > 1 ? <LineChart rows={t.rows} unit={t.unit === '%' ? '%' : undefined} height={170} /> : <p className="ov-sub">Not enough weeks yet to draw a line.</p>}
+                  <div key={t.title} className="pg-card pg-chart">
+                    <h3>{t.title}</h3>
+                    {t.rows.length > 1 ? <LineChart rows={t.rows} unit={t.unit === '%' ? '%' : undefined} height={180} /> : <p className="pg-muted">Not enough weeks yet to draw a line.</p>}
                   </div>
                 ))}
               </div>
-            ) : (
-              <p className="ov-sub">Trends start once it is live.</p>
-            )}
-          </section>
+            </Section>
+          )}
         </>
       )}
 
-      <section className="ov-sec">
-        <button className="ov-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
-          {more ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />} More charts
-          <span>The designer's own charts for this {props.kind === 'flow' ? 'journey' : 'campaign'}</span>
-        </button>
-        {more && <AnalyticsPanel sessionId={props.sessionId} tenantId={props.tenantId} kind={props.kind} busy={props.busy} onAsk={props.onAsk} />}
-      </section>
-
-      <section className="ov-sec">
-        <div className="ov-design-head">
-          <h2>The design</h2>
-          <button className="ov-link" onClick={props.onOpenDesign}>
-            Open the design <ArrowRight size={14} aria-hidden="true" />
-          </button>
+      <Section title={`Custom ${noun} analytics`} sub={`Charts the designer built for this ${noun}'s own questions, from the bank's data. Everything above is the same for every ${noun}.`}>
+        <div className="pg-custom">
+          <AnalyticsPanel sessionId={props.sessionId} tenantId={props.tenantId} kind={props.kind} busy={props.busy} onAsk={props.onAsk} />
         </div>
-        {/* A panel, not a <button>: the canvas inside has buttons of its own. */}
-        <div
-          className="ov-design"
-          role="button"
-          tabIndex={0}
-          aria-label="Open the design"
-          onClick={props.onOpenDesign}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter' && e.key !== ' ') return;
-            e.preventDefault();
-            props.onOpenDesign();
-          }}
-        >
-          {props.design ?? <span className="ov-sub">The design appears here once the designer has built it.</span>}
-        </div>
-      </section>
+      </Section>
     </div>
   );
 }

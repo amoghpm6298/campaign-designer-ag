@@ -5,7 +5,6 @@
 import { useEffect, useState } from 'react';
 import { FlaskConical, LayoutList, Plus, Repeat, X } from 'lucide-react';
 import { ProductPicker } from '../ProductPicker';
-import { apiUrl } from '../api';
 import { fetchLogos, scopeNames, type LogoView } from './api';
 import type { KnowledgeBase, Tenant } from '../types';
 import { DesignerV2, loadChat, type Stored } from './DesignerV2';
@@ -15,6 +14,7 @@ import '../offers.css';
 
 import { INTENTS, intentLabel, type CampaignIntent, type IntentChoice } from './intent';
 import { KIND_LABEL, KIND_PLURAL, type CampaignKind } from './kind';
+import { load, peek } from '../swr';
 import './v2.css';
 
 export interface CampaignSummary {
@@ -85,7 +85,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
   const states = STATES_BY_KIND[kind];
   // "New flow" / "New campaign" first asks what it is for.
   const [choosing, setChoosing] = useState<false | { brief?: string }>(false);
-  const [list, setList] = useState<CampaignSummary[] | null>(null);
+  const [list, setList] = useState<CampaignSummary[] | null>(() => peek<{ campaigns?: CampaignSummary[] }>(`/api/campaigns?tenantId=${encodeURIComponent(tenant.tenantId)}`)?.campaigns?.filter((c) => (c.kind ?? 'campaign') === kind) ?? null);
   const [filter, setFilter] = useState<CampaignState | 'all' | 'testing'>('all');
   // Tapping a card's intent tab shows only that intent; tapping it again shows all.
   const [intentFilter, setIntentFilter] = useState<CampaignIntent | null>(null);
@@ -125,15 +125,14 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
   }, [tenant.tenantId]);
   const toggleLogo = (id: string) => setLogoFilter((cur) => (cur === id ? null : id));
   useEffect(() => {
-    let live = true;
-    setList(null);
-    fetch(apiUrl(`/api/campaigns?tenantId=${encodeURIComponent(tenant.tenantId)}`))
-      .then((r) => r.json())
-      .then((d: { campaigns?: CampaignSummary[] }) => live && setList((d.campaigns ?? []).filter((c) => (c.kind ?? 'campaign') === kind)))
-      .catch(() => live && setList([]));
-    return () => {
-      live = false;
-    };
+    // Draws the last list at once when coming back; the fresh one replaces it if it changed (swr.ts).
+    const l = load<{ campaigns?: CampaignSummary[] }>(
+      `/api/campaigns?tenantId=${encodeURIComponent(tenant.tenantId)}`,
+      (d) => setList((d.campaigns ?? []).filter((c) => (c.kind ?? 'campaign') === kind)),
+      () => setList([]),
+    );
+    if (!l.cached) setList(null);
+    return l.cancel;
   }, [tenant.tenantId, kind, reloads]);
 
   // Every item with the use-case filter applied (the Product dropdown counts within it).
@@ -304,17 +303,28 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
 
 /** Loads a campaign's chat from the server, then opens it. */
 export function CampaignView({ knowledge, tenant, sessionId, onBack }: { knowledge: KnowledgeBase; tenant: Tenant; sessionId: string; onBack: () => void }) {
-  const [initial, setInitial] = useState<Stored | null | undefined>(undefined);
+  // Opens at once on the chat kept from the last visit (swr.ts); if the saved chat turns out different, it reopens on that.
+  const path = `/api/campaign/chat?sessionId=${encodeURIComponent(sessionId)}`;
+  const [initial, setInitial] = useState<{ chat: Stored | null; n: number } | undefined>(() => {
+    const kept = peek<{ chat?: Stored | null }>(path);
+    return kept?.chat ? { chat: kept.chat, n: 0 } : undefined;
+  });
   useEffect(() => {
     let live = true;
-    setInitial(undefined);
-    loadChat(sessionId).then((c) => live && setInitial(c));
+    const kept = peek<{ chat?: Stored | null }>(path)?.chat ?? null;
+    const keptJson = kept ? JSON.stringify(kept) : null;
+    setInitial(kept ? { chat: kept, n: 0 } : undefined);
+    loadChat(sessionId).then((c) => {
+      if (!live) return;
+      if (keptJson && c && JSON.stringify(c) === keptJson) return;
+      setInitial((cur) => ({ chat: c, n: (cur?.n ?? 0) + 1 }));
+    });
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, path]);
   if (initial === undefined) return <div className="cv-home-empty">Opening…</div>;
-  return <DesignerV2 key={sessionId} knowledge={knowledge} tenant={tenant} sessionId={sessionId} initial={initial} onBack={onBack} />;
+  return <DesignerV2 key={`${sessionId}:${initial.n}`} knowledge={knowledge} tenant={tenant} sessionId={sessionId} initial={initial.chat} onBack={onBack} />;
 }
 
 /**

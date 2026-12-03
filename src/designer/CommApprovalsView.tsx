@@ -6,12 +6,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, ExternalLink, Pencil, ShieldCheck, X } from 'lucide-react';
 import { apiUrl } from './api';
 import { fmtDate } from './time';
-import { fetchLinks, type BankLink } from './LinksSection';
+import { fetchLinks, peekLinks, type BankLink } from './LinksSection';
 import { ChannelPreview } from './v2/canvasNodes';
 import { fetchLogos, scopeNames, type LogoView } from './v2/api';
 import type { Tenant } from './types';
 import './links.css';
 import './offers.css';
+import { getFresh, peek } from './swr';
 import './v2/v2.css';
 
 export interface ApprovalRecordView {
@@ -55,8 +56,8 @@ async function post(body: object): Promise<{ ok: boolean; error?: string }> {
 }
 
 export function CommApprovalsView({ tenant, focusId }: { tenant: Tenant | null; focusId?: string | null }) {
-  const [queues, setQueues] = useState<CampaignQueue[] | null>(null);
-  const [links, setLinks] = useState<BankLink[]>([]);
+  const [queues, setQueues] = useState<CampaignQueue[] | null>(() => (tenant ? (peek<{ campaigns?: CampaignQueue[] }>(`/api/approvals?tenantId=${encodeURIComponent(tenant.tenantId)}`)?.campaigns ?? null) : null));
+  const [links, setLinks] = useState<BankLink[]>(() => (tenant && peekLinks(tenant.tenantId)) || []);
   const [filter, setFilter] = useState<Filter>('pending');
   const [openId, setOpenId] = useState<string | null>(focusId ?? null);
   const [error, setError] = useState('');
@@ -67,9 +68,8 @@ export function CommApprovalsView({ tenant, focusId }: { tenant: Tenant | null; 
   }, [tenantId]);
 
   const reload = () =>
-    fetch(apiUrl(`/api/approvals?tenantId=${encodeURIComponent(tenantId)}`))
-      .then((r) => r.json())
-      .then((d: { campaigns?: CampaignQueue[] }) => {
+    getFresh<{ campaigns?: CampaignQueue[] }>(`/api/approvals?tenantId=${encodeURIComponent(tenantId)}`)
+      .then((d) => {
         setQueues(d.campaigns ?? []);
         window.dispatchEvent(new Event('cv:approvals-changed'));
       })
