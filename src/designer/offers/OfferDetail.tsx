@@ -1,6 +1,7 @@
 // One CVP or offer, in full: modelled on the Hyperface dashboard's offer page (basic details, eligibility criteria,
 // offer calculation), plus what this app adds: the line the customer reads, the cost to the bank, and the flows and
 // campaigns that use it. A draft is approved here, and only here: Approve and go live is the one way to live.
+import '../cards.css';
 import { setUrl, urlParam } from '../route';
 import { useState } from 'react';
 import { ChevronLeft, Image as ImageIcon, MessageSquare, MoreHorizontal } from 'lucide-react';
@@ -158,9 +159,9 @@ export function OfferDetail(props: {
       <div className="od-head">
         <div className="od-title-row">
           <h1>{o.label}</h1>
-          <span className={`of-status ${o.status}`}>{o.status === 'live' ? 'Live' : o.status === 'paused' ? 'Paused' : 'Draft'}</span>
+          {/* The same status pill as the cards (src/designer/cards.css). */}
+          <span className={`se-pill ${o.status}`}>{o.status === 'live' ? 'Live' : o.status === 'paused' ? 'Paused' : 'Draft'}</span>
           {lane && <span className="of-type">{lane}</span>}
-          {o.mock && <span className="of-type">Example</span>}
           {/* Edit and pause live in ⋯, as on a journey or campaign (Nimit, 2026-12-03). */}
           {hasOverview && (
             <div className="od-more">

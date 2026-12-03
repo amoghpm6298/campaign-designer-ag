@@ -540,3 +540,9 @@ the page; older products' lines read as one text (`eligibilityText`).
   replace it. A refresh or a shared link lands on the same place.
 - Browser tab: "Smart Engage v2", with the Smart Engage mark as the favicon (`public/se-favicon.png`, cropped from
   `src/assets/hyperfaceMark.jpeg`).
+- **One card style** (`src/designer/cards.css`, Offers as the reference): Benefits, Offers, Journeys and Campaigns
+  cards share `.se-grid` (12 px gap), `.se-card`, `.se-head` / `.se-name`, `.se-tags` (status, plus the testing flask
+  beside it), one `.se-pill` colour set (draft, scheduled, live, paused, stopped, ended; a journey's `active` is
+  `live`), and a one-line `.se-foot` (left part truncates, right never wraps; dates this year have no year). The offer
+  detail page uses the same pill; its "Example" tag is gone.
+- Catalogue cards: the eligible count anchored at the card's foot, with a 2-line faded SQL preview that opens on tap.

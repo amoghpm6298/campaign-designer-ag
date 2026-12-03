@@ -17,6 +17,7 @@ import { ProductPicker } from './ProductPicker';
 import './links.css';
 import { getFresh, peek } from './swr';
 import './offers.css';
+import './cards.css';
 
 type CostType = 'flat' | 'pctOfSpend' | 'interest' | 'cardFee' | 'pctOfBalanceGrowth' | 'rateBonus';
 type Action = 'spend' | 'first_spend' | 'emi_conversion' | 'deposit' | 'balance_maintained' | 'first_funding' | 'salary_credit' | 'mandate_setup' | 'reactivation' | 'debit_activation' | 'debit_spend';
@@ -313,13 +314,15 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
   }
 
   const card = (o: Offer) => (
-    <button key={o.id} className={`og-card ${o.status}`} onClick={() => setOpenId(o.id)}>
+    <button key={o.id} className={`og-card se-card ${o.status}`} onClick={() => setOpenId(o.id)}>
       {/* Name and status on one line; the type and the cards together below the line customers read. */}
-      <span className="og-head">
-        <b className="og-name" title={o.label}>
+      <span className="og-head se-head">
+        <b className="og-name se-name" title={o.label}>
           {o.label}
         </b>
-        <span className={`og-status ${o.status}`}>{STATUS[o.status]}</span>
+        <span className="se-tags">
+          <span className={`se-pill ${o.status}`}>{STATUS[o.status]}</span>
+        </span>
       </span>
       <span className="og-line">{o.offerLine}</span>
       <span className="og-chips">
@@ -353,9 +356,9 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
           </span>
         )}
       </span>
-      <span className="og-foot">
-        <span>Up to {inr(o.maxCostPerCustomer)} a customer</span>
-        <span>{(usage[o.id] ?? []).length ? `Used in ${(usage[o.id] ?? []).length}` : o.status === 'live' ? 'Not used yet' : ''}</span>
+      <span className="og-foot se-foot">
+        <span className="se-foot-main">Up to {inr(o.maxCostPerCustomer)} a customer</span>
+        <span className="se-foot-side">{(usage[o.id] ?? []).length ? `Used in ${(usage[o.id] ?? []).length}` : o.status === 'live' ? 'Not used yet' : ''}</span>
       </span>
     </button>
   );
@@ -439,7 +442,7 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
       {/* Just the cards: the latest 6, then "See all N" (no sections; the status filters do that job). */}
       {shown.length > 0 && (
         <section className="og-sec">
-          <div className="og-grid">{(all ? byRecent : byRecent.slice(0, 6)).map(card)}</div>
+          <div className="og-grid se-grid">{(all ? byRecent : byRecent.slice(0, 6)).map(card)}</div>
           {shown.length > 6 && (
             <div className="pg-see-all">
               {all ? (

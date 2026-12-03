@@ -478,4 +478,12 @@
 .pr-check.bad { color: #b42318; }
 .pr-check.warn { color: #b54708; }
 .pr-sql-btn { font: inherit; font-size: 12px; font-weight: 500; color: var(--accent, #1d4ed8); background: none; border: 0; padding: 0; cursor: pointer; }
-.pr-sql { margin: 8px 0 0; padding: 10px 12px; background: #0f172a; color: #e2e8f0; border-radius: 8px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 280px; overflow: auto; }
+
+/* The count and query at the card's foot; the query as a 2-line faded preview that opens on tap (2026-12-03). */
+.pr-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border, #e4e7ec); }
+.pr-sql { position: relative; display: block; width: 100%; text-align: left; margin: 2px 0 0; padding: 8px 10px; background: #f6f8fb; border: 1px solid var(--border, #e4e7ec); border-radius: 8px; cursor: pointer; max-height: calc(2 * 1.5em + 16px); overflow: hidden; font: inherit; }
+.pr-sql code { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.5; color: #344054; white-space: pre-wrap; word-break: break-word; }
+.pr-sql:not(.open)::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 22px; background: linear-gradient(to bottom, rgba(246,248,251,0), #f6f8fb); pointer-events: none; }
+.pr-sql:hover { border-color: var(--accent-edge, #c7d7fe); }
+.pr-sql.open { max-height: none; }
+.pr-foot .of-when { margin-top: 2px; }

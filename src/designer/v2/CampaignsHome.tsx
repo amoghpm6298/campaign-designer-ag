@@ -16,6 +16,7 @@ import { INTENTS, intentLabel, type CampaignIntent, type IntentChoice } from './
 import { KIND_LABEL, KIND_PLURAL, type CampaignKind } from './kind';
 import { load, peek } from '../swr';
 import './v2.css';
+import '../cards.css';
 
 export interface CampaignSummary {
   sessionId: string;
@@ -64,7 +65,11 @@ export const STATES_BY_KIND: Record<CampaignKind, { key: CampaignState; label: s
 };
 /** Every state, for pages that show both kinds. */
 export const STATES = [...STATES_BY_KIND.campaign, STATES_BY_KIND.flow[3]];
-const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+// No year for a date this year (Nimit, 2026-12-03: one-line footers, "From 28 Nov · weekly").
+const day = (d: string) => {
+  const t = new Date(`${d}T00:00:00Z`);
+  return t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(t.getUTCFullYear() === new Date().getUTCFullYear() ? {} : { year: 'numeric' }), timeZone: 'UTC' });
+};
 
 const ago = (iso: string) => {
   if (!iso) return '';
@@ -268,7 +273,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
                         <h2 className="cc-sec-h">
                           <Icon size={15} aria-hidden="true" /> {intentLabel(k, kind)} <span>{items.length}</span>
                         </h2>
-                        <div className="cv-grid cc-grid">
+                        <div className="cv-grid cc-grid se-grid">
                           {items.map((c) => (
                             <CampaignCard key={c.sessionId} c={c} kind={kind} onOpen={onOpen} logos={logos} onLogo={toggleLogo} logoOn={logoFilter} />
                           ))}
@@ -277,7 +282,7 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
                     );
                   })
               ) : (
-                <div className="cv-grid cc-grid">
+                <div className="cv-grid cc-grid se-grid">
                   {(capped ? shown.slice(0, 6) : shown).map((c) => (
                     <CampaignCard key={c.sessionId} c={c} kind={kind} onOpen={onOpen} logos={logos} onLogo={toggleLogo} logoOn={logoFilter} />
                   ))}
@@ -354,20 +359,22 @@ function CampaignCard({ c, kind, onOpen, logos, onLogo, logoOn }: { c: CampaignS
         ? `${day(c.schedule.startDate)} → ${day(c.schedule.endDate)}`
         : 'Dates not set';
   return (
-    <button className={`cc-card st-${c.state}`} onClick={() => onOpen(c.sessionId)}>
+    <button className={`cc-card se-card st-${c.state}`} onClick={() => onOpen(c.sessionId)}>
       {/* No use-case label on the card (Nimit, 2026-12-02): "Group by use case" makes it a section header instead. */}
-      <span className="cc-head">
+      <span className="cc-head se-head">
         {/* One line, "…" when long, the full name on hover (Nimit, 2026-12-02: cards of even height). */}
-        <b className="cc-name" title={c.name}>
+        <b className="cc-name se-name" title={c.name}>
           {c.name}
         </b>
-        {/* In experiment mode: just the flask, named on hover; outside the name so a long one can't cut it off. */}
-        {c.testing && (
-          <span className="cc-flask" title="Testing: a control group or an A/B test. Roll it out to everyone from its menu once it has proved itself." aria-label="Testing" role="img">
-            <FlaskConical size={14} aria-hidden="true" />
-          </span>
-        )}
-        <span className={`cv-camp-status st-${c.state}`}>{STATES_BY_KIND[kind].find((x) => x.key === c.state)?.label ?? c.state}</span>
+        {/* The testing flask beside the status, out of the name (Nimit, 2026-12-03): one pill style on every page. */}
+        <span className="se-tags">
+          {c.testing && (
+            <span className="cc-flask" title="Testing: a control group or an A/B test. Roll it out to everyone from its menu once it has proved itself." aria-label="Testing" role="img">
+              <FlaskConical size={14} aria-hidden="true" />
+            </span>
+          )}
+          <span className={`se-pill ${c.state === 'active' ? 'live' : c.state}`}>{STATES_BY_KIND[kind].find((x) => x.key === c.state)?.label ?? c.state}</span>
+        </span>
       </span>
       {/* Always there (two lines), so every card in a row is the same height. */}
       <span className="cc-line">{c.ask}</span>
@@ -400,17 +407,18 @@ function CampaignCard({ c, kind, onOpen, logos, onLogo, logoOn }: { c: CampaignS
             })()
           ))}
       </span>
-      <span className="cc-foot">
-        <span className={c.schedule ? '' : 'unset'}>
+      {/* One line (Nimit, 2026-12-03): when it runs on the left, truncating; its age on the right. */}
+      <span className="cc-foot se-foot">
+        <span className={`se-foot-main${c.schedule ? '' : ' unset'}`}>
           {when}
           {kind === 'flow' && (
             <span title={`New customers join ${c.refresh ?? 'weekly'}`}>
-              · <Repeat size={11} aria-hidden="true" />
-              {c.refresh ?? 'weekly'}
+              {' · '}
+              <Repeat size={11} aria-hidden="true" /> {c.refresh ?? 'weekly'}
             </span>
           )}
         </span>
-        <span>Edited {ago(c.updatedAt)}</span>
+        <span className="se-foot-side">Edited {ago(c.updatedAt)}</span>
       </span>
     </button>
   );

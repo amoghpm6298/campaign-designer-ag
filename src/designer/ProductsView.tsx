@@ -51,6 +51,14 @@ export interface Product {
 }
 
 const TYPE: Record<ProductType, string> = { card: 'Card', loan: 'Loan', fd: 'Fixed deposit', rd: 'Recurring deposit', sweep: 'Auto-sweep', account: 'Savings account', insurance: 'Insurance', other: 'Other' };
+/** The query on lines, one clause each, so its first two lines read as a preview. */
+const prettySql = (sql: string) =>
+  sql
+    .replace(/\s+/g, ' ')
+    .replace(/\s+(SELECT|FROM|WHERE|AND|OR|JOIN|LEFT JOIN|GROUP BY|HAVING|ORDER BY|UNION|EXCEPT)\s+/g, '\n$1 ')
+    .replace(/^WITH /, 'WITH ')
+    .trim();
+
 const blank = (line: OfferingLine): Product => ({ line, product_id: '', product_name: '', product_type: 'other', description: '', target_audience_description: '', eligibility_text: '', link: '', status: 'live' });
 
 async function post(path: string, body: unknown): Promise<{ ok: boolean; error?: string; problems?: string[] }> {
@@ -222,27 +230,34 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
                   <dt>Eligibility</dt>
                   <dd>
                     <p className="pr-elig">{p.eligibility_text || 'Not written yet.'}</p>
-                    {/* The English run on the bank's data: the count it found, and the query behind it. */}
-                    {p.checking ? (
-                      <span className="pr-check busy">Checking on the bank’s data…</span>
-                    ) : p.check?.sql ? (
-                      <span className="pr-check ok">
-                        {(p.check.count ?? 0).toLocaleString('en-IN')} customers eligible on the bank’s data
-                        <button className="pr-sql-btn" onClick={() => setShowSql(showSql === p.product_id ? null : p.product_id)}>
-                          {showSql === p.product_id ? 'Hide SQL' : 'Show SQL'}
-                        </button>
-                      </span>
-                    ) : p.check?.error ? (
-                      <span className="pr-check bad">{p.check.error}</span>
-                    ) : (
-                      <span className="pr-check">Not checked on the bank’s data yet.</span>
-                    )}
-                    {!!p.check?.notChecked?.length && <span className="pr-check warn">Couldn’t check on the data: {p.check.notChecked.join('; ')}</span>}
-                    {showSql === p.product_id && p.check?.sql && <pre className="pr-sql">{p.check.sql}</pre>}
                   </dd>
                 </div>
               </dl>
-              {p.updatedAt && <div className="of-when">Changed {fmtDate(p.updatedAt)}</div>}
+              {/* Anchored to the card's foot (Nimit, 2026-12-03): the English run on the bank's data, the count it found,
+                  and the query: two lines faded as a preview, tap to see it all. */}
+              <div className="pr-foot">
+                {p.checking ? (
+                  <span className="pr-check busy">Checking on the bank’s data…</span>
+                ) : p.check?.sql ? (
+                  <span className="pr-check ok">{(p.check.count ?? 0).toLocaleString('en-IN')} customers eligible on the bank’s data</span>
+                ) : p.check?.error ? (
+                  <span className="pr-check bad">{p.check.error}</span>
+                ) : (
+                  <span className="pr-check">Not checked on the bank’s data yet.</span>
+                )}
+                {!!p.check?.notChecked?.length && <span className="pr-check warn">Couldn’t check on the data: {p.check.notChecked.join('; ')}</span>}
+                {p.check?.sql && !p.checking && (
+                  <button
+                    className={`pr-sql${showSql === p.product_id ? ' open' : ''}`}
+                    aria-expanded={showSql === p.product_id}
+                    title={showSql === p.product_id ? 'Show less' : 'Show the full SQL'}
+                    onClick={() => setShowSql(showSql === p.product_id ? null : p.product_id)}
+                  >
+                    <code>{prettySql(p.check.sql)}</code>
+                  </button>
+                )}
+                {p.updatedAt && <div className="of-when">Changed {fmtDate(p.updatedAt)}</div>}
+              </div>
             </article>
           );
         })}
