@@ -130,8 +130,8 @@ export interface TurnHandlers {
 }
 
 /** One streamed turn. Resolves with the whole chat once the answer is in. */
-export async function runAnalystTurn(tenantId: string, tab: Tab, chatId: string | null, text: string, on: TurnHandlers, signal?: AbortSignal): Promise<AnalystChat> {
-  const res = await fetch(apiUrl('/api/analyst/turn'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId, tab, chatId, text }), signal });
+export async function runAnalystTurn(tenantId: string, tab: Tab, chatId: string | null, text: string, on: TurnHandlers, signal?: AbortSignal, focus?: { id: string; label: string } | null): Promise<AnalystChat> {
+  const res = await fetch(apiUrl('/api/analyst/turn'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId, tab, chatId, text, ...(focus ? { focus } : {}) }), signal });
   if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Request failed (${res.status}).`);
   const reader = res.body.getReader();
   const dec = new TextDecoder();

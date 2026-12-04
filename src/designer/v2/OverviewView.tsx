@@ -7,7 +7,6 @@
 //   Custom analytics the designer's own charts for this item's questions
 // Fixed code; the numbers come from GET /api/campaign/overview (server/itemOverview.ts).
 import { useEffect, useState } from 'react';
-import { FlaskConical } from 'lucide-react';
 import { LineChart } from './Charts';
 import { AnalyticsPanel } from './AnalyticsView';
 import { GroupTable, StageFunnel, Tiles, fmtCount, fmtInr, fmtPct, type FunnelStage, type Tile } from './overviewParts';
@@ -61,17 +60,8 @@ function About({ c, kind, logos }: { c: CampaignObject; kind: CampaignKind; logo
     ['Products', products],
     [journey ? 'Running' : 'Dates', when],
     ['Who joins', joins],
-    [
-      'Groups',
-      <>
-        {groups}
-        {c.testing && (
-          <span className="pg-testing">
-            <FlaskConical size={12} aria-hidden="true" /> Testing
-          </span>
-        )}
-      </>,
-    ],
+    // No "Testing" tag beside the count (Nimit, 2026-12-04): the Results below say what is being tested.
+    ['Groups', groups],
   ];
   return (
     <div className="pg-card pg-about">

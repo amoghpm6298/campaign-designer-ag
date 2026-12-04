@@ -22,6 +22,44 @@ export interface DisplayBlock {
   illustrationUrl?: string;
 }
 
+/** What a person may set from the Edit display window, and how long each can be. */
+const EDITABLE: Record<string, number> = { bannerTitle: 60, bannerDescription: 160, label: 30, title: 100, description: 240, ctaText: 30, ctaLink: 300 };
+
+/**
+ * Saves the display a person edited by hand (Nimit, 2026-12-04: "full ops control"). Only display fields, each checked;
+ * images only from this offer's own asset folder, or removed. Never touches the offer's mechanics or status.
+ */
+export function saveDisplayEdit(tenantId: string, id: string, input: Record<string, unknown>): { ok: boolean; error?: string } {
+  const tenant = resolveTenant(tenantId);
+  if (!tenant) return { ok: false, error: 'Unknown bank.' };
+  const patch: Record<string, unknown> = {};
+  for (const [k, max] of Object.entries(EDITABLE)) {
+    if (!(k in input)) continue;
+    const v = String(input[k] ?? '').trim();
+    if (v.length > max) return { ok: false, error: `${k === 'ctaLink' ? 'The button link' : 'A field'} is too long (at most ${max} characters).` };
+    if (k === 'ctaLink' && v && !/^(https?:\/\/|\/)/i.test(v)) return { ok: false, error: 'The button link must start with https:// or /.' };
+    patch[k] = v;
+  }
+  if ('about' in input) {
+    const about = (Array.isArray(input.about) ? input.about : []).map((x) => String(x ?? '').trim()).filter(Boolean);
+    if (about.length > 5 || about.some((a) => a.length > 120)) return { ok: false, error: 'About the offer takes up to 5 short lines.' };
+    patch.about = about;
+  }
+  if ('displayColor' in input) {
+    const c = String(input.displayColor ?? '').trim();
+    if (c && !/^#[0-9a-f]{6}$/i.test(c)) return { ok: false, error: 'The colour must be a hex code like #1D4ED8.' };
+    patch.displayColor = c;
+  }
+  const own = `/api/offer-assets/${tenantId}/${id}-`;
+  for (const k of ['illustrationUrl', 'logoUrl']) {
+    if (!(k in input)) continue;
+    const v = String(input[k] ?? '').trim();
+    if (v && !v.startsWith(own)) return { ok: false, error: 'That image does not belong to this offer.' };
+    patch[k] = v;
+  }
+  return setIncentiveDisplay(tenant, id, patch);
+}
+
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -58,7 +96,7 @@ function factsOf(i: Incentive, bankName: string, cards: string[]): string {
 }
 
 /** Writes (or rewrites) an offer's display block, and its banner when an image model is set up. */
-export async function writeDisplay(tenantId: string, id: string, opts: { image?: boolean; content?: boolean; logo?: boolean } = { content: true }): Promise<{ ok: boolean; error?: string; display?: DisplayBlock; imageError?: string }> {
+export async function writeDisplay(tenantId: string, id: string, opts: { image?: boolean; content?: boolean; logo?: boolean; draft?: boolean } = { content: true }): Promise<{ ok: boolean; error?: string; display?: DisplayBlock; imageError?: string }> {
   // Three separate jobs, each on its own button (Nimit, 2026-12-03): the copy, the banner and the logo. Nothing is
   // written when an offer is saved; each runs only when asked, and changes only its own part of the display.
   const tenant = resolveTenant(tenantId);
@@ -91,19 +129,21 @@ export async function writeDisplay(tenantId: string, id: string, opts: { image?:
   let imageError: string | undefined;
   if (opts.image) {
     try {
-      patch.illustrationUrl = await makeBanner(tenantId, id, bannerPrompt(brief));
+      patch.illustrationUrl = await makeBanner(tenantId, id, bannerPrompt(brief), opts.draft);
     } catch (e) {
       imageError = (e as Error).message;
     }
   }
   if (opts.logo) {
     try {
-      (patch as { logoUrl?: string }).logoUrl = await makeLogo(tenantId, id, logoPrompt(brief));
+      (patch as { logoUrl?: string }).logoUrl = await makeLogo(tenantId, id, logoPrompt(brief), opts.draft);
     } catch (e) {
       imageError = (e as Error).message;
     }
   }
   if (!Object.keys(patch).length) return { ok: false, error: imageError ?? 'Nothing was written.' };
+  // A draft for the Edit display window: returned, not saved. The person edits it and saves the lot.
+  if (opts.draft) return { ok: true, display: patch as DisplayBlock, ...(imageError ? { imageError } : {}) };
   const saved = setIncentiveDisplay(tenant, id, patch as unknown as Record<string, unknown>);
   if (!saved.ok) return { ok: false, error: saved.error };
   return { ok: true, display: { ...(before ?? {}), ...patch } as DisplayBlock, ...(imageError ? { imageError } : {}) };

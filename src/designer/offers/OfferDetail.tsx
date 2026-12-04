@@ -3,11 +3,13 @@
 // campaigns that use it. A draft is approved here, and only here: Approve and go live is the one way to live.
 import '../cards.css';
 import { setUrl, urlParam } from '../route';
-import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, Image as ImageIcon, MessageSquare, MoreHorizontal } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronLeft, MessageSquare, MoreHorizontal, Pencil, X } from 'lucide-react';
 import { AgentStar } from '../analyst/AgentStar';
 import { apiUrl } from '../api';
 import { AppPreview } from './AppPreview';
+import { DisplayEditor } from './DisplayEditor';
 import { LANE, offerSetup, type SetupValue } from '../../data/offerSetup';
 import { ItemBudget } from '../ItemBudget';
 import { fmtDate } from '../time';
@@ -130,14 +132,34 @@ export function OfferDetail(props: {
     for (const st of setup.steps) for (const g of st.groups) for (const r of g.rows) if (r.label === label && r.value.kind === 'text') return r.value.text;
     return null;
   };
-  const aboutFacts: [string, string][] = [
+  const [usedOpen, setUsedOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  // The bank's own words for these (Nimit, 2026-12-04): Construct, Capping, Duration, Trigger.
+  const aboutFacts: [string, ReactNode][] = [
     // Smart Engage's own estimate for budgets, not an engine field (the engine's caps are in Setup › Capping).
-    ['Estimated cost to the bank', props.costText || 'Not set'],
-    ['Most one customer can cost', o.maxCostPerCustomer > 0 ? `₹${Math.round(o.maxCostPerCustomer).toLocaleString('en-IN')}` : 'Not set'],
+    ['Construct', props.costText || 'Not set'],
+    ['Capping', o.maxCostPerCustomer > 0 ? `₹${Math.round(o.maxCostPerCustomer).toLocaleString('en-IN')} a customer` : 'Not set'],
     ['Cards', props.cards.join(', ') || 'All cards'],
-    ['Dates', `${fmtDate(o.validFrom)} to ${fmtDate(o.validTo)}`],
-    ...(basicText('How it starts') ? [['How it starts', basicText('How it starts')!] as [string, string]] : []),
-    ['Used in', usedInWords(props.usedIn)],
+    ['Duration', `${fmtDate(o.validFrom)} to ${fmtDate(o.validTo)}`],
+    ...(basicText('Trigger') ? [['Trigger', basicText('Trigger')!] as [string, string]] : []),
+    // The first journey or campaign by name, as a link; the rest in a window (Nimit, 2026-12-04).
+    [
+      'Used in',
+      props.usedIn.length ? (
+        <span className="od-usedin">
+          <button className="od-link" onClick={() => props.onOpenItem(props.usedIn[0].id, props.usedIn[0].kind)} title={`Open this ${props.usedIn[0].kind === 'flow' ? 'journey' : 'campaign'}`}>
+            {props.usedIn[0].name}
+          </button>
+          {props.usedIn.length > 1 && (
+            <button className="od-link more" onClick={() => setUsedOpen(true)}>
+              +{props.usedIn.length - 1} more
+            </button>
+          )}
+        </span>
+      ) : (
+        usedInWords(props.usedIn)
+      ),
+    ],
   ];
   const [writing, setWriting] = useState<'content' | 'image' | 'logo' | null>(null);
   const [writeErr, setWriteErr] = useState<string | null>(null);
@@ -176,11 +198,12 @@ export function OfferDetail(props: {
       <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ content: true })}>
         <AgentStar size={13} /> {writing === 'content' ? 'Writing…' : setup.display.defaulted.includes('title') ? 'Write the copy' : 'Rewrite the copy'}
       </button>
+      {/* The AI mark on all three, so it is clear each is drawn by a model (Nimit, 2026-12-04). */}
       <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ image: true })}>
-        <ImageIcon size={13} aria-hidden="true" /> {writing === 'image' ? 'Generating…' : setup.display.imageUrl ? 'New banner' : 'Generate banner'}
+        <AgentStar size={13} /> {writing === 'image' ? 'Generating…' : setup.display.imageUrl ? 'New banner' : 'Generate banner'}
       </button>
       <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ logo: true })}>
-        <ImageIcon size={13} aria-hidden="true" /> {writing === 'logo' ? 'Generating…' : setup.display.logoUrl ? 'New logo' : 'Generate logo'}
+        <AgentStar size={13} /> {writing === 'logo' ? 'Generating…' : setup.display.logoUrl ? 'New logo' : 'Generate logo'}
       </button>
     </>
   );
@@ -323,10 +346,11 @@ export function OfferDetail(props: {
                 </span>
                 <header className="od-step-head">
                   <h2>{step.title}</h2>
+                  {/* One Edit: the whole section in a window, with the AI buttons beside each field (Nimit, 2026-12-04). */}
                   {step.key === 'display' && (
-                    <span className="od-step-act">
-                      {displayButtons}
-                    </span>
+                    <button className="od-btn sm" onClick={() => setEditing(true)}>
+                      <Pencil size={13} aria-hidden="true" /> Edit
+                    </button>
                   )}
                 </header>
                 {step.key === 'display' && writeErr && <p className="od-warn">{writeErr}</p>}
@@ -401,6 +425,42 @@ export function OfferDetail(props: {
           />
         </div>
       )}
+      {editing && (
+        <DisplayEditor
+          tenantId={props.tenantId}
+          id={o.id}
+          noun={o.kind === 'cvp' ? 'benefit' : 'offer'}
+          display={((o.spec as { display?: Record<string, unknown> } | undefined)?.display ?? {}) as Record<string, unknown>}
+          onClose={() => setEditing(false)}
+          onSaved={() => props.onChanged?.()}
+        />
+      )}
+      {usedOpen &&
+        createPortal(
+        <div className="im-back de-back" onMouseDown={(e) => e.target === e.currentTarget && setUsedOpen(false)}>
+          <div className="im od-used-modal" role="dialog" aria-modal="true" aria-labelledby="od-used-title">
+            <header className="im-head">
+              <h2 id="od-used-title">Used in {props.usedIn.length} journeys and campaigns</h2>
+              <button className="fpm-x" onClick={() => setUsedOpen(false)} aria-label="Close">
+                <X size={18} />
+              </button>
+            </header>
+            <div className="im-body">
+              <ul className="od-used">
+                {props.usedIn.map((u) => (
+                  <li key={u.id}>
+                    <button onClick={() => (setUsedOpen(false), props.onOpenItem(u.id, u.kind))}>{u.name}</button>
+                    <span>
+                      {u.kind === 'flow' ? 'Journey' : 'Campaign'} · {u.state === 'active' ? 'live' : u.state}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>,
+          document.body,
+        )}
     </div>
   );
 }

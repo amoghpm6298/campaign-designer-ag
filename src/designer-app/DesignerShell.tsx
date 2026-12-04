@@ -215,6 +215,33 @@ export function DesignerShell() {
       live = false;
     };
   }, [tenant]);
+  // The benefit or offer open on its page, so the page agent answers about that one item.
+  const [agentFocus, setAgentFocus] = useState<{ id: string; label: string } | null>(null);
+  // Live benefits, live offers and live cross-sell products, counted on their items (Nimit, 2026-12-04).
+  const [liveBenefits, setLiveBenefits] = useState(0);
+  const [liveOffers, setLiveOffers] = useState(0);
+  const [liveProducts, setLiveProducts] = useState(0);
+  useEffect(() => {
+    if (!tenant) return;
+    let live = true;
+    const q = `tenantId=${encodeURIComponent(tenant.tenantId)}`;
+    fetch(apiUrl(`/api/incentives?${q}`))
+      .then((r) => r.json())
+      .then((d: { incentives?: { kind?: string; status?: string }[] }) => {
+        if (!live) return;
+        const on = (d.incentives ?? []).filter((i) => i.status === 'live');
+        setLiveBenefits(on.filter((i) => i.kind === 'cvp').length);
+        setLiveOffers(on.filter((i) => i.kind !== 'cvp').length);
+      })
+      .catch(() => undefined);
+    fetch(apiUrl(`/api/products?${q}`))
+      .then((r) => r.json())
+      .then((d: { products?: { status?: string }[] }) => live && setLiveProducts((d.products ?? []).filter((p) => p.status === 'live').length))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [tenant, page, openId]);
   // Running now, counted on each item: live flows on Flows, active campaigns on Campaigns.
   const [activeCampaigns, setActiveCampaigns] = useState(0);
   const [liveFlows, setLiveFlows] = useState(0);
@@ -384,6 +411,24 @@ export function DesignerShell() {
                 {on && <span className={`absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#101828]`} />}
                 <Icon className="w-[18px] h-[18px] shrink-0" />
                 {railOpen && <span className="truncate">{label}</span>}
+                {(
+                  [
+                    ['benefits', liveBenefits, 'benefit'],
+                    ['offers', liveOffers, 'offer'],
+                    ['products', liveProducts, 'product'],
+                  ] as const
+                ).map(([key, n, word]) =>
+                  k === key && n > 0 ? (
+                    <span
+                      key={key}
+                      className={railOpen ? 'ml-auto inline-flex items-center h-5 px-1.5 rounded-full bg-[#f2f4f7] text-[11px] font-medium tabular-nums text-[#475467]' : 'absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary'}
+                      aria-label={`${n} live`}
+                      title={`${n} ${word}${n === 1 ? '' : 's'} live now`}
+                    >
+                      {railOpen ? n : ''}
+                    </span>
+                  ) : null,
+                )}
                 {k === 'flows' && liveFlows > 0 && (
                   <span
                     className={railOpen ? 'ml-auto inline-flex items-center h-5 px-1.5 rounded-full bg-[#f2f4f7] text-[11px] font-medium tabular-nums text-[#475467]' : 'absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary'}
@@ -560,6 +605,7 @@ export function DesignerShell() {
             key={`${tenant?.tenantId}-${page}`}
             kind={page === 'benefits' ? 'cvp' : 'offer'}
             tenant={tenant}
+            onFocus={setAgentFocus}
             onOpenItem={(id, kind) => {
               setPage(kind === 'flow' ? 'flows' : 'designer');
               setOpenId(id);
@@ -585,9 +631,10 @@ export function DesignerShell() {
       {/* Each page's agent, on the right: analysis, dashboards and drafts for the items on that page. */}
       {!bootError && tenant?.warehouseAccess && TAB_OF[page] && !(isList(page) && openId) && (
         <AgentSidebar
-          key={`${tenant.tenantId}:${TAB_OF[page]}`}
+          key={`${tenant.tenantId}:${TAB_OF[page]}:${(page === 'benefits' || page === 'offers') && agentFocus ? agentFocus.id : ''}`}
           tenantId={tenant.tenantId}
           tab={TAB_OF[page]!}
+          focus={(page === 'benefits' || page === 'offers') ? agentFocus : null}
           onOpenItem={(d) => {
             if (d.kind === 'flow' || d.kind === 'campaign') {
               setPage(d.kind === 'flow' ? 'flows' : 'designer');

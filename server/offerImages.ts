@@ -92,22 +92,24 @@ async function claudeSvg(prompt: string): Promise<Buffer> {
 }
 
 /** Makes and saves a banner; returns its app path ("/api/offer-assets/TEN-YES/emi_fee_waiver-banner.png"). */
-export async function makeBanner(tenantId: string, offerId: string, prompt: string): Promise<string> {
+export async function makeBanner(tenantId: string, offerId: string, prompt: string, draft = false): Promise<string> {
   if (!SAFE.test(tenantId) || !SAFE.test(offerId)) throw new Error('Not a valid id.');
+  // A draft (from the Edit display window) gets its own file, so the live banner is untouched until Save.
+  const stem = draft ? `${offerId}-banner-${Date.now().toString(36)}` : `${offerId}-banner`;
   const provider = imageProvider();
   const data = provider === 'openai' ? await openaiImage(prompt) : provider === 'gemini' ? await geminiImage(prompt) : await claudeSvg(prompt);
   const ext = provider === 'claude' ? 'svg' : 'png';
   const dir = join(assetsDir(), tenantId);
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${offerId}-banner.${ext}`);
+  const file = join(dir, `${stem}.${ext}`);
   if (ext === 'png') {
     // Keep the original, serve a copy sized for the app preview (shrinkBanner).
-    writeFileSync(join(dir, `${offerId}-banner-full.png`), data);
+    if (!draft) writeFileSync(join(dir, `${offerId}-banner-full.png`), data);
     writeFileSync(`${file}.tmp`, await shrinkBanner(data));
   } else writeFileSync(`${file}.tmp`, data);
   renameSync(`${file}.tmp`, file);
   // A version in the path, so a regenerated image is not served from the browser's cache.
-  return `/api/offer-assets/${tenantId}/${offerId}-banner.${ext}?v=${Date.now().toString(36)}`;
+  return `/api/offer-assets/${tenantId}/${stem}.${ext}?v=${Date.now().toString(36)}`;
 }
 
 /** The logo brief (Nimit, 2026-12-03): a simple square mark for the offer's tile, in the bank's colour, never text. */
@@ -120,18 +122,42 @@ export function logoPrompt(d: { label: string; title: string; color: string }): 
 }
 
 /** Makes and saves an offer's logo (a square mark, served at 256 px); returns its app path. OpenAI or Gemini only. */
-export async function makeLogo(tenantId: string, offerId: string, prompt: string): Promise<string> {
+export async function makeLogo(tenantId: string, offerId: string, prompt: string, draft = false): Promise<string> {
   if (!SAFE.test(tenantId) || !SAFE.test(offerId)) throw new Error('Not a valid id.');
+  const stem = draft ? `${offerId}-logo-${Date.now().toString(36)}` : `${offerId}-logo`;
   const provider = imageProvider();
   if (provider === 'claude') throw new Error('No image model is set up (OpenAI or Gemini), so a logo cannot be drawn.');
   const data = provider === 'openai' ? await openaiImage(prompt, '1024x1024') : await geminiImage(prompt);
   const dir = join(assetsDir(), tenantId);
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${offerId}-logo.png`);
-  writeFileSync(join(dir, `${offerId}-logo-full.png`), data);
+  const file = join(dir, `${stem}.png`);
+  if (!draft) writeFileSync(join(dir, `${offerId}-logo-full.png`), data);
   writeFileSync(`${file}.tmp`, await shrinkBanner(data, 256));
   renameSync(`${file}.tmp`, file);
-  return `/api/offer-assets/${tenantId}/${offerId}-logo.png?v=${Date.now().toString(36)}`;
+  return `/api/offer-assets/${tenantId}/${stem}.png?v=${Date.now().toString(36)}`;
+}
+
+/**
+ * An image a person uploaded for an offer's banner or logo (Nimit, 2026-12-04: the Edit display window). Read as an
+ * image and re-encoded as a PNG at the size it is shown, so nothing but pixels is ever saved or served. Saved under
+ * its own name; the offer points at it only when the window is saved.
+ */
+export async function saveUpload(tenantId: string, offerId: string, which: 'banner' | 'logo', data: Buffer): Promise<string> {
+  if (!SAFE.test(tenantId) || !SAFE.test(offerId)) throw new Error('Not a valid id.');
+  if (data.length > 8_000_000) throw new Error('That image is too large. Use one under 8 MB.');
+  let png: Buffer;
+  try {
+    const sharp = (await import('sharp')).default;
+    const img = sharp(data, { limitInputPixels: 60_000_000 }).rotate();
+    png = await (which === 'logo' ? img.resize({ width: 256, height: 256, fit: 'cover' }) : img.resize({ width: 720, withoutEnlargement: true, kernel: 'lanczos3' })).png({ compressionLevel: 9 }).toBuffer();
+  } catch {
+    throw new Error('That file could not be read as an image. Use a PNG, JPG or WebP.');
+  }
+  const dir = join(assetsDir(), tenantId);
+  mkdirSync(dir, { recursive: true });
+  const stem = `${offerId}-${which}-up${Date.now().toString(36)}`;
+  writeFileSync(join(dir, `${stem}.png`), png);
+  return `/api/offer-assets/${tenantId}/${stem}.png`;
 }
 
 /**

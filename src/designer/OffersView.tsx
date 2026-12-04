@@ -140,7 +140,7 @@ function costText(o: Offer): string {
   return `The annual fee: ${Object.entries(c.feeByCardType ?? {}).map(([k, v]) => `${k} ${inr(v)}`).join(', ')}`;
 }
 
-export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null; kind: 'cvp' | 'offer'; onOpenItem?: (id: string, kind: string) => void }) {
+export function OffersView({ tenant, kind, onOpenItem, onFocus }: { tenant: Tenant | null; kind: 'cvp' | 'offer'; onOpenItem?: (id: string, kind: string) => void; onFocus?: (f: { id: string; label: string } | null) => void }) {
   const isBenefit = kind === 'cvp';
   const keptOffers = tenant ? peek<{ incentives?: Offer[] }>(incentivesPath(tenant.tenantId))?.incentives : undefined;
   const [offers, setOffers] = useState<Offer[]>(() => keptOffers ?? []);
@@ -276,6 +276,13 @@ export function OffersView({ tenant, kind, onOpenItem }: { tenant: Tenant | null
   );
 
   const current = openId ? offers.find((o) => o.id === openId) : null;
+  // The open item, for the page agent: on an open benefit it answers about that benefit (Nimit, 2026-12-04).
+  const focusId = current?.id ?? null;
+  const focusLabel = current?.label ?? '';
+  useEffect(() => {
+    onFocus?.(focusId ? { id: focusId, label: focusLabel } : null);
+  }, [focusId, focusLabel]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onFocus?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   if (current) {
     return (
       <>

@@ -726,7 +726,7 @@ function historyFor(c: AnalystChat): ApiMessage[] {
 }
 
 /** One turn: streams progress and the answer; returns the chat. A failed turn is kept, marked, so nothing is lost. */
-export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | null, text: string, by = 'Campaign manager'): AsyncGenerator<AnalystEvent, AnalystChat> {
+export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | null, text: string, by = 'Campaign manager', focus?: { id: string; label: string }): AsyncGenerator<AnalystEvent, AnalystChat> {
   const tenant = resolveTenant(tenantId);
   if (!tenant) throw new Error('Unknown bank.');
   const bank = tenant.warehouse?.bank;
@@ -749,7 +749,9 @@ export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | 
     const env: TurnEnv = { tenant, tab, bank, resultsFile, queries: [], qn: () => `Q${++n}`, by };
     const answer: ChatMessage = { role: 'assistant', text: '', at: now, queries: env.queries, charts: [], drafts: [], dashboards: [], changes: [] };
     const system = analystPrompt(tab, resultsWindow(bank), tenant.displayName);
-    const messages: ApiMessage[] = [...history, { role: 'user', content: text.trim() }];
+    // Asked from an open benefit or offer (2026-12-04): the question is about that one item unless it says otherwise.
+    const about = focus ? `(I have the ${tab === 'benefits' ? 'benefit' : 'offer'} "${focus.label}" open, id ${focus.id}. My question is about it unless I say otherwise; look it up with get_item first.)\n\n` : '';
+    const messages: ApiMessage[] = [...history, { role: 'user', content: about + text.trim() }];
     const started = Date.now();
     let claimChecked = false;
     // Whether the agent tried a change this turn (even one its checks refused): then its words about the change are

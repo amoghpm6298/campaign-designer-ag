@@ -23,13 +23,13 @@ import { passwordGate } from './passwordGate.ts';
 
 type Handler = (body: unknown) => Promise<{ status: number; json: unknown }>;
 
-function readBody(req: IncomingMessage): Promise<unknown> {
+function readBody(req: IncomingMessage, max = 2_000_000): Promise<unknown> {
   return new Promise((res, rej) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => {
       chunks.push(c);
-      // 2 MB ceiling: a conversation plus a knowledge base, nothing larger.
-      if (chunks.reduce((n, b) => n + b.length, 0) > 2_000_000) rej(new Error('Request body too large'));
+      // 2 MB ceiling: a conversation plus a knowledge base, nothing larger (an uploaded image asks for more).
+      if (chunks.reduce((n, b) => n + b.length, 0) > max) rej(new Error('Request body too large'));
     });
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
@@ -591,10 +591,28 @@ export function agentApiPlugin(): Plugin {
           // Write (or rewrite) an offer's customer-facing display and its banner (server/offerAgent/creative.ts).
           if (url === '/api/incentives/display' && req.method === 'POST') {
             const C = await load('offerAgent/creative.ts');
-            const body = (await readBody(req)) as { tenantId?: string; id?: string; content?: boolean; image?: boolean; logo?: boolean };
-            // Each button asks for one job: the copy, the banner or the logo.
-            const r = await (C.writeDisplay as (t: string, id: string, o: { content?: boolean; image?: boolean; logo?: boolean }) => Promise<{ ok: boolean }>)(String(body.tenantId ?? ''), String(body.id ?? ''), { content: body.content === true, image: body.image === true, logo: body.logo === true });
+            const body = (await readBody(req)) as { tenantId?: string; id?: string; content?: boolean; image?: boolean; logo?: boolean; draft?: boolean };
+            // Each button asks for one job: the copy, the banner or the logo. A draft (the Edit display window) is returned, not saved.
+            const r = await (C.writeDisplay as (t: string, id: string, o: { content?: boolean; image?: boolean; logo?: boolean; draft?: boolean }) => Promise<{ ok: boolean }>)(String(body.tenantId ?? ''), String(body.id ?? ''), { content: body.content === true, image: body.image === true, logo: body.logo === true, draft: body.draft === true });
             return send(res, r.ok ? 200 : 400, r);
+          }
+          // The Edit display window: save what a person typed, or the images they uploaded or removed (2026-12-04).
+          if (url === '/api/incentives/display/save' && req.method === 'POST') {
+            const C = await load('offerAgent/creative.ts');
+            const body = (await readBody(req)) as { tenantId?: string; id?: string; display?: Record<string, unknown> };
+            const r = (C.saveDisplayEdit as (t: string, id: string, d: Record<string, unknown>) => { ok: boolean })(String(body.tenantId ?? ''), String(body.id ?? ''), body.display ?? {});
+            return send(res, r.ok ? 200 : 400, r);
+          }
+          if (url === '/api/incentives/display/upload' && req.method === 'POST') {
+            const OI = await load('offerImages.ts');
+            try {
+              const body = (await readBody(req, 12_000_000)) as { tenantId?: string; id?: string; which?: string; data?: string };
+              const b64 = String(body.data ?? '').replace(/^data:[^,]*,/, '');
+              const url2 = await (OI.saveUpload as (t: string, id: string, w: 'banner' | 'logo', d: Buffer) => Promise<string>)(String(body.tenantId ?? ''), String(body.id ?? ''), body.which === 'logo' ? 'logo' : 'banner', Buffer.from(b64, 'base64'));
+              return send(res, 200, { ok: true, url: url2 });
+            } catch (e) {
+              return send(res, 400, { ok: false, error: (e as Error).message });
+            }
           }
           if ((url === '/api/incentives' || url === '/api/incentives/status') && req.method === 'POST') {
             const I = await load('incentives.ts');
@@ -666,11 +684,13 @@ export function agentApiPlugin(): Plugin {
           if (url === '/api/analyst/turn' && req.method === 'POST') {
             const A = await load('analyst/agent.ts');
             const L = await load('analyst/lenses.ts');
-            const body = (await readBody(req)) as { tenantId?: string; tab?: string; chatId?: string; text?: string };
+            const body = (await readBody(req)) as { tenantId?: string; tab?: string; chatId?: string; text?: string; focus?: { id?: unknown; label?: unknown } };
             if (!(L.isTab as (t: unknown) => boolean)(body.tab)) return send(res, 400, { error: 'Unknown page.' });
             const text = String(body.text ?? '').trim();
             if (!text) return send(res, 400, { error: 'Ask something first.' });
-            return streamSse(res, (A.analystTurn as (t: string, tab: string, c: string | null, x: string) => AsyncGenerator<unknown, unknown>)(String(body.tenantId ?? ''), String(body.tab), body.chatId ? String(body.chatId) : null, text));
+            // The item open on the page (a benefit or offer), so the agent answers about it.
+            const focus = body.focus && typeof body.focus.id === 'string' ? { id: body.focus.id.slice(0, 80), label: String(body.focus.label ?? '').slice(0, 120) } : undefined;
+            return streamSse(res, (A.analystTurn as (t: string, tab: string, c: string | null, x: string, by?: string, f?: unknown) => AsyncGenerator<unknown, unknown>)(String(body.tenantId ?? ''), String(body.tab), body.chatId ? String(body.chatId) : null, text, undefined, focus));
           }
           if (url === '/api/analyst/chat' && req.method === 'DELETE') {
             const A = await load('analyst/agent.ts');

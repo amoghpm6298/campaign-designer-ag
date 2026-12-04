@@ -171,10 +171,10 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
     ...(agent && s.eligibilityLevel ? [{ label: 'Eligibility level', value: t(s.eligibilityLevel === 'CUSTOMER' ? 'Customer level' : 'Account level') }] : []),
     ...(o.startsOn === 'opt_in' || o.startsOn === 'given'
       ? [
-          { label: 'How it starts', value: t(`${o.trigger.withinDays} days for each customer, from when ${o.startsOn === 'opt_in' ? 'they opt in' : 'a journey or campaign gives it'}`) },
+          { label: 'Trigger', value: t(`${o.trigger.withinDays} days for each customer, from when ${o.startsOn === 'opt_in' ? 'they opt in' : 'a journey or campaign gives it'}`) },
           ...(o.joinBy ? [{ label: o.startsOn === 'opt_in' ? 'Opt-ins close on' : 'Can be given until', value: t(when(o.joinBy)) }] : []),
         ]
-      : [{ label: 'How it starts', value: t('On the offer dates, for every eligible customer') }]),
+      : [{ label: 'Trigger', value: t('On the offer dates, for every eligible customer') }]),
     ...(agent && s.description ? [{ label: 'Description', value: t(String(s.description)) }] : []),
   ];
 

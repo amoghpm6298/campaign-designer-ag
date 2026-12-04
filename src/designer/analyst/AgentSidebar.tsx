@@ -17,7 +17,7 @@ const OPEN_KEY = 'se.agentSidebar.open';
 /** A drafted item's kind in the manager's words: an always-on flow is a journey (2026-12-02). */
 const kindWord = (k: string) => (k === 'flow' ? 'journey' : k);
 const OPS_TABS = new Set<Tab>(['offerings', 'links', 'knowledge', 'catalogue', 'events', 'cohorts', 'budgets']);
-const lastChatKey = (tenantId: string, tab: Tab) => `se.agentSidebar.chat.${tenantId}.${tab}`;
+const lastChatKey = (tenantId: string, tab: Tab, focusId = '') => `se.agentSidebar.chat.${tenantId}.${tab}${focusId ? `.${focusId}` : ''}`;
 const read = (k: string) => {
   try {
     return localStorage.getItem(k);
@@ -34,7 +34,10 @@ const write = (k: string, v: string | null) => {
   }
 };
 
-export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; tab: Tab; onOpenItem: (d: DraftRecord) => void }) {
+export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null }: { tenantId: string; tab: Tab; onOpenItem: (d: DraftRecord) => void; focus?: { id: string; label: string } | null }) {
+  // On an open benefit or offer, the agent is that item's agent: it answers about the one item (Nimit, 2026-12-04).
+  const one = focus ? (tab === 'benefits' ? 'benefit' : 'offer') : null;
+  const focusId = focus?.id ?? '';
   const [open, setOpen] = useState(() => read(OPEN_KEY) !== '0');
   // Open on every page (Nimit, 2026-12-03): collapsing hides it on this page only; moving to another page opens it again.
   useEffect(() => {
@@ -61,6 +64,9 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [text]);
   const noun = TAB_NOUN[tab];
+  const focusStarters = focus
+    ? [`How is ${focus.label} doing this month?`, `What has this ${one} cost us, by card?`, `Who uses it most, and who doesn't?`]
+    : [];
 
   const setOpenSaved = (v: boolean) => {
     setOpen(v);
@@ -79,7 +85,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
         if (!alive) return;
         setChats(r.chats);
         setStarters(r.starters);
-        const last = read(lastChatKey(tenantId, tab));
+        const last = read(lastChatKey(tenantId, tab, focusId));
         if (last && r.chats.some((c) => c.id === last)) fetchChat(tenantId, tab, last).then((c) => alive && setChat(c)).catch(() => undefined);
       })
       .catch(() => undefined);
@@ -109,7 +115,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
     };
     try {
       const done = await runAnalystTurn(tenantId, tab, chat?.id || null, question, {
-        chat: (id) => write(lastChatKey(tenantId, tab), id),
+        chat: (id) => write(lastChatKey(tenantId, tab, focusId), id),
         text: (t) => update((a) => (a.text += t)),
         // A tool is running: anything said before it was thinking aloud, not the answer.
         step: (label) => {
@@ -130,9 +136,9 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
           update((a) => a.changes!.push(c));
           agentMadeSomething(tab);
         },
-      });
+      }, undefined, focus);
       setChat(done);
-      write(lastChatKey(tenantId, tab), done.id);
+      write(lastChatKey(tenantId, tab, focusId), done.id);
       fetchChats(tenantId, tab)
         .then((r) => setChats(r.chats))
         .catch(() => undefined);
@@ -185,7 +191,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
     if (busy) return;
     setShowHistory(false);
     setError('');
-    write(lastChatKey(tenantId, tab), id);
+    write(lastChatKey(tenantId, tab, focusId), id);
     fetchChat(tenantId, tab, id)
       .then(setChat)
       .catch((e) => setError((e as Error).message));
@@ -198,7 +204,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
         setChats((cs) => cs.filter((c) => c.id !== id));
         if (chat?.id === id) {
           setChat(null);
-          write(lastChatKey(tenantId, tab), null);
+          write(lastChatKey(tenantId, tab, focusId), null);
         }
       })
       .catch((e) => setError((e as Error).message));
@@ -209,7 +215,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
     setChat(null);
     setError('');
     setShowHistory(false);
-    write(lastChatKey(tenantId, tab), null);
+    write(lastChatKey(tenantId, tab, focusId), null);
     setTimeout(() => input.current?.focus(), 50);
   };
 
@@ -229,7 +235,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
     <aside className={`ag-panel${full ? ' full' : ''}`} aria-label={`${TAB_TITLE[tab]} agent`}>
       <header className="ag-head">
         <span className="ag-title">
-          <AgentStar size={16} /> {TAB_TITLE[tab]} agent
+          <AgentStar size={16} /> {one ? `${capFirst(one)} agent` : `${TAB_TITLE[tab]} agent`}
         </span>
         <span className="ag-head-btns">
           {full && (
@@ -308,10 +314,10 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
       <div className="ag-body" ref={scroller}>
         {!messages.length && !busy && (
           <div className="ag-empty">
-            <b>Ask anything about your {noun}.</b>
-            <p>{tab === 'budgets' ? 'Ask why a budget is where it is, what to cut when one is at risk, or to add a budget from a sentence. A person approves budgets on this page.' : tab === 'cohorts' ? 'Ask it to add a cohort from a description, check its size or trend, or send one for approval. A person approves cohorts on this page.' : tab === 'catalogue' ? 'Ask it to add a product or change one. Changes go live at once, and every one can be undone. Deactivating a product is done on the page, from its ⋯ menu.' : OPS_TABS.has(tab) ? 'Ask it to add, change or retire anything here. Changes go live at once, and every one can be undone.' : "How they're doing, what they cost, who uses them, what to try next. It can also build a dashboard, or draft a new one for you to approve."}</p>
+            <b>{focus ? `Ask anything about ${focus.label}.` : `Ask anything about your ${noun}.`}</b>
+            <p>{focus ? `How this ${one} is doing, what it costs, who uses it, and which journeys and campaigns give it. It can also draft a change for you to approve.` : tab === 'budgets' ? 'Ask why a budget is where it is, what to cut when one is at risk, or to add a budget from a sentence. A person approves budgets on this page.' : tab === 'cohorts' ? 'Ask it to add a cohort from a description, check its size or trend, or send one for approval. A person approves cohorts on this page.' : tab === 'catalogue' ? 'Ask it to add a product or change one. Changes go live at once, and every one can be undone. Deactivating a product is done on the page, from its ⋯ menu.' : OPS_TABS.has(tab) ? 'Ask it to add, change or retire anything here. Changes go live at once, and every one can be undone.' : "How they're doing, what they cost, who uses them, what to try next. It can also build a dashboard, or draft a new one for you to approve."}</p>
             <div className="ag-starters">
-              {starters.map((s) => (
+              {(focus ? focusStarters : starters).map((s) => (
                 <button key={s} onClick={() => void send(s)}>
                   {s}
                 </button>
@@ -349,7 +355,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem }: { tenantId: string; 
           ref={input}
           rows={1}
           value={text}
-          placeholder={`Ask about your ${noun}…`}
+          placeholder={focus ? `Ask about this ${one}…` : `Ask about your ${noun}…`}
           aria-label={`Ask the ${TAB_TITLE[tab]} agent`}
           onChange={(e) => setText(capFirst(e.target.value))}
           onKeyDown={(e) => {
