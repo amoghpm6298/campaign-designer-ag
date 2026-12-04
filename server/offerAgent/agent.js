@@ -57,7 +57,7 @@ Outcomes: REWARDS (points in a reward currency) or CASHBACK (rupees from a fundi
    Which lanes fit: credit card - TRANSACTION, MILESTONE; debit card - TRANSACTION or MILESTONE on debit spend, EVENT_BASED for activation; savings account - BALANCE_BUILDER (keep or grow money: judged on the average monthly balance, never one day's), EVENT_BASED (salary credit, first funding, autopay set up, reactivation).
 3. start_offer with the lane, outcome and programType. It returns that lane's playbooks: follow them for what to ask, the fields, defaults and rules.
 4. Fill the spec with update_offer_spec as soon as you learn something. Its validation is the source of truth: fix errors, use "missing" to decide what to ask next.
-5. set_offer_details: the one line the customer reads (at most 160 characters, no link, ends with "T&Cs apply."), the full terms in plain words, what it earns on in a few plain words when only some spends count ("dining", "fuel", "Swiggy and Zomato"), and, when there is no usage cap, the most it may cost the bank per customer.
+5. set_offer_details: the one line the customer reads (at most 160 characters, no link, ends with "T&Cs apply."), the full terms in plain words (one point per line, each a short complete sentence, never one paragraph), what it earns on in a few plain words when only some spends count ("dining", "fuel", "Swiggy and Zomato"), and, when there is no usage cap, the most it may cost the bank per customer.
 6. When everything is ready, summarise it in a few lines, show the customer line, and ask "Save it as a draft?". Call save_draft only after the manager says yes, in this turn or a later one. Then tell the manager it is saved as a Draft, and that it goes live only when they open it on the {{TAB}} page and approve it.
 
 # Changing an existing offer
@@ -178,7 +178,7 @@ const TOOLS = [
   {
     name: "set_offer_details",
     description:
-      "What the page needs beyond the configuration, for the ACTIVE offer: customerLine (the exact line customers read: at most 160 characters, no link), terms (full terms in plain words), maxCostPerCustomer (rupees: the most one customer can cost the bank; needed when there is no usage cap) and budgetCap (optional: rupees, the most it may cost the bank over its life; once spent, new issuing stops; 0 removes it). Send only what changes.",
+      "What the page needs beyond the configuration, for the ACTIVE offer: customerLine (the exact line customers read: at most 160 characters, no link), terms (full terms in plain words: one point per line, each a short complete sentence, never one paragraph), maxCostPerCustomer (rupees: the most one customer can cost the bank; needed when there is no usage cap) and budgetCap (optional: rupees, the most it may cost the bank over its life; once spent, new issuing stops; 0 removes it). Send only what changes.",
     input_schema: {
       type: "object",
       properties: {
@@ -423,7 +423,8 @@ export async function chatTurn(session, userText, ctx) {
   const system = SYSTEM.replace("{{MODULE}}", MODULES[kind]).replace("{{TODAY}}", today).replaceAll("{{BANK}}", ctx.bankName).replaceAll("{{TAB}}", kind === "cvp" ? "Benefits / CVP" : "Offers");
 
   for (let i = 0; i < 15; i++) {
-    const response = await withRetry(() => messagesRaw({ max_tokens: 16000, system, tools: TOOLS, messages: session.messages, output_config: { effort: "medium" } }));
+    if (ctx.signal?.aborted) throw new Error("Stopped.");
+    const response = await withRetry(() => messagesRaw({ max_tokens: 16000, system, tools: TOOLS, messages: session.messages, output_config: { effort: "medium" } }, undefined, ctx.signal));
     session.messages.push({ role: "assistant", content: response.content });
     if (response.stop_reason === "refusal") return { reply: "Sorry - I couldn't continue with that request. Try rephrasing it." };
     if (response.stop_reason === "pause_turn") continue;

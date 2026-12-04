@@ -276,6 +276,17 @@ const running = new Set<string>();
  * One turn of the conversation (a new one when chatId is empty). Yields each tool the agent uses, so the screen can
  * say what it is doing, and returns the conversation. A failed turn leaves the conversation as it was.
  */
+/** A turn in progress, by chat id, so the person can stop it (the Stop button). A stopped turn is undone like a failed one. */
+const stops = new Map<string, AbortController>();
+export async function stopOfferTurn(chatId: string): Promise<boolean> {
+  const c = stops.get(chatId);
+  if (!c) return false;
+  c.abort();
+  // Answer once the turn has wound down (up to 5 s), so a message sent straight after isn't refused as "still answering".
+  for (let i = 0; i < 100 && stops.has(chatId); i++) await new Promise((r) => setTimeout(r, 50));
+  return true;
+}
+
 export async function* offerTurn(tenantId: string, chatId: string | null, text: string, by: string, kind: 'cvp' | 'offer' = 'offer'): AsyncGenerator<{ type: string; name?: string; id?: string }, ReturnType<typeof chatView>> {
   const t = resolveTenant(tenantId);
   if (!t?.incentives) throw new Error('This bank has no offer menu.');
@@ -288,11 +299,14 @@ export async function* offerTurn(tenantId: string, chatId: string | null, text: 
   }
   if (running.has(s.id)) throw new Error('The agent is still answering in this conversation.');
   running.add(s.id);
+  const stop = new AbortController();
+  stops.set(s.id, stop);
   const before = JSON.stringify(s);
   const queue: { type: string; name?: string; id?: string }[] = [];
   let wake: (() => void) | null = null;
   const logos = logosFor(t);
   const ctx = {
+    signal: stop.signal,
     bankName: t.displayName,
     logos,
     programsOfType: (pt: string) => programsOfType(t, pt),
@@ -329,9 +343,12 @@ export async function* offerTurn(tenantId: string, chatId: string | null, text: 
     .catch((e: Error) => {
       failure = e;
       Object.assign(s!, JSON.parse(before));
+      // Stopped: the chat on file goes back to how it was before this message too (a new one was saved with it).
+      if (stop.signal.aborted) saveChat(s!);
     })
     .finally(() => {
       done = true;
+      stops.delete(s!.id);
       running.delete(s!.id);
       wake?.();
     });

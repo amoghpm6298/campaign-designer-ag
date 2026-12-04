@@ -5,7 +5,7 @@
 // by the server (server/incentives.ts checkIncentive).
 import { setUrl, urlParam, useUrlChange } from './route';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, X } from 'lucide-react';
 import { apiUrl } from './api';
 import type { Tenant } from './types';
 import { fetchLogos, peekLogos, scopeNames, shortLogoName, type LogoView } from './v2/api';
@@ -454,19 +454,24 @@ export function OffersView({ tenant, kind, onOpenItem, onFocus, onCompose }: { t
           <div className="og-grid se-grid">{(all ? byRecent : byRecent.slice(0, 6)).map(card)}</div>
           {shown.length > 6 && (
             <div className="pg-see-all">
-              {all ? (
-                <button onClick={() => setAll(false)}>
-                  <ChevronLeft size={15} aria-hidden="true" /> Show the latest 6
-                </button>
-              ) : (
-                <button onClick={() => setAll(true)}>See all {shown.length}</button>
-              )}
+              {/* Expands in place, and collapses back (Nimit, 2026-12-04); the dashboards stay below either way. */}
+              <button aria-expanded={all} onClick={() => setAll(!all)}>
+                {all ? (
+                  <>
+                    See less <ChevronUp size={15} aria-hidden="true" />
+                  </>
+                ) : (
+                  <>
+                    See all {shown.length} {isBenefit ? 'benefits' : 'offers'} <ChevronDown size={15} aria-hidden="true" />
+                  </>
+                )}
+              </button>
             </div>
           )}
         </section>
       )}
 
-      {tenant.incentiveMenu && !all && tenant.warehouseAccess && <DashboardsSection tenantId={tenantId} tab={isBenefit ? 'benefits' : 'offers'} />}
+      {tenant.incentiveMenu && tenant.warehouseAccess && <DashboardsSection tenantId={tenantId} tab={isBenefit ? 'benefits' : 'offers'} />}
       {picking && (
         <OfferTypeModal
           kind={kind}
@@ -577,8 +582,8 @@ function OfferForm(props: {
           <span className="kl-hint">Added to every message that carries this offer, word for word. {o.offerLine.length}/160 characters.</span>
         </label>
         <label className="wide">
-          Full terms
-          <textarea rows={3} value={o.terms} onChange={(e) => set({ terms: e.target.value })} />
+          Full terms, one point per line
+          <textarea rows={4} value={o.terms} onChange={(e) => set({ terms: e.target.value })} />
         </label>
 
         <div className="of-group wide">To earn it</div>

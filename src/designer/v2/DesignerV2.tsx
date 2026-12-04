@@ -246,6 +246,9 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
     }
   };
   const abortRef = useRef<AbortController | null>(null);
+  // Stop (Nimit, 2026-12-04): the message stopped, back in the chat box to change and send again.
+  const [restoreDraft, setRestoreDraft] = useState<{ text: string; n: number } | null>(null);
+  const lastSent = useRef('');
   // Opened from a signed view link (?view=…): this one campaign, read-only.
   const viewOnly = useMemo(() => new URLSearchParams(location.search).has('view'), []);
   const locked = !!submission || viewOnly;
@@ -297,6 +300,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
     setBusy(true);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    lastSent.current = text;
     let events: V2Event[] = [];
     runAgentStream(
       {
@@ -323,6 +327,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
           setLive(events);
         },
         onResult: (r) => {
+          if (ctrl.signal.aborted) return;
           const diff = diffChangedSteps(before, r.state.campaign);
           setStores({ campaign: r.state.campaign, context: r.state.context });
           setState(withoutCampaign(r.state));
@@ -339,6 +344,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
           setBusy(false);
         },
         onError: (m) => {
+          if (ctrl.signal.aborted) return;
           setTurns((t) => [...t, { role: 'assistant', content: '', events, error: m }]);
           setLive([]);
           setLiveStores(null);
@@ -347,6 +353,28 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
       },
       ctrl.signal,
     );
+  };
+
+  /**
+   * Stop the turn: the request is cancelled (the server stops at its next step), the message comes off the chat and
+   * goes back in the box. A change the agent already saved to the workflow before Stop stays, so the canvas is
+   * reloaded from what is on file.
+   */
+  const stopTurn = () => {
+    const ctrl = abortRef.current;
+    if (!ctrl || !busy) return;
+    ctrl.abort();
+    setTurns((t) => {
+      const i = t.map((x) => x.role).lastIndexOf('user');
+      return i >= 0 ? t.slice(0, i) : t;
+    });
+    setLive([]);
+    setLiveStores(null);
+    setBusy(false);
+    setRestoreDraft({ text: lastSent.current, n: Date.now() });
+    fetchStores(sessionId)
+      .then(({ campaign, context }) => setStores({ campaign, context }))
+      .catch(() => undefined);
   };
 
   // A brief written in the "Create new campaign" modal goes to the designer as soon as the campaign opens.
@@ -934,6 +962,8 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
           cue={locked ? null : cue}
           placeholder={viewOnly ? 'View-only link. Open the app with the password to make changes.' : submission ? `Locked while live. Stop it to change it.` : viewing ? 'Viewing an old version. Go back to current to make changes.' : formQuestions.length ? 'Or reply in your own words…' : built ? 'Ask for a change, or point at any box on the workflow…' : 'Message the agent…'}
           onSend={(t) => send(t)}
+          onStop={stopTurn}
+          restore={restoreDraft}
           locked={!!viewing || locked}
           onShowFocus={showFocus}
           onClear={async () => {

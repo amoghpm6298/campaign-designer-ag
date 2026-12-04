@@ -800,6 +800,17 @@ export const setAnalystStream = (fn: typeof streamClaude | null) => {
   streamImpl = fn ?? streamClaude;
 };
 const running = new Set<string>();
+/** A turn in progress, by chat id, so the person can stop it (the Stop button). */
+const stops = new Map<string, AbortController>();
+/** Stops the turn running in this chat: its question is taken back off the chat, as if never sent. */
+export async function stopAnalystTurn(chatId: string): Promise<boolean> {
+  const c = stops.get(chatId);
+  if (!c) return false;
+  c.abort();
+  // Answer once the turn has wound down (up to 5 s), so a message sent straight after isn't refused as "still answering".
+  for (let i = 0; i < 100 && stops.has(chatId); i++) await new Promise((r) => setTimeout(r, 50));
+  return true;
+}
 
 function historyFor(c: AnalystChat): ApiMessage[] {
   // Earlier turns as text: what was asked, what was answered, and what each query found (purpose and first rows).
@@ -831,6 +842,17 @@ export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | 
   if (!chat) chat = { id: `ac-${randomBytes(5).toString('hex')}`, tenantId, tab, title: text.trim().slice(0, 80), createdAt: now, updatedAt: now, messages: [] };
   if (running.has(chat.id)) throw new Error('The agent is still answering in this conversation.');
   running.add(chat.id);
+  const stop = new AbortController();
+  stops.set(chat.id, stop);
+  // Stopped (the Stop button) or the screen went away mid-turn: the question comes back off the chat, as if never sent.
+  let settled = false;
+  const takeBack = () => {
+    settled = true;
+    const last = chat!.messages[chat!.messages.length - 1];
+    if (last?.role === 'user' && last.at === now) chat!.messages.pop();
+    if (!chat!.messages.length) rmSync(chatFile(tenantId, tab, chat!.id), { force: true });
+    else saveAnalystChat(chat!);
+  };
   try {
     const history = historyFor(chat);
     chat.messages.push({ role: 'user', text: text.trim(), at: now });
@@ -852,12 +874,13 @@ export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | 
     let triedChange = false;
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
+        if (stop.signal.aborted) break;
         const out = round >= MAX_ROUNDS - 1 || Date.now() - started > MAX_MS;
         if (out) messages.push({ role: 'user', content: 'Time is up: no more tools. Answer now with what you have, and say in one line what you could not check.' });
         let content: unknown[] = [];
         let roundText = '';
         const uses: { id: string; name: string; input: Record<string, unknown> }[] = [];
-        for await (const ch of streamImpl({ system, messages, tools: item ? itemToolsFor(tab as 'benefits' | 'offers') : toolsFor(tab), ...(out ? { toolChoice: { type: 'none' }, disableThinking: true } : {}), maxTokens: 8000 })) {
+        for await (const ch of streamImpl({ system, messages, tools: item ? itemToolsFor(tab as 'benefits' | 'offers') : toolsFor(tab), ...(out ? { toolChoice: { type: 'none' }, disableThinking: true } : {}), maxTokens: 8000, signal: stop.signal })) {
           if (ch.text) {
             roundText += ch.text;
             yield { type: 'text', text: ch.text };
@@ -905,12 +928,19 @@ export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | 
       answer.failed = true;
       answer.text = answer.text || `Something went wrong: ${(e as Error).message.split('\n')[0]}`;
     }
+    if (stop.signal.aborted) {
+      takeBack();
+      return chat;
+    }
     answer.queries = env.queries.map((q) => ({ ...q, rows: q.rows?.slice(0, 50) }));
     chat.messages.push(answer);
     chat.updatedAt = new Date().toISOString();
     saveAnalystChat(chat);
+    settled = true;
     return chat;
   } finally {
+    if (!settled) takeBack();
+    stops.delete(chat.id);
     running.delete(chat.id);
   }
 }

@@ -269,7 +269,7 @@ export function agentApiPlugin(): Plugin {
             }
             // Then load every module a route uses (2026-12-03: the first click on each page after a deploy waited for its
             // code to load). One at a time, with a pause between, so pages still load meanwhile.
-            for (const m of ['../src/designer/v2/personalFields.ts', 'agent/compile.ts', 'agent/directEdit.ts', 'agent/loop.ts', 'agent/stepIds.ts', 'analyst/agent.ts', 'analyst/changes.ts', 'analyst/lenses.ts', 'analytics.ts', 'approvals.ts', 'bankSettings.ts', 'campaignFiles.ts', 'campaignVersions.ts', 'convertToFlow.ts', 'costModel.ts', 'dashboards.ts', 'deactivate.ts', 'eventLibrary.ts', 'flowCost.ts', 'incentiveDraft.ts', 'incentiveOverview.ts', 'incentives.ts', 'itemOverview.ts', 'knowledgeOverrides.ts', 'links.ts', 'logos.ts', 'mcp/handler.ts', 'mcp/runner.ts', 'offerAgent/creative.ts', 'offerAgent/index.ts', 'offerImages.ts', 'products.ts', 'rollout.ts', 'signals.ts', 'sizingRun.ts', 'submit.ts', 'tenants.ts', 'transcribe.ts', 'trend.ts']) {
+            for (const m of ['../src/designer/v2/personalFields.ts', 'agent/compile.ts', 'agent/directEdit.ts', 'agent/loop.ts', 'agent/stepIds.ts', 'analyst/agent.ts', 'analyst/changes.ts', 'analyst/lenses.ts', 'analytics.ts', 'approvals.ts', 'bankSettings.ts', 'campaignFiles.ts', 'campaignVersions.ts', 'convertToFlow.ts', 'costModel.ts', 'dashboards.ts', 'deactivate.ts', 'eventLibrary.ts', 'flowCost.ts', 'incentiveDraft.ts', 'incentiveOverview.ts', 'incentives.ts', 'itemOverview.ts', 'knowledgeOverrides.ts', 'links.ts', 'logos.ts', 'mcp/handler.ts', 'mcp/runner.ts', 'offerAgent/creative.ts', 'offerAgent/index.ts', 'offerAgent/sectionEdit.ts', 'offerImages.ts', 'products.ts', 'rollout.ts', 'signals.ts', 'sizingRun.ts', 'submit.ts', 'tenants.ts', 'transcribe.ts', 'trend.ts']) {
               await breathe();
               await load(m).catch(() => undefined);
             }
@@ -597,6 +597,13 @@ export function agentApiPlugin(): Plugin {
             return send(res, r.ok ? 200 : 400, r);
           }
           // The Edit display window: save what a person typed, or the images they uploaded or removed (2026-12-04).
+          // One Setup section's Edit window (2026-12-04): saved straight onto the item, after the same checks as any save.
+          if (url === '/api/incentives/section' && req.method === 'POST') {
+            const E = await load('offerAgent/sectionEdit.ts');
+            const body = (await readBody(req)) as { tenantId?: string; id?: string; changes?: unknown };
+            const out = (E.editIncentiveSection as (t: string, id: string, c: unknown) => { ok: boolean })(String(body.tenantId ?? ''), String(body.id ?? ''), body.changes);
+            return send(res, out.ok ? 200 : 400, out);
+          }
           if (url === '/api/incentives/display/save' && req.method === 'POST') {
             const C = await load('offerAgent/creative.ts');
             const body = (await readBody(req)) as { tenantId?: string; id?: string; display?: Record<string, unknown> };
@@ -691,6 +698,12 @@ export function agentApiPlugin(): Plugin {
             // The item open on the page (a benefit or offer), so the agent answers about it.
             const focus = body.focus && typeof body.focus.id === 'string' ? { id: body.focus.id.slice(0, 80), label: String(body.focus.label ?? '').slice(0, 120) } : undefined;
             return streamSse(res, (A.analystTurn as (t: string, tab: string, c: string | null, x: string, by?: string, f?: unknown) => AsyncGenerator<unknown, unknown>)(String(body.tenantId ?? ''), String(body.tab), body.chatId ? String(body.chatId) : null, text, undefined, focus));
+          }
+          // Stop a page agent's turn (the Stop button): its question is taken back off the chat.
+          if (url === '/api/analyst/stop' && req.method === 'POST') {
+            const A = await load('analyst/agent.ts');
+            const body = (await readBody(req)) as { chatId?: string };
+            return send(res, 200, { ok: await (A.stopAnalystTurn as (id: string) => Promise<boolean>)(String(body.chatId ?? '')) });
           }
           if (url === '/api/analyst/chat' && req.method === 'DELETE') {
             const A = await load('analyst/agent.ts');
@@ -816,6 +829,12 @@ export function agentApiPlugin(): Plugin {
             const text = String(body.text ?? '').trim();
             if (!text) return send(res, 400, { error: 'Say what you would like to create or change.' });
             return streamSse(res, (O.offerTurn as (t: string, c: string | null, x: string, by: string, k: string) => AsyncGenerator<unknown, unknown>)(String(body.tenantId ?? ''), body.chatId ? String(body.chatId) : null, text, 'Campaign manager', body.kind === 'cvp' ? 'cvp' : 'offer'));
+          }
+          // Stop the offer agent's turn (the Stop button): the chat goes back to how it was before the message.
+          if (url === '/api/offer-agent/stop' && req.method === 'POST') {
+            const O = await load('offerAgent/index.ts');
+            const body = (await readBody(req)) as { chatId?: string };
+            return send(res, 200, { ok: await (O.stopOfferTurn as (id: string) => Promise<boolean>)(String(body.chatId ?? '')) });
           }
           if (url === '/api/offer-agent/chat' && req.method === 'GET') {
             const O = await load('offerAgent/index.ts');

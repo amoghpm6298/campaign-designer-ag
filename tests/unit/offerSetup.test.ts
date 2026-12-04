@@ -1,7 +1,7 @@
 // The translation layer for offers and benefits (Nimit, 2026-12-03): one view model for the Setup page and the app
 // preview, from the offer agent's full spec or from an ops-made offer's flat fields.
 import { describe, expect, it } from 'vitest';
-import { conditionValue, offerSetup, type OfferLike } from '../../src/data/offerSetup';
+import { conditionValue, offerSetup, termPoints, type OfferLike } from '../../src/data/offerSetup';
 
 const base: OfferLike = {
   id: 'x',
@@ -68,5 +68,16 @@ describe('offer setup translation', () => {
     const s = offerSetup({ ...base, spec: { offerType: 'TRANSACTION', outcomeType: 'CASHBACK', calculation: { type: 'SLAB', slabs: [{ from: 0, to: 4999, percent: 2 }, { from: 5000, percent: 5 }] } } }, ctx);
     const slabs = group(s, 'Offer calculation')!.rows.find((r) => r.label === 'Slabs')!.value;
     expect(slabs).toEqual({ kind: 'slabs', rows: [{ range: '₹0 – ₹4,999', reward: '2%' }, { range: '₹5,000 – and above', reward: '5%' }] });
+  });
+});
+
+// Terms are always points, one sentence each (Nimit, 2026-12-04), never one paragraph.
+describe('termPoints', () => {
+  it('splits a paragraph into its sentences, without breaking on "Rs." or "e.g."', () => {
+    expect(termPoints('Spend Rs. 500 or more. Counts e.g. dining spends. Cashback does not expire.')).toEqual(['Spend Rs. 500 or more.', 'Counts e.g. dining spends.', 'Cashback does not expire.']);
+  });
+  it('reads terms written one per line, dropping bullets and numbers', () => {
+    expect(termPoints('- First point.\n• Second point.\n3. Third point.')).toEqual(['First point.', 'Second point.', 'Third point.']);
+    expect(termPoints('')).toEqual([]);
   });
 });

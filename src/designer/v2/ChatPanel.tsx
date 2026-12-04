@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MicButton } from '../voice/MicButton';
 import { capFirst } from '../capFirst';
-import { AlertCircle, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, Eraser, Highlighter, LayoutDashboard, Loader2, Maximize2, MessageCircleQuestion, Minimize2, PanelRightClose, Pencil, Wrench, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, Eraser, Highlighter, LayoutDashboard, Loader2, Maximize2, MessageCircleQuestion, Minimize2, PanelRightClose, Pencil, Square, Wrench, X } from 'lucide-react';
 import { AgentStar } from '../analyst/AgentStar';
 import { RichText } from '../RichText';
 import { buildTrace } from './logic';
@@ -51,6 +51,8 @@ export function ChatPanel({
   noun = 'campaign',
   tenantId = '',
   onClear,
+  onStop,
+  restore,
 }: {
   turns: V2Turn[];
   live: V2Event[];
@@ -65,6 +67,10 @@ export function ChatPanel({
   tenantId?: string;
   /** Clear the conversation (archived, never deleted); resolves false when it failed. */
   onClear?: () => Promise<boolean>;
+  /** Stop the turn in progress (the Stop button, shown in place of Send while the agent works). */
+  onStop?: () => void;
+  /** A stopped message, put back in the box to change and send again (n changes each time). */
+  restore?: { text: string; n: number } | null;
 }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -77,6 +83,16 @@ export function ChatPanel({
   }, [full]);
   const [draft, setDraft] = useState('');
   const composeBox = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!restore) return;
+    setDraft(restore.text);
+    requestAnimationFrame(() => {
+      const el = composeBox.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [restore]);
   const [openAnswers, setOpenAnswers] = useState<AnswerItem[] | null>(null);
   const [collapsed, setCollapsedState] = useState(readCollapsed);
   const [seen, setSeen] = useState(turns.length);
@@ -275,10 +291,27 @@ export function ChatPanel({
           aria-label={`Ask the ${title}`}
           disabled={busy || locked}
         />
-        <MicButton value={draft} onChange={(v) => setDraft(capFirst(v))} tenantId={tenantId} target={composeBox} disabled={busy || locked} />
-        <button type="submit" className="ag-send" disabled={busy || locked || !draft.trim()} aria-label="Send">
-          {busy ? <Loader2 size={16} className="ag-spin" /> : <ArrowUp size={16} />}
-        </button>
+        <MicButton
+          value={draft}
+          onChange={(v) => setDraft(capFirst(v))}
+          onDone={(v) => {
+            if (busy || locked || !v.trim()) return;
+            onSend(capFirst(v).trim());
+            setDraft('');
+          }}
+          tenantId={tenantId}
+          target={composeBox}
+          disabled={busy || locked}
+        />
+        {busy && onStop ? (
+          <button key="stop" type="button" className="ag-send ag-stop" onClick={(e) => { e.preventDefault(); onStop(); }} aria-label="Stop" title="Stop, and edit your message">
+            <Square size={12} fill="currentColor" />
+          </button>
+        ) : (
+          <button key="send" type="submit" className="ag-send" disabled={busy || locked || !draft.trim()} aria-label="Send">
+            {busy ? <Loader2 size={16} className="ag-spin" /> : <ArrowUp size={16} />}
+          </button>
+        )}
       </form>
     </aside>
   );

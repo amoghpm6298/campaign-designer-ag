@@ -187,6 +187,10 @@
 .ag-compose textarea:focus { outline: none; border-color: var(--accent-edge); box-shadow: var(--ring); }
 .ag-send { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: var(--r-md); background: var(--accent); color: #fff; cursor: pointer; flex: 0 0 auto; }
 .ag-send:disabled { opacity: 0.4; cursor: default; }
+/* Stop, while the agent works: cancels the turn and puts the message back in the box. */
+.ag-send.ag-stop { background: var(--text, #101828); }
+.ag-send svg, .oa-send svg, .vx-mic svg { pointer-events: none; }
+.ag-send.ag-stop:hover { background: var(--text-muted, #475467); }
 
 /* ---------- a page's sections: the latest items, then dashboards ---------- */
 .pg-see-all { display: flex; justify-content: center; margin-top: 16px; }
@@ -204,6 +208,10 @@
   cursor: pointer;
 }
 .pg-see-all button:hover, .db-ask:hover { text-decoration: underline; }
+/* See all / See less: a real button (Nimit, 2026-12-04). */
+.pg-see-all button { font-size: 14px; padding: 9px 18px; border: 1px solid var(--accent-edge, #c7d7fe); border-radius: 999px; background: var(--surface, #fff); box-shadow: 0 1px 2px rgba(16, 24, 40, .05); }
+.pg-see-all button:hover { text-decoration: none; background: var(--accent-wash); }
+.pg-see-all button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .db-sec { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--border); }
 .db-sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
@@ -356,3 +364,16 @@
 .ag-empty .ag-starters { margin-top: auto; }
 .ag-starters button { background: var(--accent-wash, #eef4ff); border-color: var(--accent-edge, #c7d7fe); color: var(--accent, #1d4ed8); font-weight: 500; }
 .ag-starters button:hover { background: #e0eaff; border-color: var(--accent, #1d4ed8); }
+/* The agent's name types in when a page opens; the star turns and settles once (2026-12-04). Kept small on purpose. */
+.ag-typed { position: relative; white-space: nowrap; }
+.ag-typed-ghost { visibility: hidden; }
+.ag-caret { display: inline-block; width: 2px; height: 1em; margin-left: 1px; vertical-align: -0.12em; background: var(--accent); }
+.ag-star-in { display: inline-grid; place-items: center; color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .ag-star-in { animation: ag-star-in 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+}
+@keyframes ag-star-in {
+  0% { transform: scale(0.4) rotate(-90deg); opacity: 0; }
+  60% { transform: scale(1.18) rotate(12deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); }
+}

@@ -5,7 +5,7 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, Lock } from 'lucide-react';
 import { apiUrl } from '../api';
-import type { DisplayContent } from '../../data/offerSetup';
+import { termPoints, type DisplayContent } from '../../data/offerSetup';
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 
@@ -100,7 +100,13 @@ export function AppPreview({ d, actions }: { d: DisplayContent; actions?: ReactN
                   <button className="ap-acc" aria-expanded={termsOpen} onClick={() => setTermsOpen((v) => !v)}>
                     Offer terms {termsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                   </button>
-                  {termsOpen && <p className="ap-terms">{d.terms}</p>}
+                  {termsOpen && (
+                    <ul className="ap-terms">
+                      {termPoints(d.terms).map((x, i) => (
+                        <li key={i}>{x}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
               <div className="ap-cta-bar">

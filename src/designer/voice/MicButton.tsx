@@ -2,9 +2,10 @@
 // - while you speak, the browser's own speech recognition writes your words into the box as you go (shown lighter);
 // - when you pause (about 1.5 s of quiet) it stops by itself, or tap again to stop;
 // - the recording goes to the server, Groq's Whisper writes the accurate transcript, and it replaces the live words.
-// Nothing is sent: the words stay in the box to check and send. If the transcript can't be had, the live words stay.
+// In a chat box (onDone given) what was said is sent as soon as the transcript is back (Nimit, 2026-12-04); elsewhere
+// the words stay in the box. If the transcript can't be had, the live words stay in the box, unsent, to check.
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Loader2, Mic, Square } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { apiUrl } from '../api';
 import './voice.css';
 
@@ -33,8 +34,23 @@ const MAX_MS = 120_000;
 /** Joins what was in the box before speaking with what was said. */
 const join = (base: string, said: string) => (base.trim() ? `${base.replace(/\s+$/, '')} ${said.trim()}` : said.trim());
 
-export function MicButton({ value, onChange, tenantId = '', target, disabled = false, size = 16 }: { value: string; onChange: (v: string) => void; tenantId?: string; target?: RefObject<HTMLTextAreaElement | HTMLInputElement | null>; disabled?: boolean; size?: number }) {
+/** A voice wave: five bars. They sway gently at rest and follow the voice while listening (voice.css). */
+function Wave({ size }: { size: number }) {
+  const bars = [5, 10, 15, 10, 5];
+  return (
+    <svg width={size + 2} height={size + 2} viewBox="0 0 20 20" aria-hidden="true" className="vx-wave">
+      {bars.map((h, i) => (
+        <g key={i} className="vx-bar" style={{ ['--i' as string]: i, ['--amp' as string]: [0.7, 1.2, 1.5, 1.1, 0.8][i] }}>
+          <rect x={2 + i * 3.5} y={10 - h / 2} width={2} height={h} rx={1} />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+export function MicButton({ value, onChange, onDone, tenantId = '', target, disabled = false, size = 16 }: { value: string; onChange: (v: string) => void; onDone?: (v: string) => void; tenantId?: string; target?: RefObject<HTMLTextAreaElement | HTMLInputElement | null>; disabled?: boolean; size?: number }) {
   const [state, setState] = useState<State>('idle');
+  const btn = useRef<HTMLButtonElement>(null);
   const [note, setNote] = useState('');
   const run = useRef<{ stop: () => void; cancel: () => void } | null>(null);
   const latest = useRef(value);
@@ -109,12 +125,17 @@ export function MicButton({ value, onChange, tenantId = '', target, disabled = f
     let heard = false;
     let lastLoud = began;
     let cancelled = false;
+    let level = 0;
     const tick = setInterval(() => {
       analyser.getFloatTimeDomainData(buf);
       let sum = 0;
       for (const v of buf) sum += v * v;
       const rms = Math.sqrt(sum / buf.length);
       const now = Date.now();
+      // How loud, for the wave (0 to 1), eased so it moves like a voice rather than flickering.
+      const lvl = Math.min(1, rms * 14);
+      level = level * 0.5 + lvl * 0.5;
+      btn.current?.style.setProperty('--vx-level', level.toFixed(2));
       if (rms > 0.02) {
         heard = true;
         lastLoud = now;
@@ -124,6 +145,7 @@ export function MicButton({ value, onChange, tenantId = '', target, disabled = f
 
     const cleanup = () => {
       clearInterval(tick);
+      btn.current?.style.removeProperty('--vx-level');
       stream.getTracks().forEach((t) => t.stop());
       void ctx.close().catch(() => undefined);
       run.current = null;
@@ -166,7 +188,13 @@ export function MicButton({ value, onChange, tenantId = '', target, disabled = f
         const body = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
         if (!res.ok) throw new Error(body.error ?? 'Transcription failed. Your words from the browser are kept.');
         const said = (body.text ?? '').trim() || live;
-        onChange(said ? join(base, said) : base);
+        const final = said ? join(base, said) : base;
+        onChange(final);
+        if (onDone && said) {
+          setState('idle');
+          onDone(final);
+          return;
+        }
       } catch (e) {
         if (live) onChange(join(base, live));
         setNote((e as Error).message);
@@ -180,10 +208,11 @@ export function MicButton({ value, onChange, tenantId = '', target, disabled = f
     run.current = { stop, cancel };
   };
 
-  const label = state === 'listening' ? 'Stop and use what I said' : state === 'finishing' ? 'Writing it down' : 'Speak instead of typing';
+  const label = state === 'listening' ? (onDone ? 'Stop and send what I said' : 'Stop and use what I said') : state === 'finishing' ? 'Writing it down' : 'Speak instead of typing';
   return (
     <span className="vx-wrap">
       <button
+        ref={btn}
         type="button"
         className={`vx-mic ${state}`}
         onClick={() => (state === 'idle' ? void start() : state === 'listening' ? run.current?.stop() : undefined)}
@@ -192,16 +221,16 @@ export function MicButton({ value, onChange, tenantId = '', target, disabled = f
         aria-pressed={state === 'listening'}
         title={label}
       >
-        {state === 'finishing' ? <Loader2 size={size} className="vx-spin" /> : state === 'listening' ? <Square size={size - 4} fill="currentColor" /> : <Mic size={size} />}
+        {state === 'finishing' ? <Loader2 size={size} className="vx-spin" /> : <Wave size={size} />}
       </button>
       {state === 'listening' && (
         <span className="vx-status" role="status">
-          Listening… pause or tap to finish
+          {onDone ? 'Listening… pause or tap to send' : 'Listening… pause or tap to finish'}
         </span>
       )}
       {state === 'finishing' && (
         <span className="vx-status" role="status">
-          Writing it down…
+          {onDone ? 'Writing it down, then sending…' : 'Writing it down…'}
         </span>
       )}
       {note && state === 'idle' && (

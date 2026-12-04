@@ -6,21 +6,33 @@
   display: grid;
   place-items: center;
   border: 1px solid var(--border);
-  border-radius: var(--r-md, 10px);
+  border-radius: 50%;
   background: var(--surface, #fff);
   color: var(--text-muted);
   cursor: pointer;
+  --vx-level: 0;
 }
 .vx-mic:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-edge); background: var(--accent-wash); }
 .vx-mic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .vx-mic:disabled { opacity: 0.5; cursor: default; }
-.vx-mic.listening { color: #fff; background: var(--bad); border-color: var(--bad); }
+.vx-mic.listening { color: #fff; background: var(--accent); border-color: var(--accent); }
+/* The wave: five bars. At rest they sway a little, out of step, like a voice; listening, they follow its loudness. */
+.vx-wave rect { fill: currentColor; }
+.vx-bar rect { transform-box: fill-box; transform-origin: center; transition: transform 0.12s ease-out; }
+.vx-mic.listening .vx-bar rect { transform: scaleY(calc(0.35 + var(--vx-level) * var(--amp))); }
 @media (prefers-reduced-motion: no-preference) {
-  .vx-mic.listening { animation: vx-pulse 1.4s ease-out infinite; }
+  .vx-bar { transform-box: fill-box; transform-origin: center; animation: vx-sway 2.6s ease-in-out infinite; animation-delay: calc(var(--i) * -0.45s); }
+  .vx-mic.listening .vx-bar { animation-duration: 0.9s; }
+  .vx-mic:disabled .vx-bar { animation: none; }
+  .vx-mic.listening { animation: vx-pulse 1.6s ease-out infinite; }
+}
+@keyframes vx-sway {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.72); }
 }
 @keyframes vx-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(217, 45, 32, 0.45); }
-  100% { box-shadow: 0 0 0 10px rgba(217, 45, 32, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.35); }
+  100% { box-shadow: 0 0 0 10px rgba(37, 99, 235, 0); }
 }
 .vx-spin { animation: vx-spin 1s linear infinite; }
 @keyframes vx-spin { to { transform: rotate(360deg); } }

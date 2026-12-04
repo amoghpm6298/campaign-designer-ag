@@ -5,8 +5,9 @@ import '../cards.css';
 import { setUrl, urlParam } from '../route';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, MessageSquare, MoreHorizontal, Pencil, X } from 'lucide-react';
+import { ChevronLeft, Megaphone, MessageSquare, MoreHorizontal, Pencil, Route, X } from 'lucide-react';
 import { AgentStar } from '../analyst/AgentStar';
+import { SectionEditor, sectionFields } from './SectionEditor';
 import { apiUrl } from '../api';
 import { AppPreview } from './AppPreview';
 import { DisplayEditor } from './DisplayEditor';
@@ -21,6 +22,14 @@ function Value({ v }: { v: SetupValue }) {
   switch (v.kind) {
     case 'text':
       return <span>{v.text}</span>;
+    case 'list':
+      return (
+        <ul className="od-points">
+          {v.items.map((x, i) => (
+            <li key={i}>{x}</li>
+          ))}
+        </ul>
+      );
     case 'chips':
       return (
         <span className="od-chips">
@@ -193,6 +202,8 @@ export function OfferDetail(props: {
       : `Draft ${what} that gives the offer "${o.label}" (id ${o.id}) to the customers it suits best: ${o.offerLine} Who it should reach: `;
   };
   const [editing, setEditing] = useState(false);
+  /** Which Setup section is open in its Edit window (basics, terms, or a Set-up group title). */
+  const [section, setSection] = useState<string | null>(null);
   // The bank's own words for these (Nimit, 2026-12-04): Construct, Capping, Duration, Trigger.
   const aboutFacts: [string, ReactNode][] = [
     // Smart Engage's own estimate for budgets, not an engine field (the engine's caps are in Setup › Capping).
@@ -267,6 +278,7 @@ export function OfferDetail(props: {
     </>
   );
   return (
+    <div className="od-shell">
     <div className="cd-page od" style={{ ['--od-top-h' as string]: `${topH}px` }}>
       {/* Breadcrumb, title and tabs stay on screen while the page scrolls (Nimit, 2026-12-03). A draft's header is
           tall (its line, Approve, the note), so it scrolls as before. */}
@@ -412,11 +424,26 @@ export function OfferDetail(props: {
                       <Pencil size={13} aria-hidden="true" /> Edit
                     </button>
                   )}
+                  {/* Every other section: its own Edit window, saved straight onto the item (Nimit, 2026-12-04). */}
+                  {(step.key === 'basics' || step.key === 'terms') && sectionFields(step.key, o as never) && (
+                    <button className="od-btn sm" onClick={() => setSection(step.key)}>
+                      <Pencil size={13} aria-hidden="true" /> Edit
+                    </button>
+                  )}
                 </header>
                 {step.key === 'display' && writeErr && <p className="od-warn">{writeErr}</p>}
                 {step.groups.map((g, gi) => (
                   <div key={gi} className="od-group">
-                    {g.title && <h3>{g.title}</h3>}
+                    {g.title && (
+                      <div className="od-group-head">
+                        <h3>{g.title}</h3>
+                        {step.key === 'setup' && sectionFields(g.title, o as never) && (
+                          <button className="od-group-edit" onClick={() => setSection(g.title)} aria-label={`Edit ${g.title.toLowerCase()}`}>
+                            <Pencil size={12} aria-hidden="true" /> Edit
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {g.rows.length ? (
                       <dl className="od-rows">
                         {g.rows.map((r, ri) => (
@@ -465,7 +492,30 @@ export function OfferDetail(props: {
                 {props.usedIn.length ? (
                   <UsedInTable rows={props.usedIn} onOpen={(u) => props.onOpenItem(u.id, u.kind)} />
                 ) : (
-                  <p className="od-muted">{o.status === 'live' ? 'No journey or campaign uses it yet.' : 'Journeys and campaigns can use it once it is live.'}</p>
+                  // Empty, said plainly with the next step (Nimit, 2026-12-04), not a grey line under the heading.
+                  <div className="od-used-empty">
+                    <span className="od-used-empty-icon" aria-hidden="true">
+                      <Route size={18} />
+                    </span>
+                    <div>
+                      <b>{o.status === 'live' ? 'Not in any journey or campaign yet' : 'Not live yet'}</b>
+                      <p>
+                        {o.status === 'live'
+                          ? `Nobody is being told about this ${o.kind === 'cvp' ? 'benefit' : 'offer'} yet. Use it in a journey, or create a campaign, to reach the customers it suits.`
+                          : `Journeys and campaigns can use this ${o.kind === 'cvp' ? 'benefit' : 'offer'} once it is approved and live.`}
+                      </p>
+                    </div>
+                    {o.status === 'live' && props.onCompose && (
+                      <div className="od-used-empty-acts">
+                        <button className="od-btn sm" onClick={() => props.onCompose!('flow', composeText('flow'))}>
+                          <Route size={13} aria-hidden="true" /> Use in a journey
+                        </button>
+                        <button className="od-btn sm" onClick={() => props.onCompose!('campaign', composeText('campaign'))}>
+                          <Megaphone size={13} aria-hidden="true" /> Create a campaign
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 )}
                 {o.updatedAt && (
                   <p className="od-muted">
@@ -476,18 +526,8 @@ export function OfferDetail(props: {
               </section>
         </>
       )}
-      {/* The next step once a benefit or offer is live: put it to work (Nimit, 2026-12-04). Opens that agent full page
-          with the ask written, ready to send or add to. */}
-      {o.status === 'live' && props.onCompose && (
-        <div className="od-float" role="region" aria-label="Use it">
-          <span className="od-float-txt">Put this {o.kind === 'cvp' ? 'benefit' : 'offer'} to work</span>
-          <button className="od-float-btn" onClick={() => props.onCompose!('flow', composeText('flow'))}>
-            <AgentStar size={14} /> Use in a journey
-          </button>
-          <button className="od-float-btn" onClick={() => props.onCompose!('campaign', composeText('campaign'))}>
-            <AgentStar size={14} /> Use in a campaign
-          </button>
-        </div>
+      {section && (
+        <SectionEditor tenantId={props.tenantId} offer={o as never} section={section} onClose={() => setSection(null)} onSaved={() => props.onChanged?.()} />
       )}
       {editing && (
         <DisplayEditor
@@ -516,6 +556,22 @@ export function OfferDetail(props: {
         </div>,
           document.body,
         )}
+    </div>
+    {/* The next step once a benefit or offer is live: put it to work (Nimit, 2026-12-04). Pinned to the bottom of the
+        page, whatever its length; opens that agent full page with the ask written, ready to send or add to. */}
+    {o.status === 'live' && props.onCompose && (
+      <div className="od-float-dock">
+        <div className="od-float" role="region" aria-label="Boost engagement">
+          <span className="od-float-txt">Boost engagement</span>
+          <button className="od-float-btn" onClick={() => props.onCompose!('flow', composeText('flow'))}>
+            <Route size={15} aria-hidden="true" /> Use in a journey
+          </button>
+          <button className="od-float-btn" onClick={() => props.onCompose!('campaign', composeText('campaign'))}>
+            <Megaphone size={15} aria-hidden="true" /> Create a campaign
+          </button>
+        </div>
+      </div>
+    )}
     </div>
   );
 }

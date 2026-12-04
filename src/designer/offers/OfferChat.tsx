@@ -4,7 +4,7 @@
 // the offer and approving it.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUp, X } from 'lucide-react';
+import { ArrowUp, Square, X } from 'lucide-react';
 import { AgentStar } from '../analyst/AgentStar';
 import { apiUrl } from '../api';
 import { Markdown } from '../v2/Markdown';
@@ -52,8 +52,8 @@ const DOING: Record<string, string> = {
   save_draft: 'Saving the draft',
 };
 
-async function runTurn(tenantId: string, kind: 'cvp' | 'offer', chatId: string | null, text: string, on: { tool: (name: string) => void; chat: (id: string) => void; saved: () => void }): Promise<ChatView> {
-  const res = await fetch(apiUrl('/api/offer-agent/turn'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId, chatId, text, kind }) });
+async function runTurn(tenantId: string, kind: 'cvp' | 'offer', chatId: string | null, text: string, on: { tool: (name: string) => void; chat: (id: string) => void; saved: () => void }, signal?: AbortSignal): Promise<ChatView> {
+  const res = await fetch(apiUrl('/api/offer-agent/turn'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId, chatId, text, kind }), signal });
   if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Request failed (${res.status}).`);
   const reader = res.body.getReader();
   const dec = new TextDecoder();
@@ -92,7 +92,29 @@ export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer';
   const endRef = useRef<HTMLDivElement>(null);
   const busy = pending != null;
 
+  // The turn in progress, so Stop can cancel it.
+  const turn = useRef<{ ctrl: AbortController; text: string; stopped: boolean } | null>(null);
+  /** Stop (Nimit, 2026-12-04): cancel the turn; the chat goes back to before it and the message returns to the box. */
+  const stopTurn = () => {
+    const t = turn.current;
+    if (!t) return;
+    t.stopped = true;
+    if (chatId.current) void fetch(apiUrl('/api/offer-agent/stop'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chatId: chatId.current }) }).catch(() => undefined);
+    t.ctrl.abort();
+    turn.current = null;
+    setPending(null);
+    setDoing(null);
+    setText(t.text);
+    requestAnimationFrame(() => {
+      const el = replyBox.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  };
   const send = async (t: string) => {
+    const me = { ctrl: new AbortController(), text: t, stopped: false };
+    turn.current = me;
     setPending(t);
     setError(null);
     setDoing('Reading your request');
@@ -101,14 +123,18 @@ export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer';
         tool: (n) => setDoing(DOING[n] ?? 'Working on it'),
         chat: (id) => (chatId.current = id),
         saved: props.onSaved,
-      });
+      }, me.ctrl.signal);
+      if (me.stopped) return;
       chatId.current = v.chatId;
       setView(v);
     } catch (e) {
-      setError((e as Error).message);
+      if (!me.stopped) setError((e as Error).message);
     } finally {
-      setPending(null);
-      setDoing(null);
+      if (!me.stopped) {
+        turn.current = null;
+        setPending(null);
+        setDoing(null);
+      }
     }
   };
 
@@ -198,10 +224,26 @@ export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer';
                   }
                 }}
               />
-              <MicButton value={text} onChange={(v) => setText(capFirst(v))} tenantId={props.tenantId} target={replyBox} disabled={busy} />
-              <button type="submit" className="oa-send" aria-label="Send" disabled={busy || !text.trim()}>
-                <ArrowUp aria-hidden="true" />
-              </button>
+              <MicButton
+                value={text}
+                onChange={(v) => setText(capFirst(v))}
+                onDone={(v) => {
+                  setText('');
+                  void send(capFirst(v).trim());
+                }}
+                tenantId={props.tenantId}
+                target={replyBox}
+                disabled={busy}
+              />
+              {busy ? (
+                <button key="stop" type="button" className="oa-send oa-stop" aria-label="Stop" title="Stop, and edit your message" onClick={(e) => { e.preventDefault(); stopTurn(); }}>
+                  <Square aria-hidden="true" fill="currentColor" />
+                </button>
+              ) : (
+                <button key="send" type="submit" className="oa-send" aria-label="Send" disabled={!text.trim()}>
+                  <ArrowUp aria-hidden="true" />
+                </button>
+              )}
             </form>
           </section>
           <aside className="oa-preview" aria-label="The offer so far">

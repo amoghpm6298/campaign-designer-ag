@@ -3,7 +3,7 @@
 // component, filtered by kind. Opening a card loads its campaign and its chat from the
 // server, exactly as it was left.
 import { useEffect, useState } from 'react';
-import { FlaskConical, LayoutList, Plus, Repeat, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, FlaskConical, LayoutList, Plus, Repeat, X } from 'lucide-react';
 import { ProductPicker } from '../ProductPicker';
 import { fetchLogos, scopeNames, type LogoView } from './api';
 import type { KnowledgeBase, Tenant } from '../types';
@@ -289,9 +289,20 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
                 </div>
               )}
               {!shown.length && <div className="cv-home-empty small">No {noun}s here.</div>}
-              {capped && !grouped && (
+              {/* Expands in place, and collapses back (Nimit, 2026-12-04); the dashboards stay below either way. */}
+              {!grouped && filter === 'all' && !filtering && shown.length > 6 && (
                 <div className="pg-see-all">
-                  <button onClick={() => setAll(true)}>See all {shown.length}</button>
+                  <button aria-expanded={all} onClick={() => setAll(!all)}>
+                    {all ? (
+                      <>
+                        See less <ChevronUp size={15} aria-hidden="true" />
+                      </>
+                    ) : (
+                      <>
+                        See all {shown.length} {noun}s <ChevronDown size={15} aria-hidden="true" />
+                      </>
+                    )}
+                  </button>
                 </div>
               )}
             </>

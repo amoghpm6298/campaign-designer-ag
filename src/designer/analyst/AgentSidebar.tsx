@@ -2,7 +2,7 @@
 // the page's items, shows charts, builds dashboards and drafts new items (drafts only: a person approves). Collapsed
 // to a slim rail when you're done; whether it's open is remembered per browser.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, ChevronDown, FileText, History, LayoutDashboard, Loader2, Maximize2, Minimize2, PanelRightClose, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowUp, ChevronDown, FileText, History, LayoutDashboard, Loader2, Maximize2, Minimize2, PanelRightClose, Plus, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { Markdown } from '../v2/Markdown';
 import { ChartCard } from '../v2/AnalyticsView';
 import { agentMadeSomething, deleteChat, fetchChat, fetchChats, undoChange, runAnalystTurn, TAB_NOUN, TAB_TITLE, type AnalystChat, type ChangeCard, type ChatMessage, type DraftRecord, type QueryRecord, type Tab } from './api';
@@ -11,6 +11,7 @@ import './analyst.css';
 import { AgentStar } from './AgentStar';
 import { MicButton } from '../voice/MicButton';
 import { capFirst } from '../capFirst';
+import { apiUrl } from '../api';
 
 const OPEN_KEY = 'se.agentSidebar.open';
 /** The Ops tabs: their agents change things live, and have no dashboards. */
@@ -118,9 +119,34 @@ export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null, compose 
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
   }, [chat, live?.text, live?.charts?.length, step]);
 
+  // The turn in progress, so Stop can cancel it: its request, its chat (once the server has named it), and what was asked.
+  const turn = useRef<{ ctrl: AbortController; chatId: string; question: string; hadChat: boolean; stopped: boolean } | null>(null);
+  /** Stop (Nimit, 2026-12-04): cancel the turn and put the question back in the box, to change and send again. */
+  const stopTurn = () => {
+    const t = turn.current;
+    if (!t) return;
+    t.stopped = true;
+    if (t.chatId) void fetch(apiUrl('/api/analyst/stop'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chatId: t.chatId }) }).catch(() => undefined);
+    t.ctrl.abort();
+    setChat((c) => (!c ? c : !t.hadChat ? null : { ...c, messages: c.messages.slice(0, -1) }));
+    setLive(null);
+    setBusy(false);
+    setStep('');
+    setText(t.question);
+    turn.current = null;
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  };
+
   const send = async (q: string) => {
     const question = q.trim();
     if (!question || busy) return;
+    const me = { ctrl: new AbortController(), chatId: chat?.id ?? '', question, hadChat: !!chat?.id, stopped: false };
+    turn.current = me;
     setText('');
     setError('');
     setBusy(true);
@@ -135,7 +161,10 @@ export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null, compose 
     };
     try {
       const done = await runAnalystTurn(tenantId, tab, chat?.id || null, question, {
-        chat: (id) => write(lastChatKey(tenantId, tab, focusId), id),
+        chat: (id) => {
+          me.chatId = id;
+          write(lastChatKey(tenantId, tab, focusId), id);
+        },
         text: (t) => update((a) => (a.text += t)),
         // A tool is running: anything said before it was thinking aloud, not the answer.
         step: (label) => {
@@ -156,19 +185,23 @@ export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null, compose 
           update((a) => a.changes!.push(c));
           agentMadeSomething(tab);
         },
-      }, undefined, focus);
+      }, me.ctrl.signal, focus);
+      if (me.stopped) return;
       setChat(done);
       write(lastChatKey(tenantId, tab, focusId), done.id);
       fetchChats(tenantId, tab)
         .then((r) => setChats(r.chats))
         .catch(() => undefined);
     } catch (e) {
-      setError((e as Error).message);
+      if (!me.stopped) setError((e as Error).message);
     } finally {
-      setLive(null);
-      setBusy(false);
-      setStep('');
-      input.current?.focus();
+      if (!me.stopped) {
+        turn.current = null;
+        setLive(null);
+        setBusy(false);
+        setStep('');
+        input.current?.focus();
+      }
     }
   };
 
@@ -254,8 +287,8 @@ export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null, compose 
   return (
     <aside className={`ag-panel${full ? ' full' : ''}`} aria-label={`${TAB_TITLE[tab]} agent`}>
       <header className="ag-head">
-        <span className="ag-title">
-          <AgentStar size={16} /> {one ? `${capFirst(one)} agent` : `${TAB_TITLE[tab]} agent`}
+        <span className="ag-title" key={`${tab}:${focusId}`}>
+          <span className="ag-star-in"><AgentStar size={16} /></span> <Typed text={one ? `${capFirst(one)} agent` : `${TAB_TITLE[tab]} agent`} />
         </span>
         <span className="ag-head-btns">
           {full && (
@@ -385,10 +418,16 @@ export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null, compose 
             }
           }}
         />
-        <MicButton value={text} onChange={(v) => setText(capFirst(v))} tenantId={tenantId} target={input} disabled={busy} />
-        <button type="submit" className="ag-send" disabled={busy || !text.trim()} aria-label="Send">
-          <ArrowUp size={16} />
-        </button>
+        <MicButton value={text} onChange={(v) => setText(capFirst(v))} onDone={(v) => void send(capFirst(v))} tenantId={tenantId} target={input} disabled={busy} />
+        {busy ? (
+          <button key="stop" type="button" className="ag-send ag-stop" onClick={(e) => { e.preventDefault(); stopTurn(); }} aria-label="Stop" title="Stop, and edit your message">
+            <Square size={12} fill="currentColor" />
+          </button>
+        ) : (
+          <button key="send" type="submit" className="ag-send" disabled={!text.trim()} aria-label="Send">
+            <ArrowUp size={16} />
+          </button>
+        )}
       </form>
       </div>
       </div>
@@ -526,4 +565,27 @@ function diffFields(before: unknown, after: unknown): { key: string; before?: st
     .filter((k) => JSON.stringify(b[k]) !== JSON.stringify(a[k]))
     .slice(0, 8)
     .map((k) => ({ key: k.replace(/_/g, ' '), ...(before ? { before: show(b[k]).slice(0, 160) } : {}), after: show(a[k]).slice(0, 160) }));
+}
+
+/**
+ * The agent's name, typed in when a page opens (Nimit, 2026-12-04): a quick nod towards the agent, about half a
+ * second, once per page. Shown whole at once when the system asks for reduced motion.
+ */
+function Typed({ text }: { text: string }) {
+  const still = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const [n, setN] = useState(still ? text.length : 0);
+  useEffect(() => {
+    if (still) return;
+    const step = Math.max(18, Math.round(480 / Math.max(1, text.length)));
+    const t = setInterval(() => setN((k) => (k >= text.length ? (clearInterval(t), k) : k + 1)), step);
+    return () => clearInterval(t);
+  }, [text, still]);
+  return (
+    <span className="ag-typed" aria-label={text}>
+      <span aria-hidden="true">{text.slice(0, n)}</span>
+      {n < text.length && <span className="ag-caret" aria-hidden="true" />}
+      {/* Keeps the title its full width while it types, so the buttons beside it don't move. */}
+      <span className="ag-typed-ghost" aria-hidden="true">{text.slice(n)}</span>
+    </span>
+  );
 }

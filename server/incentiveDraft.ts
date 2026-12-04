@@ -125,7 +125,7 @@ ${signals.map((s) => `  - ${s.key} (${s.label}; ${s.type}; operators: ${operator
   A rule no signal can express goes in unmatchedCriteria, in plain words.
 - validFrom, validTo: the dates it runs.
 - offerLine: the line the customer reads, at most 160 characters, no links, ending "T&Cs apply." Write it from the facts given.
-- terms: the full terms, written from the facts given.
+- terms: the full terms, written from the facts given: one point per line, each a short complete sentence, never one paragraph.
 
 Rules:
 - NEVER invent a business fact. Amounts, costs, dates, windows and who qualifies come only from what ops said. If it wasn't said, leave it empty: "" for text and choices, 0 for numbers, [] for lists.

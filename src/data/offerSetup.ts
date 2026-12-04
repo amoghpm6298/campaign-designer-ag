@@ -15,7 +15,8 @@ export type SetupValue =
   | { kind: 'slabs'; rows: { range: string; reward: string }[] }
   | { kind: 'color'; hex: string }
   | { kind: 'link'; text: string; href: string }
-  | { kind: 'image'; url: string | null };
+  | { kind: 'image'; url: string | null }
+  | { kind: 'list'; items: string[] };
 export interface SetupRow {
   label: string;
   value: SetupValue;
@@ -150,6 +151,32 @@ function capPeriod(s: Record<string, any>, period: string): string {
   const own = (s.startsOn === 'OPT_IN' || s.startsOn === 'GIVEN') && s.windowDays;
   if (own && (period === 'LIFETIME' || period === 'CUSTOMER_WINDOW')) return `for ${s.windowDays} days from ${s.startsOn === 'OPT_IN' ? 'opt-in' : 'getting the offer'}`;
   return `a ${(PERIOD[period] ?? period).toLowerCase()}`;
+}
+
+// Words that end in a full stop without ending a sentence ("Rs. 500", "e.g. dining").
+const NOT_AN_END = /(?:^|\s)(?:rs|no|e\.g|i\.e|vs|etc|approx|ltd|pvt|co|mr|mrs|ms|dr|st|min|max|incl|excl|a\.m|p\.m)\.$/i;
+
+/**
+ * Terms as points, one sentence each (Nimit, 2026-12-04: terms are always bullet sentences, never a paragraph).
+ * Terms written one point per line are read line by line (a leading bullet or number is dropped); a paragraph from
+ * before is split into its sentences. Shared by Setup, the app preview and the Edit window.
+ */
+export function termPoints(text: string | null | undefined): string[] {
+  const raw = String(text ?? '').trim();
+  if (!raw) return [];
+  const lines = raw.split(/\n+/).map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)])\s+/, '').trim()).filter(Boolean);
+  if (lines.length > 1) return lines;
+  const out: string[] = [];
+  let cur = '';
+  for (const part of raw.split(/(?<=[.!?])\s+/)) {
+    cur = cur ? `${cur} ${part}` : part;
+    if (/[.!?]$/.test(cur) && !NOT_AN_END.test(cur)) {
+      out.push(cur.trim());
+      cur = '';
+    }
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
 }
 
 export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
@@ -329,7 +356,7 @@ export function offerSetup(o: OfferLike, ctx: SetupContext): OfferSetup {
     { key: 'basics', title: 'Basic details', groups: [{ title: '', rows: basics }] },
     { key: 'setup', title: 'Set-up offer', groups: setup },
     { key: 'display', title: 'Display elements', groups: [{ title: '', rows: displayRows }] },
-    { key: 'terms', title: 'Full terms', groups: [{ title: '', rows: [{ label: 'Terms', value: t(o.terms) }] }] },
+    { key: 'terms', title: 'Full terms', groups: [{ title: '', rows: [{ label: 'Terms', value: termPoints(o.terms).length ? { kind: 'list', items: termPoints(o.terms) } : t('Not written yet') }] }] },
   ];
   return { lane, steps, display };
 }

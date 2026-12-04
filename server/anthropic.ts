@@ -618,10 +618,13 @@ export function humaniseModelError(raw: string): { message: string; action?: str
  * For the offer creation agent (server/offerAgent), which runs its own tool loop.
  * The model defaults to the configured Sonnet.
  */
-export async function messagesRaw(body: Record<string, unknown>, timeoutMs = 180_000): Promise<{ content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[]; stop_reason?: string; usage?: unknown; model?: string }> {
+export async function messagesRaw(body: Record<string, unknown>, timeoutMs = 180_000, signal?: AbortSignal): Promise<{ content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[]; stop_reason?: string; usage?: unknown; model?: string }> {
   const key = apiKey();
+  if (signal?.aborted) throw new AnthropicCallError('Stopped.');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const onStop = () => controller.abort();
+  signal?.addEventListener('abort', onStop);
   try {
     const res = await fetch(`${API}/messages`, {
       method: 'POST',
@@ -635,9 +638,11 @@ export async function messagesRaw(body: Record<string, unknown>, timeoutMs = 180
     }
     return (await res.json()) as Awaited<ReturnType<typeof messagesRaw>>;
   } catch (e) {
+    if (signal?.aborted) throw new AnthropicCallError('Stopped.');
     if ((e as Error).name === 'AbortError') throw new AnthropicCallError(`Anthropic API call timed out after ${Math.round(timeoutMs / 1000)}s.`);
     throw e;
   } finally {
     clearTimeout(timeout);
+    signal?.removeEventListener('abort', onStop);
   }
 }

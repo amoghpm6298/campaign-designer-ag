@@ -413,7 +413,7 @@ export function incentivesFor(tenant: MenuTenant | null | undefined, dir = incen
   return exampleMenu(tenant);
 }
 
-function writeMenu(tenantId: string, menu: Incentive[], dir: string): void {
+export function writeMenu(tenantId: string, menu: Incentive[], dir: string): void {
   const p = fileFor(tenantId, dir);
   mkdirSync(dir, { recursive: true });
   const tmp = `${p}.${process.pid}.tmp`;
