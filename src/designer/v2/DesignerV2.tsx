@@ -5,6 +5,7 @@
 // the canvas. The chat on the right carries the conversation and a cue card
 // that points at the canvas. No stages, no approvals: questions, then the
 // whole campaign in one go, then changes by asking in the chat.
+import { useRotating } from '../useRotating';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Copy, Eye, History, ListChecks, Trash2, X } from 'lucide-react';
 import type { KnowledgeBase, Tenant } from '../types';
@@ -505,6 +506,8 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
   const openIds = new Set((state?.questions ?? []).filter((q) => !q.answer?.trim()).map((q) => q.id));
   const formQuestions = busy || submission || new URLSearchParams(location.search).has('view') ? [] : (lastAssistant?.questions ?? []).filter((q) => openIds.has(q.id));
   const built = !!state?.flags.campaignBuilt;
+  // What you can ask, in turn (2026-12-04).
+  const chatHint = useRotating(built ? ['Ask for a change…', 'Discuss new ideas…', 'Point at any box on the workflow…'] : ['Message the agent…', 'Discuss new ideas…']);
 
   const showMe = () => {
     const first = model.nodes.find((n) => n.data.changed);
@@ -960,7 +963,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
           live={live}
           busy={busy}
           cue={locked ? null : cue}
-          placeholder={viewOnly ? 'View-only link. Open the app with the password to make changes.' : submission ? `Locked while live. Stop it to change it.` : viewing ? 'Viewing an old version. Go back to current to make changes.' : formQuestions.length ? 'Or reply in your own words…' : built ? 'Ask for a change, or point at any box on the workflow…' : 'Message the agent…'}
+          placeholder={viewOnly ? 'View-only link. Open the app with the password to make changes.' : submission ? `Locked while live. Stop it to change it.` : viewing ? 'Viewing an old version. Go back to current to make changes.' : formQuestions.length ? 'Or reply in your own words…' : chatHint}
           onSend={(t) => send(t)}
           onStop={stopTurn}
           restore={restoreDraft}

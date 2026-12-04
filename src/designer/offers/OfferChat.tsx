@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { ArrowUp, Square, X } from 'lucide-react';
 import { AgentStar } from '../analyst/AgentStar';
 import { apiUrl } from '../api';
+import { useRotating } from '../useRotating';
 import { Markdown } from '../v2/Markdown';
 import { MicButton } from '../voice/MicButton';
 import { capFirst } from '../capFirst';
@@ -91,6 +92,7 @@ export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer';
   const chatId = useRef<string | null>(props.chatId ?? null);
   const endRef = useRef<HTMLDivElement>(null);
   const busy = pending != null;
+  const hint = useRotating(['Reply, or say “yes” to accept its suggestions', 'Ask for a change…', 'Discuss new ideas…']);
 
   // The turn in progress, so Stop can cancel it.
   const turn = useRef<{ ctrl: AbortController; text: string; stopped: boolean } | null>(null);
@@ -215,7 +217,7 @@ export function OfferChatModal(props: { tenantId: string; kind: 'cvp' | 'offer';
                 aria-label="Reply to the offer agent"
                 rows={2}
                 value={text}
-                placeholder={busy ? 'The agent is working…' : 'Reply, or say “yes” to accept its suggestions'}
+                placeholder={busy ? 'The agent is working…' : hint}
                 onChange={(e) => setText(capFirst(e.target.value))}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {

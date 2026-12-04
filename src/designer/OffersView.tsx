@@ -439,7 +439,8 @@ export function OffersView({ tenant, kind, onOpenItem, onFocus, onCompose }: { t
               // A status with nothing in it is left out (less noise); the selected one always shows.
               if (!n && statusF !== st.key) return null;
               return (
-                <button key={st.key} role="tab" title={st.hint} aria-selected={statusF === st.key} className={`${statusF === st.key ? 'on' : ''}${n ? '' : ' zero'}`} onClick={() => setStatusF((f) => (f === st.key ? 'all' : st.key))}>
+                <button key={st.key} role="tab" title={st.hint} aria-selected={statusF === st.key} className={`st-${st.key}${statusF === st.key ? ' on' : ''}${n ? '' : ' zero'}`} onClick={() => setStatusF((f) => (f === st.key ? 'all' : st.key))}>
+                  <i className="fb-dot" aria-hidden="true" />
                   {st.label} <span>{n}</span>
                 </button>
               );

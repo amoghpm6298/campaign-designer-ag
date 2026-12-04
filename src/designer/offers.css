@@ -768,10 +768,19 @@ ul.ap-terms > li, ul.od-points > li { display: list-item; list-style: disc outsi
 .ap-stage.big .ap-screen { height: min(700px, calc(100vh - 220px)); }
 /* Under the type tabs the status filter is a quiet second layer (2026-12-04): plain text, the chosen one on a light
    grey pill, so the two rows don't compete. */
-.of-typerow + .fb-bar .fb-states button { border-color: transparent; background: none; padding: 4px 10px; font-size: 12.5px; color: var(--text-muted, #667085); }
-.of-typerow + .fb-bar .fb-states button:hover { color: var(--text); background: var(--surface-sunken, #f2f4f7); }
-.of-typerow + .fb-bar .fb-states button.on { background: #eaecf0; border-color: transparent; color: var(--text, #101828); font-weight: 600; }
-.of-typerow + .fb-bar .fb-states button.on span { color: var(--text-muted, #667085); }
-.of-typerow + .fb-bar .fb-states > button:first-of-type { margin-left: -10px; }
 .of-lede { margin-top: 4px; }
-.of-typerow + .fb-bar .fb-states button { text-transform: uppercase; letter-spacing: .05em; font-size: 11.5px; font-weight: 600; }
+
+/* Status under the type tabs as chips (Nimit, 2026-12-04): rectangular, a coloured dot per status, so they read as a
+   filter and not as more tabs; the chosen one takes a soft tint of its colour. */
+.of-typerow + .fb-bar .fb-states button { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid #e4e7ec; border-radius: 6px; background: #fff; font-size: 11.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #667085; }
+.of-typerow + .fb-bar .fb-states button span { font-size: 11.5px; font-weight: 600; color: #98a2b3; }
+.of-typerow + .fb-bar .fb-states button:hover { border-color: #d0d5dd; color: #344054; }
+.of-typerow + .fb-bar .fb-states button.on span { color: inherit; opacity: .75; }
+.of-typerow + .fb-bar .fb-states button.st-live.on { background: #f0fdf4; border-color: #bbf7d0; color: #15803d; }
+.of-typerow + .fb-bar .fb-states button.st-scheduled.on { background: #f0f7ff; border-color: #c7e0fd; color: #1d63c9; }
+.of-typerow + .fb-bar .fb-states button.st-draft.on { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+.fb-dot { width: 7px; height: 7px; border-radius: 50%; background: #98a2b3; flex: none; }
+.fb-states .st-live .fb-dot { background: #12b76a; }
+.fb-states .st-scheduled .fb-dot { background: #2e90fa; }
+.fb-states .st-draft .fb-dot { background: #f79009; }
+.fb-states .st-ended .fb-dot { background: #d0d5dd; }

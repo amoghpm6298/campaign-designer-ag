@@ -12,6 +12,7 @@ import { AgentStar } from './AgentStar';
 import { MicButton } from '../voice/MicButton';
 import { capFirst } from '../capFirst';
 import { apiUrl } from '../api';
+import { useRotating } from '../useRotating';
 
 const OPEN_KEY = 'se.agentSidebar.open';
 /** The Ops tabs: their agents change things live, and have no dashboards. */
@@ -38,6 +39,8 @@ const write = (k: string, v: string | null) => {
 export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null, compose = null, onComposed }: { tenantId: string; tab: Tab; onOpenItem: (d: DraftRecord) => void; focus?: { id: string; label: string } | null; compose?: string | null; onComposed?: () => void }) {
   // On an open benefit or offer, the agent is that item's agent: it answers about the one item (Nimit, 2026-12-04).
   const one = focus ? (tab === 'benefits' ? 'benefit' : 'offer') : null;
+  // What you can ask, in turn (2026-12-04).
+  const hint = useRotating(focus ? [`Ask about this ${one}…`, 'Ask for a change…', 'Discuss new ideas…', 'Ask who it suits best…'] : [`Ask about your ${TAB_NOUN[tab]}…`, 'Ask for a change…', 'Discuss new ideas…', 'Build a dashboard…']);
   const focusId = focus?.id ?? '';
   const [open, setOpen] = useState(() => read(OPEN_KEY) !== '0');
   // Open on every page (Nimit, 2026-12-03): collapsing hides it on this page only; moving to another page opens it again.
@@ -408,7 +411,7 @@ export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null, compose 
           ref={input}
           rows={1}
           value={text}
-          placeholder={focus ? `Ask about this ${one}…` : `Ask about your ${noun}…`}
+          placeholder={hint}
           aria-label={`Ask the ${TAB_TITLE[tab]} agent`}
           onChange={(e) => setText(capFirst(e.target.value))}
           onKeyDown={(e) => {

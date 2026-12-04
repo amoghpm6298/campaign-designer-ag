@@ -77,6 +77,7 @@ export function LogosView({ tenant }: { tenant: Tenant | null }) {
       <div className="cd-page-head">
         <div>
           <h1>Accounts &amp; cards</h1>
+          <p className="cd-lede">All the bank's product variants enabled on the platform.</p>
         </div>
       </div>
       {logos && !!logos.length && (

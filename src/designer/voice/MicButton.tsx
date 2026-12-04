@@ -36,12 +36,13 @@ const join = (base: string, said: string) => (base.trim() ? `${base.replace(/\s+
 
 /** A voice wave: five bars. They sway gently at rest and follow the voice while listening (voice.css). */
 function Wave({ size }: { size: number }) {
-  const bars = [5, 10, 15, 10, 5];
+  // Wider and taller at rest (2026-12-04: the first one was too small to see the motion).
+  const bars = [8, 14, 19, 14, 8];
   return (
-    <svg width={size + 2} height={size + 2} viewBox="0 0 20 20" aria-hidden="true" className="vx-wave">
+    <svg width={size + 6} height={size + 4} viewBox="0 0 24 20" aria-hidden="true" className="vx-wave">
       {bars.map((h, i) => (
         <g key={i} className="vx-bar" style={{ ['--i' as string]: i, ['--amp' as string]: [0.7, 1.2, 1.5, 1.1, 0.8][i] }}>
-          <rect x={2 + i * 3.5} y={10 - h / 2} width={2} height={h} rx={1} />
+          <rect x={1.6 + i * 4.6} y={10 - h / 2} width={2.6} height={h} rx={1.3} />
         </g>
       ))}
     </svg>
