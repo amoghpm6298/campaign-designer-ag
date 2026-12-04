@@ -6,14 +6,38 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp, Lock, Maximize2, X } from 'lucide-react';
 import { apiUrl } from '../api';
+import { AgentStar } from '../analyst/AgentStar';
 import { termPoints, type DisplayContent } from '../../data/offerSetup';
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 
-function Banner({ d, tall }: { d: DisplayContent; tall?: boolean }) {
+/** Fill what is missing, from inside the preview (2026-12-04). */
+export interface Fill {
+  busy: 'content' | 'image' | 'logo' | null;
+  writeCopy: () => void;
+  makeBanner: () => void;
+}
+
+function FillButton({ label, doing, busy, onClick }: { label: string; doing: boolean; busy: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="ap-fill" disabled={busy} onClick={onClick}>
+      <AgentStar size={13} /> {doing ? 'Working on it…' : label}
+    </button>
+  );
+}
+
+function Banner({ d, tall, fill }: { d: DisplayContent; tall?: boolean; fill?: Fill }) {
   return (
     <div className={`ap-banner${tall ? ' tall' : ''}`} style={{ background: `linear-gradient(135deg, ${d.color}, ${d.color}cc)` }}>
-      {d.imageUrl ? <img src={apiUrl(d.imageUrl)} alt="" loading="lazy" /> : <span className="ap-banner-empty">No image yet</span>}
+      {d.imageUrl ? (
+        <img src={apiUrl(d.imageUrl)} alt="" loading="lazy" />
+      ) : fill ? (
+        <span className="ap-banner-empty">
+          <FillButton label="Generate banner" doing={fill.busy === 'image'} busy={fill.busy !== null} onClick={fill.makeBanner} />
+        </span>
+      ) : (
+        <span className="ap-banner-empty">No image yet</span>
+      )}
       <span className="ap-logo" style={{ color: d.color }}>
         {d.logoUrl ? <img src={apiUrl(d.logoUrl)} alt="" /> : d.logoText}
       </span>
@@ -21,7 +45,7 @@ function Banner({ d, tall }: { d: DisplayContent; tall?: boolean }) {
   );
 }
 
-export function AppPreview({ d, actions }: { d: DisplayContent; actions?: ReactNode }) {
+export function AppPreview({ d, actions, fill }: { d: DisplayContent; actions?: ReactNode; fill?: Fill }) {
   const [tab, setTab] = useState<'home' | 'offer'>('home');
   const [aboutOpen, setAboutOpen] = useState(true);
   const [termsOpen, setTermsOpen] = useState(false);
@@ -40,10 +64,11 @@ export function AppPreview({ d, actions }: { d: DisplayContent; actions?: ReactN
       <div className={`ap-stage${big ? ' big' : ''}`}>
         {k === 'home' ? (
           <div className="ap-card">
-            <Banner d={d} />
+            <Banner d={d} fill={fill} />
             <div className="ap-card-body">
               {d.label && <span className="ap-label">{d.label}</span>}
               {d.title && <b>{d.title}</b>}
+              {!d.title && fill && <FillButton label="Write the copy" doing={fill.busy === 'content'} busy={fill.busy !== null} onClick={fill.writeCopy} />}
             </div>
           </div>
         ) : (
@@ -55,9 +80,10 @@ export function AppPreview({ d, actions }: { d: DisplayContent; actions?: ReactN
               </div>
               {/* The banner scrolls with the page, as in the app (2026-12-04); only the status bar stays put. */}
               <div className="ap-scroll" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
-              <Banner d={d} tall />
+              <Banner d={d} tall fill={fill} />
               <div className="ap-page">
                 {d.bannerTitle && <h3>{d.bannerTitle}</h3>}
+                {!d.bannerTitle && fill && <FillButton label="Write the copy" doing={fill.busy === 'content'} busy={fill.busy !== null} onClick={fill.writeCopy} />}
                 {d.bannerDescription && <p className="ap-sub">{d.bannerDescription}</p>}
                 {d.milestone && (
                   <div className="ap-progress">
@@ -134,7 +160,7 @@ export function AppPreview({ d, actions }: { d: DisplayContent; actions?: ReactN
         </button>
       </div>
       {stageOf(tab)}
-      {d.defaulted.length > 0 && <p className="ap-note">Display content isn't written yet.</p>}
+      {d.defaulted.length > 0 && !fill && <p className="ap-note">Display content isn't written yet.</p>}
       {actions && <div className="ap-actions">{actions}</div>}
       {/* Full screen (Nimit, 2026-12-04): both views side by side, at full size, in a window over the page. */}
       {full &&

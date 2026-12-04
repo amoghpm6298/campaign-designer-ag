@@ -6,7 +6,6 @@ import { setUrl, urlParam } from '../route';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, Megaphone, MessageSquare, MoreHorizontal, Pencil, Route, X } from 'lucide-react';
-import { AgentStar } from '../analyst/AgentStar';
 import { SectionEditor, sectionFields } from './SectionEditor';
 import { SHOWN_LABEL, statusOf } from './status';
 import { apiUrl } from '../api';
@@ -252,6 +251,27 @@ export function OfferDetail(props: {
     setApproving(false);
   };
 
+  // On Setup the floating bar sits under the form's column only, never over the app preview (Nimit, 2026-12-04), so the
+  // phone can run to the bottom of the window. Measured from the steps column; Overview keeps the full width.
+  const stepsRef = useRef<HTMLDivElement | null>(null);
+  const [dockBox, setDockBox] = useState<{ left: number; width: number; maxWidth: string } | null>(null);
+  useEffect(() => {
+    const el = stepsRef.current;
+    if (!el || !showSetup) return setDockBox(null);
+    const page = el.closest('.od-shell') as HTMLElement | null;
+    const measure = () => {
+      if (!page) return;
+      const a = el.getBoundingClientRect();
+      const b = page.getBoundingClientRect();
+      setDockBox({ left: Math.round(a.left - b.left), width: Math.round(a.width), maxWidth: 'none' });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    if (page) ro.observe(page);
+    return () => ro.disconnect();
+  }, [showSetup]);
+
   // The pinned header's height, so the app preview pins just below it instead of sliding under it (Nimit, 2026-12-03).
   const [topH, setTopH] = useState(0);
   const topRef = useRef<HTMLDivElement | null>(null);
@@ -263,21 +283,6 @@ export function OfferDetail(props: {
     return () => ro.disconnect();
   }, [hasOverview]);
 
-  // The same two buttons on the Display step and under the app preview (Nimit, 2026-12-03).
-  const displayButtons = (
-    <>
-      <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ content: true })}>
-        <AgentStar size={13} /> {writing === 'content' ? 'Writing…' : setup.display.defaulted.includes('title') ? 'Write the copy' : 'Rewrite the copy'}
-      </button>
-      {/* The AI mark on all three, so it is clear each is drawn by a model (Nimit, 2026-12-04). */}
-      <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ image: true })}>
-        <AgentStar size={13} /> {writing === 'image' ? 'Generating…' : setup.display.imageUrl ? 'New banner' : 'Generate banner'}
-      </button>
-      <button className="od-btn sm" disabled={writing !== null} onClick={() => void writeDisplay({ logo: true })}>
-        <AgentStar size={13} /> {writing === 'logo' ? 'Generating…' : setup.display.logoUrl ? 'New logo' : 'Generate logo'}
-      </button>
-    </>
-  );
   return (
     <div className="od-shell">
     <div className="cd-page od" style={{ ['--od-top-h' as string]: `${topH}px` }}>
@@ -411,7 +416,7 @@ export function OfferDetail(props: {
       {showSetup && (
         <>
         <div className="od-setup">
-          <div className="od-steps">
+          <div className="od-steps" ref={stepsRef}>
             {setup.steps.map((step, n) => (
               <section key={step.key} className="od-step">
                 <span className="od-step-mark" aria-hidden="true">
@@ -474,7 +479,7 @@ export function OfferDetail(props: {
               <ItemBudget tenantId={props.tenantId} id={o.id} editable noun={o.kind === 'cvp' ? 'benefit' : 'offer'} />
             </section>
             {/* In the left column with the other steps (Nimit, 2026-12-04), so the app preview stays pinned beside it. */}
-            <section className="od-step od-used">
+            <section className="od-step od-used-step">
               <span className="od-step-mark" aria-hidden="true">
                 {setup.steps.length + 2}
               </span>
@@ -518,14 +523,12 @@ export function OfferDetail(props: {
               </section>
 
           </div>
+          {/* No buttons under the preview (Nimit, 2026-12-04): what is missing is offered inside the preview itself; the
+              rest is in the Display step's Edit window. */}
           <AppPreview
             d={setup.display}
-            actions={
-              <>
-                {displayButtons}
-                {writeErr && <p className="od-warn">{writeErr}</p>}
-              </>
-            }
+            fill={{ busy: writing, writeCopy: () => void writeDisplay({ content: true }), makeBanner: () => void writeDisplay({ image: true }) }}
+            actions={writeErr ? <p className="od-warn">{writeErr}</p> : undefined}
           />
         </div>
         </>
@@ -564,7 +567,7 @@ export function OfferDetail(props: {
     {/* The next step once a benefit or offer is live: put it to work (Nimit, 2026-12-04). Pinned to the bottom of the
         page, whatever its length; opens that agent full page with the ask written, ready to send or add to. */}
     {o.status === 'live' && props.onCompose && (
-      <div className="od-float-dock">
+      <div className="od-float-dock" style={dockBox ?? undefined}>
         <div className="od-float" role="region" aria-label="Boost engagement">
           <span className="od-float-txt">Boost engagement</span>
           <button className="od-float-btn" onClick={() => props.onCompose!('flow', composeText('flow'))}>
