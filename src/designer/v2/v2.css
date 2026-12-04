@@ -1429,3 +1429,6 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
    larger, bolder, with a short accent bar. One rule for journeys, campaigns, benefits and offers. */
 .pg-sec-head h2, .od-about-sec h2, .bo-sec > h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; letter-spacing: -.01em; color: var(--text, #101828); }
 .pg-sec-head h2::before, .od-about-sec h2::before, .bo-sec > h2::before { content: ''; width: 4px; height: 18px; border-radius: 2px; background: var(--accent, #1e3a8a); flex: none; }
+/* Journeys and Campaigns headers match Benefits and Offers (2026-12-04): title and one line, the button top right. */
+.cv-home-head { align-items: flex-start; }
+.cv-home-head .cv-home-why { margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: var(--text-muted, #667085); }

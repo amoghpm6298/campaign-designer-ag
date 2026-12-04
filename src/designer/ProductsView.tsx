@@ -144,6 +144,7 @@ export function ProductsView({ tenant }: { tenant: Tenant | null }) {
       <div className="cd-page-head">
         <div>
           <h1>Cross-sell catalogue</h1>
+          <p className="cd-lede">Related add-ons and products to cross-sell to existing customers, to further boost revenue.</p>
         </div>
         <button className="of-create hf-cta" onClick={() => open(blank(lineTab), true)}>
           Add product

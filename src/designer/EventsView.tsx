@@ -81,7 +81,10 @@ export function EventsView({ tenant }: { tenant: Tenant | null }) {
       <div className="cd-page-head">
         <div>
           <h1>Events</h1>
-          {data?.asOf && <p className="ev-asof">Counts are for the 30 days to {fmtDate(data.asOf)}.</p>}
+          {/* One short line, like the other pages (Nimit, 2026-12-04); the counts' window moves to its hover. */}
+          <p className="cd-lede" title={data?.asOf ? `Counts are for the 30 days to ${fmtDate(data.asOf)}.` : undefined}>
+            Real-time or batched events, for any benefit, offer, journey or campaign to use.
+          </p>
         </div>
       </div>
       {data && !!data.events.length && (

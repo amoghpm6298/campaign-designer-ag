@@ -2,8 +2,9 @@
 // it: two tabs, Home display (the card on the app's home page) and Offer display (the page that opens on tapping it).
 // Hyperface powers that app too. Drawn from the translation layer's display content (src/data/offerSetup.ts): what
 // the content pass wrote (server/offerAgent/creative.ts); what isn't written yet stays blank.
-import { useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp, Lock } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronDown, ChevronUp, Lock, Maximize2, X } from 'lucide-react';
 import { apiUrl } from '../api';
 import { termPoints, type DisplayContent } from '../../data/offerSetup';
 
@@ -24,24 +25,20 @@ export function AppPreview({ d, actions }: { d: DisplayContent; actions?: ReactN
   const [tab, setTab] = useState<'home' | 'offer'>('home');
   const [aboutOpen, setAboutOpen] = useState(true);
   const [termsOpen, setTermsOpen] = useState(false);
+  /** Scrolled past the banner's top: the status bar gets the page's colour, as on a phone. */
+  const [scrolled, setScrolled] = useState(false);
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false);
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [full]);
   // A sample point on the milestone, to show the progress bar the customer sees.
   const done = d.milestone ? Math.round(d.milestone.threshold * 0.65) : 0;
-  return (
-    <aside className="ap" aria-label="How it looks in the app">
-      <div className="ap-tabs" role="tablist">
-        {(
-          [
-            ['home', 'Home display'],
-            ['offer', 'Offer display'],
-          ] as const
-        ).map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
-            {label}
-          </button>
-        ))}
-      </div>
-      <div className="ap-stage">
-        {tab === 'home' ? (
+  const stageOf = (k: 'home' | 'offer', big = false) => (
+      <div className={`ap-stage${big ? ' big' : ''}`}>
+        {k === 'home' ? (
           <div className="ap-card">
             <Banner d={d} />
             <div className="ap-card-body">
@@ -51,17 +48,13 @@ export function AppPreview({ d, actions }: { d: DisplayContent; actions?: ReactN
           </div>
         ) : (
           <div className="ap-phone">
-            <div className="ap-screen">
-              {/* An iPhone's status bar and Dynamic Island, so it reads like the real thing. */}
+            <div className={`ap-screen${scrolled ? ' scrolled' : ''}`}>
+              {/* The phone's Dynamic Island only: no clock or signal (2026-12-04), nothing to pull the eye off the offer. */}
               <div className="ap-status" aria-hidden="true">
-                <span>9:41</span>
                 <span className="ap-island" />
-                <span className="ap-icons">
-                  <i />
-                  <i />
-                  <i />
-                </span>
               </div>
+              {/* The banner scrolls with the page, as in the app (2026-12-04); only the status bar stays put. */}
+              <div className="ap-scroll" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
               <Banner d={d} tall />
               <div className="ap-page">
                 {d.bannerTitle && <h3>{d.bannerTitle}</h3>}
@@ -109,6 +102,7 @@ export function AppPreview({ d, actions }: { d: DisplayContent; actions?: ReactN
                   )}
                 </div>
               </div>
+              </div>
               <div className="ap-cta-bar">
                 {d.ctaText && (
                   <span className="ap-cta" style={{ background: d.color }}>
@@ -120,8 +114,53 @@ export function AppPreview({ d, actions }: { d: DisplayContent; actions?: ReactN
           </div>
         )}
       </div>
+  );
+
+  return (
+    <aside className="ap" aria-label="How it looks in the app">
+      <div className="ap-tabs" role="tablist">
+        {(
+          [
+            ['home', 'Home display'],
+            ['offer', 'Offer display'],
+          ] as const
+        ).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+            {label}
+          </button>
+        ))}
+        <button className="ap-full-btn" onClick={() => setFull(true)} aria-label="See it full screen" title="See it full screen">
+          <Maximize2 size={15} />
+        </button>
+      </div>
+      {stageOf(tab)}
       {d.defaulted.length > 0 && <p className="ap-note">Display content isn't written yet.</p>}
       {actions && <div className="ap-actions">{actions}</div>}
+      {/* Full screen (Nimit, 2026-12-04): both views side by side, at full size, in a window over the page. */}
+      {full &&
+        createPortal(
+          <div className="im-back de-back" onMouseDown={(e) => e.target === e.currentTarget && setFull(false)}>
+            <div className="im ap-full" role="dialog" aria-modal="true" aria-label="How it looks in the app">
+              <header className="im-head">
+                <h2>How it looks in the app</h2>
+                <button className="fpm-x" onClick={() => setFull(false)} aria-label="Close">
+                  <X size={18} />
+                </button>
+              </header>
+              <div className="ap-full-body">
+                <figure>
+                  <figcaption>Home display</figcaption>
+                  {stageOf('home', true)}
+                </figure>
+                <figure>
+                  <figcaption>Offer display</figcaption>
+                  {stageOf('offer', true)}
+                </figure>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </aside>
   );
 }

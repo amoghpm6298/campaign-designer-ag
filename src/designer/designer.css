@@ -1632,3 +1632,15 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
    under it showed past its right edge); what is inside it keeps the content's width and alignment. */
 .cd-page > .pg-sticky { max-width: none; box-shadow: 0 1px 0 var(--border, #e4e7ec); }
 .pg-sticky > * { max-width: var(--measure-wide); }
+
+/* One look for every list page (Nimit, 2026-12-04: "make it symmetric" with Offers): the light grey page, a header on
+   the same grey with no band or full-width rule, and tabs like Offers' type tabs (dark text, blue underline, the count
+   in plain grey, no icon). Events' filter chips keep their own style. */
+.cd-page:has(> .pg-sticky) { background: #f9fafb; }
+.cd-page > .pg-sticky { background: #f9fafb; box-shadow: none; }
+.lg-tabs:not(.ev-tabs) { gap: 0; }
+.lg-tabs:not(.ev-tabs) button { gap: 6px; padding: 0 16px 12px; align-items: baseline; }
+.lg-tabs:not(.ev-tabs) button:first-child { padding-left: 0; }
+.lg-tabs:not(.ev-tabs) button.on { color: var(--text, #101828); }
+.lg-tabs:not(.ev-tabs) button svg { display: none; }
+.lg-tabs:not(.ev-tabs) button span, .lg-tabs:not(.ev-tabs) button.on span { background: none; padding: 0; font-size: 14px; font-weight: 500; color: var(--text-faint, #98a2b3); }

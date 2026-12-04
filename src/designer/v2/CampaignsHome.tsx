@@ -192,15 +192,8 @@ export function CampaignsHome({ tenant, kind, onOpen, onCreate }: { tenant: Tena
             {KIND_PLURAL[kind]}
           </h1>
           {/* What this page is for, in one line: flows are what's proven; campaigns are where ideas are tried. */}
-          <p className="cv-home-why">
-            {kind === 'flow'
-              ? 'Always-on engagement journeys, running every day. A new one can test itself first, then roll out to everyone.'
-              : 'One-time pushes, to make the most of a season or event, or to test a new idea that can become a journey later.'}
-          </p>
-          <p>
-            {tenant.displayName}
-            {list ? ` · ${list.length} ${noun}${list.length === 1 ? '' : 's'}` : ''}
-          </p>
+          {/* One short line, like Benefits and Offers (Nimit, 2026-12-04). */}
+          <p className="cv-home-why">{kind === 'flow' ? 'Always-on journeys that engage customers every day.' : 'One-time pushes for a season, an event or a new idea.'}</p>
         </div>
         <button className="cv-btn cv-home-new hf-cta" onClick={() => setChoosing({})}>
           <Plus size={15} /> New {noun}

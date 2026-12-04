@@ -3,6 +3,7 @@
 // Read from /api/budgets/item (server/budgets.ts budgetStatusOf).
 import { useEffect, useState } from 'react';
 import { apiUrl } from './api';
+import { load } from './swr';
 import { inr } from './BudgetsView';
 import './offers.css';
 
@@ -35,19 +36,18 @@ export function ItemBudget({ tenantId, id, editable, noun }: { tenantId: string;
   const [cap, setCap] = useState('');
   const [msg, setMsg] = useState('');
   const [tick, setTick] = useState(0);
+  // Drawn at once from the kept answer (prefetched with the item's Overview), then refreshed (2026-12-04: it was the
+  // last part of Setup to appear, waiting behind the page's other requests).
   useEffect(() => {
-    let live = true;
-    fetch(apiUrl(`/api/budgets/item?tenantId=${encodeURIComponent(tenantId)}&id=${encodeURIComponent(id)}`))
-      .then((r) => r.json())
-      .then((d: Status) => {
-        if (!live) return;
+    const r = load<Status>(
+      `/api/budgets/item?tenantId=${encodeURIComponent(tenantId)}&id=${encodeURIComponent(id)}`,
+      (d) => {
         setS(d);
         setCap(d.own ? String(d.own.amount) : '');
-      })
-      .catch(() => live && setS({ status: 'ok', own: null, all: [], asOf: null }));
-    return () => {
-      live = false;
-    };
+      },
+      () => setS({ status: 'ok', own: null, all: [], asOf: null }),
+    );
+    return r.cancel;
   }, [tenantId, id, tick]);
   const saveCap = async () => {
     const res = await fetch(apiUrl('/api/budgets/cap'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantId, id, cap: cap.trim() ? Number(cap.replace(/[^0-9.]/g, '')) : null }) });
@@ -58,14 +58,15 @@ export function ItemBudget({ tenantId, id, editable, noun }: { tenantId: string;
   if (!s) return <p className="od-muted">Loading its budgets…</p>;
   const row = (l: Line) => (
     <div key={`${l.level}-${l.id}`} className="bs-line">
+      {/* Scope first, as a tag (Nimit, 2026-12-04): which level the budget is at reads before its name. */}
       <div className="bs-top">
+        <span className={`bs-scope ${l.level}`}>
+          {LEVEL[l.level]}
+          {l.level !== 'item' && l.level !== 'bank' ? ` · ${l.scope}` : ''}
+        </span>
         <b>{l.name}</b>
       </div>
-      <div className="bs-sub">
-        {LEVEL[l.level]}
-        {l.level !== 'item' && l.level !== 'bank' ? ` · ${l.scope}` : ''}
-        {l.from && l.to ? ` · ${short(l.from)} to ${short(l.to)}` : ''}
-      </div>
+      {l.from && l.to && <div className="bs-sub">{`${short(l.from)} to ${short(l.to)}`}</div>}
       <div className="bs-left">
         {l.remaining < 0 ? `${inr(-l.remaining)} over` : `${inr(l.remaining)} left`} of {inr(l.amount)}
         {l.runsOutOn ? `, runs out ${short(l.runsOutOn)}` : ''}
@@ -89,6 +90,7 @@ export function ItemBudget({ tenantId, id, editable, noun }: { tenantId: string;
       ) : (
         !s.own && <p className="bs-note">No cap of its own. Set one in the {noun}’s cost panel.</p>
       )}
+      {(s.own || shown.length > 0) && <h4 className="bs-head">Active budgets</h4>}
       {s.own && row(s.own)}
       {shown.map(row)}
       {!shown.length && <p className="bs-note">No bank, portfolio or program budget covers it. Add one on the Budgets page.</p>}

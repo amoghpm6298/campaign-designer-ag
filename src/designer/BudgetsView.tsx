@@ -271,7 +271,7 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
         <div className="cd-page-head">
           <div>
             <h1>Budget Tracking</h1>
-            <p className="cd-lede">What rewards may cost the bank: for the whole bank, a portfolio, one product, and each benefit or offer. When a budget is spent, new issuing stops under it. Each is approved before it is active.</p>
+            <p className="cd-lede">Real-time budget tracking and controls, from benefit-level capping to bank-level capping.</p>
           </div>
           <button className="of-create hf-cta" onClick={() => open()}>
             Add budget

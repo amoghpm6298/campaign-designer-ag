@@ -209,6 +209,7 @@ export function KnowledgeBaseView({ knowledge, seed, overrides, onOverrides, onR
       <div className="cd-page-head kn-head">
         <div>
           <h1>Knowledge Base</h1>
+          <p className="cd-lede">Custom insights that automatically fine-tune every AI agent across the platform.</p>
         </div>
         <div className="kn-head-act">
           {changeCount(overrides) > 0 && (

@@ -5,13 +5,14 @@
 // by the server (server/incentives.ts checkIncentive).
 import { setUrl, urlParam, useUrlChange } from './route';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus } from 'lucide-react';
 import { apiUrl } from './api';
 import type { Tenant } from './types';
 import { fetchLogos, peekLogos, scopeNames, shortLogoName, type LogoView } from './v2/api';
 import { OfferChatModal } from './offers/OfferChat';
 import { DashboardsSection } from './analyst/Dashboards';
 import { OfferDetail, laneOf } from './offers/OfferDetail';
+import { LANE } from '../data/offerSetup';
 import { OfferTypeModal } from './offers/OfferTypeModal';
 import { ProductPicker } from './ProductPicker';
 import './links.css';
@@ -104,9 +105,10 @@ const STATUS: Record<Offer['status'], string> = { live: 'Live', paused: 'Paused'
 /** The status shown and filtered on: a live offer before its start date is Scheduled, after its end date Ended. */
 type ShownStatus = 'draft' | 'scheduled' | 'live' | 'paused' | 'ended';
 const SHOWN_STATUSES: { key: ShownStatus; label: string; hint: string }[] = [
-  { key: 'draft', label: 'Draft', hint: 'Waiting for approval' },
-  { key: 'scheduled', label: 'Scheduled', hint: 'Approved, before its start date' },
+  // Live first, then Scheduled, then Draft (Nimit, 2026-12-04).
   { key: 'live', label: 'Live', hint: 'Approved and within its dates' },
+  { key: 'scheduled', label: 'Scheduled', hint: 'Approved, before its start date' },
+  { key: 'draft', label: 'Draft', hint: 'Waiting for approval' },
   { key: 'paused', label: 'Paused', hint: 'Stopped by hand; can go live again' },
   { key: 'ended', label: 'Ended', hint: 'Past its end date' },
 ];
@@ -223,7 +225,16 @@ export function OffersView({ tenant, kind, onOpenItem, onFocus, onCompose }: { t
   const mineAll = offers.filter((o) => (o.kind === 'cvp' ? 'cvp' : 'offer') === kind);
   const mine = mineAll.filter(forLine);
   // Product and type first; the status filters count within them.
-  const inScope = mine.filter(forCard).filter((o) => !typeF || laneOf(o) === typeF);
+  const forType = mine.filter(forCard);
+  // The types present here, in the dashboard's order; items made before types sit under "Other".
+  const typeOf = (o: Offer) => laneOf(o) ?? 'Other';
+  const ORDER = [...Object.values(LANE), 'Other'];
+  const types = ORDER.map((t) => [t, forType.filter((o) => typeOf(o) === t).length] as [string, number]).filter(([, n]) => n > 0);
+  // The page title already says Offers or Benefits: a tab names just the type.
+  const tabLabel = (t: string) => (t === LANE.TRANSACTION ? 'Transactional' : t.replace(/ offer$/, ''));
+  // A type the chosen product has none of falls back to All types.
+  const typeOn = typeF && types.some(([t]) => t === typeF) ? typeF : null;
+  const inScope = forType.filter((o) => !typeOn || typeOf(o) === typeOn);
   const shown = inScope.filter((o) => statusF === 'all' || statusOf(o) === statusF);
   const byRecent = [...shown].sort((a, b) => String(b.updatedAt ?? b.approvedAt ?? '').localeCompare(String(a.updatedAt ?? a.approvedAt ?? '')));
 
@@ -335,24 +346,7 @@ export function OffersView({ tenant, kind, onOpenItem, onFocus, onCompose }: { t
       </span>
       <span className="og-line">{o.offerLine}</span>
       <span className="og-chips">
-        {laneOf(o) && (
-          <span
-            className={`of-type tap${typeF === laneOf(o) ? ' on' : ''}`}
-            role="button"
-            tabIndex={0}
-            title={`${windowLabel(o) ? `${windowLabel(o)}. ` : ''}${typeF === laneOf(o) ? 'Tap to show every type' : `Tap to show only ${laneOf(o)}`}`}
-            onClick={(e) => (e.stopPropagation(), setTypeF((t) => (t === laneOf(o) ? null : laneOf(o)!)))}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' && e.key !== ' ') return;
-              e.preventDefault();
-              e.stopPropagation();
-              setTypeF((t) => (t === laneOf(o) ? null : laneOf(o)!));
-            }}
-          >
-            {laneOf(o)}
-          </span>
-        )}
-        {/* The timing ("Opt-in · 7 days each") is on the type chip's hover: one row of chips, cards of even height. */}
+        {/* The type is the tab the card sits under (2026-12-04), not a chip on it. */}
         {/* The first product and "+N more", named on hover (2026-12-02: same as Journeys and Campaigns cards). */}
         {cardsOf(o).slice(0, 1).map((c) => (
           <span key={c} className="of-logo">
@@ -372,53 +366,9 @@ export function OffersView({ tenant, kind, onOpenItem, onFocus, onCompose }: { t
     </button>
   );
 
-  return (
-    <div className="cd-page of-page">
-      <div className="cd-page-head">
-        <div>
-          <h1>{isBenefit ? 'Benefits / CVP' : 'Offers'}</h1>
-          <p className="cd-lede">
-            {isBenefit
-              ? `The standing benefits of ${tenant.displayName}'s cards and accounts: what every holder gets, for as long as its terms run. Journeys and campaigns mention them in messages.`
-              : `${tenant.displayName}'s targeted and time-bound rewards. Journeys and campaigns attach live ones to their messages.`}
-          </p>
-        </div>
-        {tenant.incentiveMenu && (
-          <div className="of-create-wrap">
-            <button className="of-create-btn hf-cta" onClick={() => setPicking(true)}>
-              <Plus aria-hidden="true" /> {isBenefit ? 'Create benefit' : 'Create offer'}
-            </button>
-          </div>
-        )}
-      </div>
-
-      {!tenant.incentiveMenu && <div className="of-empty">{tenant.displayName} has no offer menu. Its campaigns persuade with messages only.</div>}
-      {editForm}
-
-      {tenant.incentiveMenu && (
-        <div className="fb-bar">
-          <div className="cv-states fb-states" role="tablist" aria-label="Status">
-            <button role="tab" aria-selected={statusF === 'all'} className={statusF === 'all' ? 'on' : ''} onClick={() => setStatusF('all')}>
-              All <span>{inScope.length}</span>
-            </button>
-            {SHOWN_STATUSES.map((st) => {
-              const n = inScope.filter((o) => statusOf(o) === st.key).length;
-              // A status with nothing in it is left out (less noise); the selected one always shows.
-              if (!n && statusF !== st.key) return null;
-              return (
-                <button key={st.key} role="tab" title={st.hint} aria-selected={statusF === st.key} className={`${statusF === st.key ? 'on' : ''}${n ? '' : ' zero'}`} onClick={() => setStatusF((f) => (f === st.key ? 'all' : st.key))}>
-                  {st.label} <span>{n}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="fb-right">
-            {typeF && (
-              <button className="fb-chip" onClick={() => setTypeF(null)} aria-label={`Showing ${typeF} only. Clear.`} title="Show every type">
-                {typeF} <X size={12} aria-hidden="true" />
-              </button>
-            )}
-            {/* One Product dropdown, drawn by the page (shows on a shared screen): products grouped by type. */}
+  // One Product dropdown, drawn by the page (shows on a shared screen): products grouped by type. With type tabs it sits on
+  // the tabs' row, so it reads as applying to every tab (Nimit, 2026-12-04); without them, on the status row as before.
+  const productPicker = (
             <ProductPicker
               value={cardF !== 'any' && cardF !== 'all' ? cardF : lineF === 'all' ? 'all' : `line:${lineF}`}
               onChange={(v) => {
@@ -441,6 +391,62 @@ export function OffersView({ tenant, kind, onOpenItem, onFocus, onCompose }: { t
                 };
               })}
             />
+  );
+
+  return (
+    <div className="cd-page of-page">
+      <div className="cd-page-head">
+        <div>
+          <h1>{isBenefit ? 'Benefits / CVP' : 'Offers'}</h1>
+          {/* One short line (Nimit, 2026-12-04). */}
+          <p className="cd-lede of-lede">{isBenefit ? 'Evergreen benefits on credit card and CASA products.' : 'Targeted, time-bound rewards to boost customer engagement.'}</p>
+        </div>
+        {tenant.incentiveMenu && (
+          <div className="of-create-wrap">
+            <button className="of-create-btn hf-cta" onClick={() => setPicking(true)}>
+              <Plus aria-hidden="true" /> {isBenefit ? 'Create benefit' : 'Create offer'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {!tenant.incentiveMenu && <div className="of-empty">{tenant.displayName} has no offer menu. Its campaigns persuade with messages only.</div>}
+      {editForm}
+
+      {/* One tab per offer type (Nimit, 2026-12-04): browse by type instead of a type chip on every card. Counts are
+          within the chosen product; the Product dropdown and the status filters work across every tab. */}
+      {tenant.incentiveMenu && types.length > 1 && (
+        <div className="of-typerow">
+        <nav className="od-pgtabs of-typetabs" role="tablist" aria-label="Type">
+          <button role="tab" aria-selected={!typeOn} className={!typeOn ? 'on' : ''} onClick={() => setTypeF(null)}>
+            <span className="of-tab-name">All</span><span className="of-tab-n">{forType.length}</span>
+          </button>
+          {types.map(([t, n]) => (
+            <button key={t} role="tab" title={`${tabLabel(t)} (${n})`} aria-selected={typeOn === t} className={typeOn === t ? 'on' : ''} onClick={() => setTypeF(t)}>
+              <span className="of-tab-name">{tabLabel(t)}</span><span className="of-tab-n">{n}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="of-typerow-right">{productPicker}</div>
+        </div>
+      )}
+      {tenant.incentiveMenu && (
+        <div className="fb-bar">
+          <div className="cv-states fb-states" role="tablist" aria-label="Status">
+            {/* No "All" chip (Nimit, 2026-12-04): nothing chosen shows every status; tapping the chosen one again clears it. */}
+            {SHOWN_STATUSES.map((st) => {
+              const n = inScope.filter((o) => statusOf(o) === st.key).length;
+              // A status with nothing in it is left out (less noise); the selected one always shows.
+              if (!n && statusF !== st.key) return null;
+              return (
+                <button key={st.key} role="tab" title={st.hint} aria-selected={statusF === st.key} className={`${statusF === st.key ? 'on' : ''}${n ? '' : ' zero'}`} onClick={() => setStatusF((f) => (f === st.key ? 'all' : st.key))}>
+                  {st.label} <span>{n}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="fb-right">
+            {types.length <= 1 && productPicker}
           </div>
         </div>
       )}

@@ -91,7 +91,7 @@ export function CommApprovalsView({ tenant, focusId }: { tenant: Tenant | null; 
       <div className="cd-page-head">
         <div>
           <h1>Comm approvals</h1>
-          <p className="cd-lede">Every message a customer reads is approved here first. A campaign can be submitted only when all its messages are approved.</p>
+          <p className="cd-lede">Communication templates that need explicit approval before going live in any journey or campaign.</p>
         </div>
       </div>
       <div className="cv-states ca-filters" role="tablist" aria-label="Show">

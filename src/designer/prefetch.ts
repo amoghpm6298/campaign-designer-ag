@@ -45,6 +45,8 @@ export function prefetchAll(tenantId: string): void {
     for (const o of offers?.incentives ?? []) {
       if (running !== tenantId) return;
       if (o.status !== 'draft') await get(`/api/incentives/overview?id=${encodeURIComponent(o.id)}&tenantId=${t}`);
+      // Its Budget step too (cheap), so Setup draws whole at once.
+      await get(`/api/budgets/item?tenantId=${t}&id=${encodeURIComponent(o.id)}`);
     }
     // 4. Every journey and campaign's page, and the Overview of those that have run.
     const items = await get<{ campaigns?: { sessionId: string; state?: string }[] }>(`/api/campaigns?tenantId=${t}`, true);

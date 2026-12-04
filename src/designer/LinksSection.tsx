@@ -85,10 +85,7 @@ export function LinksSection({ tenant }: { tenant: Tenant | null }) {
       <div className="cd-page-head">
         <div>
           <h1>Links</h1>
-          <p className="cd-lede">
-            Where {tenant.displayName}'s messages can send customers. Campaigns use a link's reference; the real URL is added when a message is sent, so a
-            change here reaches every campaign. SMS needs a short link from the bank's own whitelisted shortener.
-          </p>
+          <p className="cd-lede">Verified links to send customers to, across any touchpoint.</p>
         </div>
         <button className="cd-btn hf-cta" onClick={() => { setError(null); setEditing({ link: blank(), isNew: true }); }}>
           Add link

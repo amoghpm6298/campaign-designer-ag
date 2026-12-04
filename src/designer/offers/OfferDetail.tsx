@@ -472,20 +472,11 @@ export function OfferDetail(props: {
               </header>
               <ItemBudget tenantId={props.tenantId} id={o.id} editable noun={o.kind === 'cvp' ? 'benefit' : 'offer'} />
             </section>
-
-          </div>
-          <AppPreview
-            d={setup.display}
-            actions={
-              <>
-                {displayButtons}
-                {writeErr && <p className="od-warn">{writeErr}</p>}
-              </>
-            }
-          />
-        </div>
-        {/* Full width below the Setup, a table needs the room (Nimit, 2026-12-04). */}
-            <section className="od-step od-used-full">
+            {/* In the left column with the other steps (Nimit, 2026-12-04), so the app preview stays pinned beside it. */}
+            <section className="od-step od-used">
+              <span className="od-step-mark" aria-hidden="true">
+                {setup.steps.length + 2}
+              </span>
                 <header className="od-step-head">
                   <h2>Used in</h2>
                 </header>
@@ -524,6 +515,18 @@ export function OfferDetail(props: {
                   </p>
                 )}
               </section>
+
+          </div>
+          <AppPreview
+            d={setup.display}
+            actions={
+              <>
+                {displayButtons}
+                {writeErr && <p className="od-warn">{writeErr}</p>}
+              </>
+            }
+          />
+        </div>
         </>
       )}
       {section && (

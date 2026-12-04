@@ -219,17 +219,19 @@ export function MicButton({ value, onChange, onDone, tenantId = '', target, disa
         disabled={disabled || state === 'finishing'}
         aria-label={label}
         aria-pressed={state === 'listening'}
-        title={label}
+        title={state === 'idle' ? label : undefined}
       >
         {state === 'finishing' ? <Loader2 size={size} className="vx-spin" /> : <Wave size={size} />}
       </button>
       {state === 'listening' && (
-        <span className="vx-status" role="status">
-          {onDone ? 'Listening… pause or tap to send' : 'Listening… pause or tap to finish'}
+        <span className="vx-status live" role="status">
+          <span className="vx-dot" aria-hidden="true" />
+          {onDone ? 'Listening. Pause, or tap the mic, to send.' : 'Listening. Pause, or tap the mic, to finish.'}
         </span>
       )}
       {state === 'finishing' && (
-        <span className="vx-status" role="status">
+        <span className="vx-status live" role="status">
+          <Loader2 size={13} className="vx-spin" aria-hidden="true" />
           {onDone ? 'Writing it down, then sending…' : 'Writing it down…'}
         </span>
       )}

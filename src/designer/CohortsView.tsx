@@ -3,6 +3,8 @@
 // any agent can use it. Each card shows its size and a 90-day trend, so the sizing can be watched. The store and its
 // rules are server/cohorts.ts.
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiUrl } from './api';
 import { load, peek } from './swr';
@@ -149,7 +151,6 @@ export function CohortsView({ tenant }: { tenant: Tenant | null }) {
   const open = (c?: Cohort, mode: 'describe' | 'sql' = 'describe') => {
     setProblem('');
     setEditing(c ? { id: c.id, name: c.name, description: c.description, sql: c.template ?? c.sql ?? '', mode: c.sql ? 'sql' : 'describe', refreshEvery: c.refreshEvery ?? '1d' } : { name: '', description: '', sql: '', mode, refreshEvery: '1d' });
-    setTimeout(() => formRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
   };
   const save = async () => {
     if (!editing) return;
@@ -172,8 +173,8 @@ export function CohortsView({ tenant }: { tenant: Tenant | null }) {
       <div className="pg-sticky">
         <div className="cd-page-head">
           <div>
-            <h1>Cohorts</h1>
-            <p className="cd-lede">Verified customer groups any agent can use: journeys and campaigns as a group, offers and benefits as who is eligible. Each is approved before use.</p>
+            <h1>Certified Cohorts</h1>
+            <p className="cd-lede">Verified, auto-refreshing customer cohorts to target benefits, offers, journeys and campaigns.</p>
           </div>
           <button className="of-create hf-cta" onClick={() => open()}>
             Add cohort
@@ -188,8 +189,21 @@ export function CohortsView({ tenant }: { tenant: Tenant | null }) {
         </div>
       </div>
 
-      {editing && (
-        <div ref={formRef} className="kl-form of-form ch-form">
+      {/* Add and edit open in a window over the page (Nimit, 2026-12-04), not a form pushed in at its top. */}
+      {editing &&
+        createPortal(
+        <div className="im-back de-back" onMouseDown={(e) => e.target === e.currentTarget && !busy && setEditing(null)}>
+        <div ref={formRef} className="im ch-modal" role="dialog" aria-modal="true" aria-labelledby="ch-modal-title">
+          <header className="im-head">
+            <div>
+              <h2 id="ch-modal-title">{editing.id ? 'Edit cohort' : 'Add a cohort'}</h2>
+              <p className="de-sub">Saved as a draft. It reaches agents once it is approved.</p>
+            </div>
+            <button className="fpm-x" onClick={() => setEditing(null)} aria-label="Close" disabled={busy}>
+              <X size={18} />
+            </button>
+          </header>
+          <div className="im-body">
           <div className="ch-mode" role="tablist" aria-label="How to define it">
             <button role="tab" aria-selected={editing.mode === 'describe'} className={editing.mode === 'describe' ? 'on' : ''} onClick={() => setEditing({ ...editing, mode: 'describe' })}>
               Describe it
@@ -228,16 +242,19 @@ export function CohortsView({ tenant }: { tenant: Tenant | null }) {
             </label>
           </div>
           {problem && <div className="kl-error of-problems">{problem}</div>}
-          <div className="kl-actions">
-            <button className="cd-btn" onClick={() => setEditing(null)}>
+          </div>
+          <footer className="im-actions">
+            <button className="ot-cancel" onClick={() => setEditing(null)} disabled={busy}>
               Cancel
             </button>
-            <button className="cd-btn primary" disabled={busy} onClick={save}>
+            <button className="ot-go" disabled={busy} onClick={save}>
               {busy ? 'Saving…' : 'Save as draft'}
             </button>
-          </div>
+          </footer>
         </div>
-      )}
+        </div>,
+          document.body,
+        )}
 
       {cohorts === null && <div className="of-empty">Loading cohorts…</div>}
       {cohorts && !shown.length && <div className="of-empty">{filter === 'all' ? 'No cohorts yet. Add the first one, or ask the Cohorts agent.' : `No ${FILTERS.find(([k]) => k === filter)![1].toLowerCase()} cohorts.`}</div>}
