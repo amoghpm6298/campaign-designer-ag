@@ -84,7 +84,7 @@ export function LinksSection({ tenant }: { tenant: Tenant | null }) {
     <section>
       <div className="cd-page-head">
         <div>
-          <h1>Links</h1>
+          <h1>Verified Links</h1>
           <p className="cd-lede">Verified links to send customers to, across any touchpoint.</p>
         </div>
         <button className="cd-btn hf-cta" onClick={() => { setError(null); setEditing({ link: blank(), isNew: true }); }}>

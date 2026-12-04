@@ -1432,3 +1432,11 @@ dl.v2-read dd { margin: 0; overflow-wrap: anywhere; }
 /* Journeys and Campaigns headers match Benefits and Offers (2026-12-04): title and one line, the button top right. */
 .cv-home-head { align-items: flex-start; }
 .cv-home-head .cv-home-why { margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: var(--text-muted, #667085); }
+/* Approvals waiting, shown on the closed Operations header too: the same soft orange as its own count (2026-12-04). */
+.hf-ops-badge { background: #fff4e5; color: #c2410c; font-weight: 600; }
+.hf-ops-dot { background: #f79009; }
+.ca-open { color: var(--accent); font-weight: 600; text-decoration: none; }
+.ca-open:hover { text-decoration: underline; }
+.ca-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+/* The open item's header stays while its messages scroll (2026-12-04): its name, counts, Open link and Approve all. */
+.ca-msgs-head { position: sticky; top: -2px; z-index: 3; background: #fff; padding: 4px 0 10px; box-shadow: 0 1px 0 var(--border, #e4e7ec); }

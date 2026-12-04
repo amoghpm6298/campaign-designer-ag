@@ -17,7 +17,7 @@ export interface BenefitData {
   from: string;
   to: string;
   products: { id: string; name: string }[];
-  spend: { total: number; txns: number; eligible: number; eligibleTxns: number; days: number; series: { at: string; total: number; eligible: number }[]; lift: { measured: number; joined: number; before: number; after: number } | null };
+  spend: { total: number; txns: number; eligible: number; eligibleTxns: number; days: number; series: { at: string; total: number; eligible: number }[]; lift: { measured: number; joined: number; before: number; after: number } | null; trend?: { month: string; partial: boolean; eligibleSpend: number; earners: number }[] };
   engagement: { eligible: number; started: number; achieved: number | null; nearMiss: number | null; months: { month: string; partial: boolean; values: Record<string, number> }[] };
   payouts: { postingOff: boolean; qualifiers: number; pending: number; beneficiaries: number; posted: number; clawback: number; series: { at: string; pending: number; posted: number; clawback: number }[] };
   comms: { at: string; sent: number; by: string }[];
@@ -214,21 +214,25 @@ export function BenefitSections({ b: data, params, onParams, onNudge }: { b: Ben
             </div>
           </>
         )}
-        <div className="bo-k">{offer ? 'Before vs after being given it' : 'Before vs after joining'}</div>
-        {lift ? (
-          <div className="bo-tiles">
-            <Tile value={inr(lift.before)} label="a week, 4 weeks before" />
-            <Tile value={inr(lift.after)} label="a week, 4 weeks after" />
-            <Tile value={change == null ? '—' : `${change >= 0 ? '+' : ''}${(change * 100).toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`} label="change in spend per customer" tone={change != null && change < 0 ? 'bad' : undefined} />
-            <Tile value={num(lift.measured)} label={`customers measured, of ${num(lift.joined)} ${offer ? 'given it' : 'who joined'}`} />
-          </div>
+        {offer ? (
+          <>
+            <div className="bo-k">Before vs after being given it</div>
+            {lift ? (
+              <div className="bo-tiles">
+                <Tile value={inr(lift.before)} label="a week, 4 weeks before" />
+                <Tile value={inr(lift.after)} label="a week, 4 weeks after" />
+                <Tile value={change == null ? '—' : `${change >= 0 ? '+' : ''}${(change * 100).toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`} label="change in spend per customer" tone={change != null && change < 0 ? 'bad' : undefined} />
+                <Tile value={num(lift.measured)} label={`customers measured, of ${num(lift.joined)} given it`} />
+              </div>
+            ) : (
+              <p className="bo-note">{empty ? 'No one has been given it yet.' : 'Not enough history in this period: it needs 4 weeks of data before and after a customer is given it.'}</p>
+            )}
+            <p className="bo-note">Measured from the day each customer was given it.</p>
+          </>
         ) : (
-          <p className="bo-note">{empty ? 'No one has been given it yet.' : `Not enough history in this period: it needs 4 weeks of data before and after a customer ${offer ? 'is given it' : 'joins'}.`}</p>
+          // Always on, so no before/after (Nimit, 2026-12-04): month by month instead.
+          <MonthlyTrend rows={b.spend.trend ?? []} holders={b.engagement.eligible} noun={b.noun ?? 'benefit'} />
         )}
-        <p className="bo-note">
-          {offer ? 'Measured from the day each customer was given it.' : `Joining is a customer's first ${b.allPurchases ? 'purchase' : 'eligible purchase'} in the period. `}
-          {!offer && b.allPurchases && 'When every purchase counts, a late joiner is often someone who wasn\'t spending before, so the change reads high. '}
-        </p>
         <div className="bo-ch" role="img" aria-label="Eligible and other spend by period">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={spendRows} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
@@ -401,4 +405,48 @@ function payoutAxis(from: string, to: string, grain: 'day' | 'week'): string[] {
     if (grain === 'day' || d.getUTCDay() === 0 || iso === to) out.push(iso);
   }
   return out;
+}
+
+/** A benefit month by month: eligible spend, and the share of its holders who earned it. Two charts, one scale each. */
+function MonthlyTrend({ rows, holders, noun }: { rows: { month: string; partial: boolean; eligibleSpend: number; earners: number }[]; holders: number; noun: string }) {
+  if (!rows.length) return null;
+  const mon = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
+  const data = rows.map((r) => ({ m: `${mon(r.month)}${r.partial ? '*' : ''}`, Spend: r.eligibleSpend, Earned: holders > 0 ? Math.round((1000 * r.earners) / holders) / 10 : 0, earners: r.earners }));
+  const anyPartial = rows.some((r) => r.partial);
+  return (
+    <>
+      <div className="bo-k">Month by month</div>
+      <div className="bo-trend">
+        <figure>
+          <figcaption>Eligible spend</figcaption>
+          <div className="bo-ch sm" role="img" aria-label="Eligible spend each month">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
+                <CartesianGrid vertical={false} stroke={grid} strokeDasharray="3 3" />
+                <XAxis dataKey="m" tick={ink} tickLine={false} axisLine={{ stroke: grid }} />
+                <YAxis tickFormatter={inrTick} tick={ink} tickLine={false} axisLine={false} width={56} />
+                <Tooltip content={<Tip fmt={inr} labelFmt={(l) => l} />} cursor={{ fill: 'rgba(16,24,40,.04)' }} />
+                <Bar dataKey="Spend" name="Eligible spend" fill={BLUE} radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </figure>
+        <figure>
+          <figcaption>Holders who earned it</figcaption>
+          <div className="bo-ch sm" role="img" aria-label={`Share of holders who earned the ${noun} each month`}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
+                <CartesianGrid vertical={false} stroke={grid} strokeDasharray="3 3" />
+                <XAxis dataKey="m" tick={ink} tickLine={false} axisLine={{ stroke: grid }} />
+                <YAxis tickFormatter={(v: number) => `${v}%`} tick={ink} tickLine={false} axisLine={false} width={44} />
+                <Tooltip content={<Tip fmt={(v) => `${v}% of holders`} labelFmt={(l) => l} />} cursor={{ fill: 'rgba(16,24,40,.04)' }} />
+                <Bar dataKey="Earned" name="Earned it" fill={BLUE} radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </figure>
+      </div>
+      <p className="bo-note">Out of {num(holders)} holders.{anyPartial ? ' * Part of a month.' : ''}</p>
+    </>
+  );
 }

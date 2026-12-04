@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { ChevronLeft, Megaphone, MessageSquare, MoreHorizontal, Pencil, Route, X } from 'lucide-react';
 import { AgentStar } from '../analyst/AgentStar';
 import { SectionEditor, sectionFields } from './SectionEditor';
+import { SHOWN_LABEL, statusOf } from './status';
 import { apiUrl } from '../api';
 import { AppPreview } from './AppPreview';
 import { DisplayEditor } from './DisplayEditor';
@@ -295,7 +296,7 @@ export function OfferDetail(props: {
         <div className="od-title-row">
           <h1>{o.label}</h1>
           {/* The same status pill as the cards (src/designer/cards.css). */}
-          <span className={`se-pill ${o.status}`}>{o.status === 'live' ? 'Live' : o.status === 'paused' ? 'Paused' : 'Draft'}</span>
+          <span className={`se-pill ${statusOf(o)}`}>{SHOWN_LABEL[statusOf(o)]}</span>
           {lane && <span className="of-type">{lane}</span>}
           {/* Edit and pause live in ⋯, as on a journey or campaign (Nimit, 2026-12-03). */}
           {hasOverview && (

@@ -2,13 +2,13 @@
 // before a campaign can be submitted. An inbox of messages, grouped by
 // campaign: Approve, Edit & approve, or Reject with a reason. A rejected
 // message shows on the campaign's canvas with "Rewrite with designer".
+import { setUrl } from './route';
 import { useEffect, useMemo, useState } from 'react';
 import { Check, ExternalLink, Pencil, ShieldCheck, X } from 'lucide-react';
 import { apiUrl } from './api';
 import { fmtDate } from './time';
 import { fetchLinks, peekLinks, type BankLink } from './LinksSection';
 import { ChannelPreview } from './v2/canvasNodes';
-import { fetchLogos, scopeNames, type LogoView } from './v2/api';
 import type { Tenant } from './types';
 import './links.css';
 import './offers.css';
@@ -62,10 +62,6 @@ export function CommApprovalsView({ tenant, focusId }: { tenant: Tenant | null; 
   const [openId, setOpenId] = useState<string | null>(focusId ?? null);
   const [error, setError] = useState('');
   const tenantId = tenant?.tenantId ?? '';
-  const [logos, setLogos] = useState<LogoView[]>([]);
-  useEffect(() => {
-    if (tenantId) fetchLogos(tenantId).then(setLogos).catch(() => setLogos([]));
-  }, [tenantId]);
 
   const reload = () =>
     getFresh<{ campaigns?: CampaignQueue[] }>(`/api/approvals?tenantId=${encodeURIComponent(tenantId)}`)
@@ -111,10 +107,8 @@ export function CommApprovalsView({ tenant, focusId }: { tenant: Tenant | null; 
           <nav className="ca-list" aria-label="Journeys and campaigns">
             {shown.map((q) => (
               <button key={q.sessionId} className={`ca-camp${q.sessionId === open.sessionId ? ' on' : ''}`} onClick={() => setOpenId(q.sessionId)}>
-                <span className="ca-kind">
-                  {q.kind === 'flow' ? 'Journey' : 'Campaign'}
-                  {scopeNames(q.scope, logos)?.length ? ` · ${scopeNames(q.scope, logos)!.join(' · ')}` : ''}
-                </span>
+                {/* Just Journey or Campaign, then its name (Nimit, 2026-12-04): the products list made it too busy. */}
+                <span className="ca-kind">{q.kind === 'flow' ? 'Journey' : 'Campaign'}</span>
                 <b>{q.name || 'Untitled campaign'}</b>
                 <span className="ca-counts">
                   {count(q, 'pending') > 0 && <span className="ca-n pending">{count(q, 'pending')} pending</span>}
@@ -153,7 +147,20 @@ function CampaignMessages({ q, filter, tenant, links, onChanged }: { q: Campaign
         <div>
           <h2>{q.name || 'Untitled campaign'}</h2>
           <span className="cv-muted">
-            {q.records.length} message{q.records.length === 1 ? '' : 's'} · {q.records.filter((r) => r.status === 'approved').length} approved
+            {q.records.length} message{q.records.length === 1 ? '' : 's'} · {q.records.filter((r) => r.status === 'approved').length} approved ·{' '}
+            {/* Opens it to see the messages in place (Nimit, 2026-12-04); Back returns here. A modified click opens a new tab. */}
+            <a
+              className="ca-open"
+              href={`?page=${q.kind === 'flow' ? 'flows' : 'campaigns'}&c=${encodeURIComponent(q.sessionId)}`}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                e.preventDefault();
+                setUrl({ page: q.kind === 'flow' ? 'flows' : 'campaigns', c: q.sessionId, panel: null, focus: null }, 'push');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+            >
+              Open {q.kind === 'flow' ? 'journey' : 'campaign'} →
+            </a>
           </span>
         </div>
         {pending.length > 1 &&

@@ -35,3 +35,8 @@
 .bo-meter i.mine { background: #2a78d6; }
 .bo-budget-nums { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 12.5px; color: var(--text-muted, #667085); }
 .bo-budget-nums b { color: var(--text, #101828); font-weight: 650; }
+.bo-trend { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.bo-trend figure { margin: 0; }
+.bo-trend figcaption { font-size: 12.5px; font-weight: 600; color: var(--text-muted, #667085); margin-top: 6px; }
+.bo-ch.sm { height: 200px; margin-top: 6px; }
+@container (max-width: 640px) { .bo-trend { grid-template-columns: 1fr; } }

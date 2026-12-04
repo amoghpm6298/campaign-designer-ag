@@ -43,6 +43,8 @@ export interface BenefitOverviewData {
     series: { at: string; total: number; eligible: number }[];
     /** Before vs after joining: spend a week per customer in the 4 weeks before joining and the 4 after. */
     lift: { measured: number; joined: number; before: number; after: number } | null;
+    /** Month by month (benefits and offers on their own dates): eligible spend and the holders who earned. */
+    trend?: { month: string; partial: boolean; eligibleSpend: number; earners: number }[];
   };
   engagement: {
     eligible: number;
@@ -68,7 +70,6 @@ export interface BenefitOverviewData {
 const lit = (v: string) => `'${v.replace(/'/g, "''")}'`;
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const monthEnd = (m: string) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).toISOString().slice(0, 10);
-const LIFT_DAYS = 28;
 
 /** The cycle a milestone or threshold resets on (the results build uses the same). */
 export const cycleDaysOf = (i: Incentive, shape: BenefitShape) => (shape === 'threshold' ? Math.max(i.trigger?.withinDays ?? 365, 1) : Math.max(i.trigger?.withinDays ?? 90, 1));
@@ -92,7 +93,7 @@ export function benefitOverview(tenant: TenantConfig, i0: Incentive, resultsFile
   } catch {
     /* uncached key */
   }
-  return diskCached(bank, `bo:${i.id}:${period}:${grain}:${product ?? 'all'}:${rk}`, () => compute(tenant, i, resultsFile, bank, win, period, grain, product, table));
+  return diskCached(bank, `bo2:${i.id}:${period}:${grain}:${product ?? 'all'}:${rk}`, () => compute(tenant, i, resultsFile, bank, win, period, grain, product, table));
 }
 
 function compute(tenant: TenantConfig, i: Incentive, file: string, bank: string, win: { from: string; to: string }, period: Period, grain: Grain, product: string | null, table: 'benefit_payouts' | 'offer_payouts'): BenefitOverviewData {
@@ -123,24 +124,10 @@ function compute(tenant: TenantConfig, i: Incentive, file: string, bank: string,
   // ---- Spend impact
   const tot = one(`SELECT COUNT(*) AS n, COALESCE(SUM(amt), 0) AS s, COALESCE(SUM(eligible), 0) AS en, COALESCE(SUM(CASE WHEN eligible = 1 THEN amt ELSE 0 END), 0) AS es FROM (${P(from, to)})`);
   const series = run(`SELECT ${bucket} AS at, SUM(amt) AS total, SUM(CASE WHEN eligible = 1 THEN amt ELSE 0 END) AS eligible FROM (${P(from, to)}) GROUP BY 1 ORDER BY 1`).map((r) => ({ at: String(r.at), total: Math.round(Number(r.total)), eligible: Math.round(Number(r.eligible)) }));
-  // Before vs after joining: joining = the first eligible purchase in the period (for a milestone, the first of its
-  // cycle: never the day it is reached, which over-states the lift). Customers with 4 weeks of data on both sides.
-  const firstDay = String(one(onDebit(i) ? `SELECT MIN(txn_date) AS d FROM account_txns WHERE debit_card_id IS NOT NULL` : `SELECT MIN(transaction_date) AS d FROM transactions`).d ?? from);
-  const lo = [addDays(firstDay, LIFT_DAYS), from].sort()[1];
-  const hi = addDays(to, -LIFT_DAYS);
-  let lift: BenefitOverviewData['spend']['lift'] = null;
-  if (lo <= hi) {
-    const p = P(addDays(lo, -LIFT_DAYS), to);
-    // One pass, no self-join (that timed out on a product filter): each row carries its customer's joining day.
-    const r = one(`WITH w AS (SELECT id, d, amt, MIN(CASE WHEN eligible = 1 AND d BETWEEN ${lit(from)} AND ${lit(to)} THEN d END) OVER (PARTITION BY id) AS jd FROM (${p}))
-      SELECT COUNT(DISTINCT CASE WHEN jd IS NOT NULL THEN id END) AS joined,
-        COUNT(DISTINCT CASE WHEN jd BETWEEN ${lit(lo)} AND ${lit(hi)} THEN id END) AS n,
-        COALESCE(SUM(CASE WHEN jd BETWEEN ${lit(lo)} AND ${lit(hi)} AND d >= date(jd, '-${LIFT_DAYS} days') AND d < jd THEN amt END), 0) AS b,
-        COALESCE(SUM(CASE WHEN jd BETWEEN ${lit(lo)} AND ${lit(hi)} AND d > jd AND d <= date(jd, '+${LIFT_DAYS} days') THEN amt END), 0) AS a
-      FROM w`);
-    const n = Number(r.n);
-    if (n > 0) lift = { measured: n, joined: Number(r.joined), before: Math.round(Number(r.b) / n / 4), after: Math.round(Number(r.a) / n / 4) };
-  }
+  // No before/after for a benefit (Nimit, 2026-12-04): it is on from the day the card is, so there is no real moment
+  // to split on (the old split, a customer's first eligible purchase, read high). Instead, month by month: eligible
+  // spend, and how many holders earned (the monthly trend, below Engagement's holder count).
+  const lift: BenefitOverviewData['spend']['lift'] = null;
 
   // ---- Engagement
   const eligible = Number(one(`SELECT COUNT(*) AS n FROM (${holdersSql(i, product)})`).n);
@@ -175,6 +162,14 @@ function compute(tenant: TenantConfig, i: Incentive, file: string, bank: string,
   const postingOff = (i.spec as { posting?: { enabled?: boolean } } | undefined)?.posting?.enabled === false;
   const pay = payoutSummary(run, `SELECT * FROM ${table} WHERE ${table === 'offer_payouts' ? 'offer_id' : 'benefit_id'} = ${lit(i.id)}${product ? ` AND logo_id = ${lit(product)}` : ''}`, from, to, grain);
   const comms = commsFor(tenant.tenantId, i.id, from, to, run);
+  const spendByMonth = run(`SELECT substr(d, 1, 7) AS m, SUM(CASE WHEN eligible = 1 THEN amt ELSE 0 END) AS e FROM (${P(from, to)}) GROUP BY 1`);
+  const earnersByMonth = run(`SELECT substr(earned_date, 1, 7) AS m, COUNT(DISTINCT customer_id) AS n FROM ${table} WHERE ${table === 'offer_payouts' ? 'offer_id' : 'benefit_id'} = ${lit(i.id)}${product ? ` AND logo_id = ${lit(product)}` : ''} AND earned_date BETWEEN ${lit(from)} AND ${lit(to)} GROUP BY 1`);
+  const trend = monthsIn.map((m) => ({
+    month: m,
+    partial: [monthEnd(m), to].sort()[0] !== monthEnd(m) || (m === from.slice(0, 7) && from.slice(8) !== '01'),
+    eligibleSpend: Math.round(Number(spendByMonth.find((r) => String(r.m) === m)?.e ?? 0)),
+    earners: Number(earnersByMonth.find((r) => String(r.m) === m)?.n ?? 0),
+  }));
 
   return {
     shape,
@@ -189,7 +184,7 @@ function compute(tenant: TenantConfig, i: Incentive, file: string, bank: string,
     from,
     to,
     products,
-    spend: { total: Math.round(Number(tot.s)), txns: Number(tot.n), eligible: Math.round(Number(tot.es)), eligibleTxns: Number(tot.en), days, series, lift },
+    spend: { total: Math.round(Number(tot.s)), txns: Number(tot.n), eligible: Math.round(Number(tot.es)), eligibleTxns: Number(tot.en), days, series, lift, trend },
     engagement: { eligible, started, achieved, nearMiss, months },
     payouts: { postingOff, ...pay },
     comms,

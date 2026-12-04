@@ -13,6 +13,7 @@ import { OfferChatModal } from './offers/OfferChat';
 import { DashboardsSection } from './analyst/Dashboards';
 import { OfferDetail, laneOf } from './offers/OfferDetail';
 import { LANE } from '../data/offerSetup';
+import { SHOWN_LABEL, statusOf } from './offers/status';
 import { OfferTypeModal } from './offers/OfferTypeModal';
 import { ProductPicker } from './ProductPicker';
 import './links.css';
@@ -101,7 +102,6 @@ const ACTION_GROUPS: [string, Action[]][] = [
   ['Debit cards', ['debit_activation', 'debit_spend']],
 ];
 const COST: Record<CostType, string> = { flat: 'A fixed amount', pctOfSpend: 'A share of spend', interest: 'An interest discount', cardFee: 'A card fee waived', pctOfBalanceGrowth: 'A share of the balance growth', rateBonus: 'Extra interest on the balance' };
-const STATUS: Record<Offer['status'], string> = { live: 'Live', paused: 'Paused', draft: 'Draft' };
 /** The status shown and filtered on: a live offer before its start date is Scheduled, after its end date Ended. */
 type ShownStatus = 'draft' | 'scheduled' | 'live' | 'paused' | 'ended';
 const SHOWN_STATUSES: { key: ShownStatus; label: string; hint: string }[] = [
@@ -112,13 +112,7 @@ const SHOWN_STATUSES: { key: ShownStatus; label: string; hint: string }[] = [
   { key: 'paused', label: 'Paused', hint: 'Stopped by hand; can go live again' },
   { key: 'ended', label: 'Ended', hint: 'Past its end date' },
 ];
-const todayIso = () => new Date().toISOString().slice(0, 10);
-function statusOf(o: { status: 'live' | 'paused' | 'draft'; validFrom?: string; validTo?: string }): ShownStatus {
-  if (o.status !== 'live') return o.status;
-  if (o.validFrom && o.validFrom > todayIso()) return 'scheduled';
-  if (o.validTo && o.validTo < todayIso()) return 'ended';
-  return 'live';
-}
+
 const inr = (n: number | undefined) => (n == null || !Number.isFinite(n) ? '—' : `₹${Math.round(n).toLocaleString('en-IN')}`);
 
 // Answers are kept (swr.ts) so the page opens at once on what it showed last time.
@@ -341,7 +335,7 @@ export function OffersView({ tenant, kind, onOpenItem, onFocus, onCompose }: { t
           {o.label}
         </b>
         <span className="se-tags">
-          <span className={`se-pill ${o.status}`}>{STATUS[o.status]}</span>
+          <span className={`se-pill ${statusOf(o)}`}>{SHOWN_LABEL[statusOf(o)]}</span>
         </span>
       </span>
       <span className="og-line">{o.offerLine}</span>

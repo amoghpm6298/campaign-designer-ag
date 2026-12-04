@@ -47,8 +47,8 @@ const OPS: [Page, string, typeof Megaphone][] = [
   ['comms', 'Communication settings', SlidersHorizontal],
   ['cohorts', 'Certified Cohorts', UsersRound],
   ['budgets', 'Budget Tracking', Wallet],
-  ['events', 'Events', Activity],
-  ['links', 'Links', Link2],
+  ['events', 'Trigger Events', Activity],
+  ['links', 'Verified Links', Link2],
   ['knowledge', 'Knowledge Base', Library],
   ['approvals', 'Comm approvals', ShieldCheck],
 ];
@@ -458,9 +458,10 @@ export function DesignerShell() {
                     {railOpen ? logoCount : ''}
                   </span>
                 )}
+                {/* Waiting for someone to act: soft orange, unlike the plain grey counts (Nimit, 2026-12-04). */}
                 {k === 'approvals' && pendingApprovals > 0 && (
                   <span
-                    className={railOpen ? 'ml-auto inline-flex items-center h-5 px-1.5 rounded-full bg-[#f2f4f7] text-[11px] font-medium tabular-nums text-[#475467]' : 'absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary'}
+                    className={railOpen ? 'ml-auto inline-flex items-center h-5 px-1.5 rounded-full bg-[#fff4e5] text-[11px] font-semibold tabular-nums text-[#c2410c]' : 'absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#f79009]'}
                     aria-label={`${pendingApprovals} pending`}
                     title={`${pendingApprovals} message${pendingApprovals === 1 ? '' : 's'} waiting for approval`}
                   >

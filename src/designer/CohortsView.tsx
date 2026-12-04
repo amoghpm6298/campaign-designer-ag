@@ -145,8 +145,10 @@ export function CohortsView({ tenant }: { tenant: Tenant | null }) {
   }, [writing, path]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!tenant) return null;
-  const shown = (cohorts ?? []).filter((c) => filter === 'all' || c.status === filter).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, (cohorts ?? []).filter((c) => k === 'all' || c.status === k).length]));
+  // "All" leaves retired cohorts out (Nimit, 2026-12-04); they stay under Retired.
+  const inTab = (c: Cohort, k: string) => (k === 'all' ? c.status !== 'retired' : c.status === k);
+  const shown = (cohorts ?? []).filter((c) => inTab(c, filter)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, (cohorts ?? []).filter((c) => inTab(c, k)).length]));
 
   const open = (c?: Cohort, mode: 'describe' | 'sql' = 'describe') => {
     setProblem('');

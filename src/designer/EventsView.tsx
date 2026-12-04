@@ -80,7 +80,7 @@ export function EventsView({ tenant }: { tenant: Tenant | null }) {
       <div className="pg-sticky">
       <div className="cd-page-head">
         <div>
-          <h1>Events</h1>
+          <h1>Trigger Events</h1>
           {/* One short line, like the other pages (Nimit, 2026-12-04); the counts' window moves to its hover. */}
           <p className="cd-lede" title={data?.asOf ? `Counts are for the 30 days to ${fmtDate(data.asOf)}.` : undefined}>
             Real-time or batched events, for any benefit, offer, journey or campaign to use.

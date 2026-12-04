@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Area, CartesianGrid, ComposedChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiUrl } from './api';
+import { setUrl, urlParam } from './route';
 import { load, peek } from './swr';
 import type { Tenant } from './types';
 import './offers.css';
@@ -182,7 +183,16 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
   const tenantId = tenant?.tenantId ?? '';
   const path = `/api/budgets?tenantId=${encodeURIComponent(tenantId)}`;
   const [page, setPage] = useState<Page | null>(() => peek<Page>(path) ?? null);
-  const [level, setLevel] = useState<Level | 'benefit' | 'offer'>('bank');
+  // The tab is in the address (?tab=benefit), so Back from a benefit or offer opened here returns to the same tab.
+  const TAB_KEYS = ['bank', 'portfolio', 'program', 'benefit', 'offer'];
+  const [level, setLevelState] = useState<Level | 'benefit' | 'offer'>(() => {
+    const t = urlParam('tab');
+    return (t && TAB_KEYS.includes(t) ? t : 'bank') as Level | 'benefit' | 'offer';
+  });
+  const setLevel = (l: Level | 'benefit' | 'offer') => {
+    setLevelState(l);
+    setUrl({ tab: l === 'bank' ? null : l }, 'replace');
+  };
   const [filter, setFilter] = useState<Filter>('active');
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Draft | null>(null);
@@ -279,7 +289,7 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
         </div>
         <div className="lg-tabs" role="tablist" aria-label="Level">
           {LEVELS.map(([k, label]) => (
-            <button key={k} role="tab" aria-selected={level === k} className={level === k ? 'on' : ''} onClick={() => setLevel(k)}>
+            <button key={k} role="tab" aria-selected={level === k} className={level === k ? 'on' : ''} onClick={() => setLevel(k as Level | 'benefit' | 'offer')}>
               {label} <span>{k === 'benefit' || k === 'offer' ? (page?.caps ?? []).filter((c) => c.kind === k).length : all.filter((b) => b.level === k && b.status !== 'retired').length}</span>
             </button>
           ))}
@@ -387,7 +397,22 @@ export function BudgetsView({ tenant }: { tenant: Tenant | null }) {
             )}
             {caps.map((c) => (
               <div key={c.id} className="bg-row" role="row">
-                <span className="bg-name"><b>{c.name}</b><em>{c.status}</em></span>
+                <span className="bg-name">
+                  {/* Opens the benefit or offer itself (Nimit, 2026-12-04); Back returns here. A modified click opens a new tab. */}
+                  <a
+                    className="bg-link"
+                    href={`?page=${level === 'benefit' ? 'benefits' : 'offers'}&item=${encodeURIComponent(c.id)}`}
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                      e.preventDefault();
+                      setUrl({ page: level === 'benefit' ? 'benefits' : 'offers', item: c.id, panel: null, tab: null }, 'push');
+                      window.dispatchEvent(new PopStateEvent('popstate'));
+                    }}
+                  >
+                    <b>{c.name}</b>
+                  </a>
+                  <em>{c.status}</em>
+                </span>
                 <span>{inr(c.spent)}</span>
                 <span>
                   {capEdit?.id === c.id ? (
