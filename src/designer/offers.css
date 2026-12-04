@@ -626,3 +626,37 @@
 .im.od-used-modal { width: min(520px, 100%); }
 .od-used-modal .od-used { gap: 10px; }
 .im-back.de-back { z-index: 300; }
+/* The AI mark and undo inside the field, at its end, quiet grey (2026-12-04). */
+.de-box { position: relative; }
+.de-box input, .de-box textarea { padding-right: 64px !important; }
+.de-in { position: absolute; right: 6px; top: 6px; display: inline-flex; gap: 2px; }
+.de-icon { border: 0; background: none; padding: 4px; border-radius: 6px; color: var(--text-faint, #98a2b3); cursor: pointer; display: inline-flex; }
+.de-icon:hover:not(:disabled) { color: var(--accent); background: #f2f4f7; }
+.de-icon:disabled { opacity: .5; cursor: default; }
+.de-img.empty { border-style: dashed; }
+.de-img-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--text-faint, #98a2b3); font-size: 12.5px; }
+/* Used in: a table per kind (2026-12-04). */
+.od-ut-wrap { display: flex; flex-direction: column; gap: 18px; }
+.od-ut-sec h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; color: var(--text); display: flex; align-items: center; gap: 6px; }
+.od-ut-sec h3 span { font-size: 11.5px; font-weight: 600; color: var(--text-muted); background: #f2f4f7; border-radius: 999px; padding: 1px 7px; }
+.od-ut { width: 100%; border-collapse: collapse; font-size: 13.5px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.od-ut th { text-align: left; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); background: #f9fafb; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.od-ut td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; color: var(--text); }
+.od-ut tr:last-child td { border-bottom: 0; }
+.od-ut .od-link { text-decoration: none; }
+.od-ut .od-link:hover { text-decoration: underline; }
+.od-ut-who { color: var(--text-secondary, #475467); }
+.od-ut-date { white-space: nowrap; color: var(--text-secondary, #475467); }
+.od-ut-state { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #f2f4f7; color: #475467; white-space: nowrap; }
+.od-ut-state.active { background: #ecfdf3; color: #067647; }
+.od-ut-state.scheduled { background: #eff8ff; color: #175cd3; }
+.im.od-used-modal { width: min(820px, 100%); }
+/* "Use in a journey / campaign": floating at the bottom of a live benefit or offer (2026-12-04). */
+.od { padding-bottom: 96px; }
+.od-float { position: sticky; bottom: 20px; z-index: 5; margin: 24px auto 0; width: fit-content; max-width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 18px; background: #101828; color: #fff; border-radius: 14px; box-shadow: 0 12px 32px rgba(16, 24, 40, .28); }
+.od-float-txt { font-size: 13.5px; font-weight: 500; color: #d0d5dd; margin-right: 4px; white-space: nowrap; }
+.od-float-btn { display: inline-flex; align-items: center; gap: 6px; border: 0; background: #fff; color: #101828; font: inherit; font-size: 13.5px; font-weight: 600; padding: 8px 14px; border-radius: 10px; cursor: pointer; white-space: nowrap; }
+.od-float-btn:hover { background: #eef4ff; }
+.od-float-btn:focus-visible { outline: 2px solid #84adff; outline-offset: 2px; }
+@media (max-width: 720px) { .od-float-txt { display: none; } }
+.od-used-full { margin-top: 32px; }

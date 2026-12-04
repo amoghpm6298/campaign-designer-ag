@@ -5,7 +5,8 @@
 // A Claude tool-use loop, streamed. Each turn starts from the chat's text history (not the previous turns' tool
 // blocks), so a long chat stays cheap; every query, chart and draft is kept on the chat for the screen.
 import { REFRESH_EVERY, cohortTrend, cohortsFor, isWritingSql, refreshOf, type Cohort } from '../cohorts';
-import { budgetDetail, budgetStatusOf, budgetsPage, inForce, spendSlice, statusFor, type Budget } from '../budgets';
+import { budgetBrief, budgetDetail, budgetStatusOf, budgetsPage, inForce, spendOf, spendSlice, statusFor, type Budget } from '../budgets';
+import { offerSetup } from '../../src/data/offerSetup';
 import { eventsWithStats } from '../eventLibrary';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -328,6 +329,32 @@ function draftToolFor(tab: Tab, t: (typeof ANALYST_TOOLS)[number]) {
 }
 export const toolsFor = (tab: Tab) => ANALYST_TOOLS.filter((t) => TOOLSETS[tab].includes(t.name)).map((t) => (t.name === 'draft_item' ? draftToolFor(tab, t) : t));
 
+/**
+ * The tools of one benefit's or one offer's agent (Nimit, 2026-12-04: "the benefit agent is focused on the open
+ * benefit, in content and tools"). No list of everything and no new items: it reads, analyses and changes this one.
+ * Benefits and offers keep separate sets, so each can grow its own.
+ */
+export const ITEM_TOOLSETS: Record<'benefits' | 'offers', string[]> = {
+  benefits: ['get_item', ...DATA, ...DASH, 'draft_change', 'estimate_change'],
+  offers: ['get_item', ...DATA, ...DASH, 'draft_change', 'suggest_for'],
+};
+const ITEM_TOOL_TEXT: Record<string, string> = {
+  get_item: 'This item in full, as it is now (its id is filled in for you). Another benefit or offer by id only when the person asks to compare.',
+  draft_change: 'Change this item, as a DRAFT that replaces it once a person approves it; the live one keeps running until then. Say the change plainly ("cap it at ₹2,000 a month"). The id is filled in for you.',
+  estimate_change: 'What this benefit costs a month, by card, on the last 12 weeks of real spend: now, and with a change (rate %, monthly cap per customer in ₹, spend category, card logo ids). Only for share-of-spend benefits. The id is filled in for you.',
+};
+export const itemToolsFor = (tab: 'benefits' | 'offers') =>
+  ANALYST_TOOLS.filter((t) => ITEM_TOOLSETS[tab].includes(t.name)).map((t) => {
+    const description = ITEM_TOOL_TEXT[t.name];
+    if (!description) return t;
+    // The id is this item's, so it is not asked for.
+    const props = { ...(t.input_schema.properties as Record<string, unknown>) };
+    delete props.id;
+    delete props.benefitId;
+    const required = ((t.input_schema as { required?: string[] }).required ?? []).filter((r) => r !== 'id' && r !== 'benefitId');
+    return { ...t, description, input_schema: { ...t.input_schema, properties: props, required } };
+  });
+
 const STEP_LABEL: Record<string, string> = {
   list_items: 'Looking at the items',
   get_item: 'Reading the details',
@@ -366,6 +393,8 @@ interface TurnEnv {
   by: string;
   /** Failed changes this turn: after three, the agent stops retrying and says what failed. */
   fails?: number;
+  /** The one benefit or offer this agent is for, when asked from its own page (2026-12-04). */
+  focus?: { id: string; label: string };
 }
 
 /** Who-uses-it for an offer or benefit: the flows and campaigns whose messages attach it. */
@@ -399,6 +428,64 @@ function getItem(env: TurnEnv, id: string): unknown {
   return { error: `No item "${id}". Use list_items for this page's ids.` };
 }
 
+/**
+ * One benefit's or one offer's agent (Nimit, 2026-12-04): what it is for, and the item itself, loaded before the first
+ * question so every answer starts from it. A benefit and an offer are different jobs, so each has its own brief.
+ */
+const BENEFIT_ROLE = `You are the agent for ONE standing benefit on the bank's cards or accounts, named below. You are not the agent for the Benefits page.
+A benefit is part of the product's value proposition (CVP): every holder of the cards or accounts it is on gets it, for as long as they hold them. No journey or campaign gives it out, and nobody opts in.
+What matters for a benefit: what it costs the bank in total, per holder and per card; how many holders actually use it and how many never do; whether users spend more or stay longer than non-users; whether it is within its budget; and how its terms (rate, cap, categories, cards) could change to cost less or be used more.
+Answer about this benefit. Compare with other benefits only when asked. Changes go through draft_change, and a person approves them. You don't create new benefits; for a new one the person goes back to the Benefits / CVP page.`;
+const OFFER_ROLE = `You are the agent for ONE offer, named below. You are not the agent for the Offers page.
+An offer is time-bound and targeted: a customer is given it (by a journey or a campaign, by opting in, or on its dates if eligible), then earns the reward by doing something within its window.
+What matters for an offer: how many were given it and how many earned it (the conversion), the cost per earner and in total, which journeys and campaigns give it and which work best, the spend it drove compared with before, whether it is within its own cap and the budgets above it, and how its terms could change.
+Answer about this offer. Compare with other offers only when asked. Changes go through draft_change, and a person approves them. You don't create new offers; for a new one the person goes back to the Offers page.`;
+
+function itemBrief(env: TurnEnv): string {
+  const f = env.focus!;
+  const inc = incentivesFor(env.tenant).find((i) => i.id === f.id);
+  if (!inc) return `The item: "${f.label}" (id ${f.id}). It could not be found; say so if asked about it.`;
+  const benefit = kindOfIncentive(inc) === 'cvp';
+  const logos = logosFor(env.tenant);
+  const sc = inc.scope as { logos?: string[] } | undefined;
+  const cards = sc?.logos?.length ? sc.logos.map((l) => logos.find((x) => x.logo_id === l)?.name ?? l) : ['All'];
+  const lines: string[] = [];
+  try {
+    const setup = offerSetup(inc, { bankName: env.tenant.displayName, cards, costText: '' });
+    for (const st of setup.steps.filter((x) => x.key === 'basics' || x.key === 'setup'))
+      for (const g of st.groups)
+        for (const r of g.rows) {
+          const v = r.value;
+          const text = v.kind === 'text' ? v.text : v.kind === 'chips' ? v.chips.join(', ') : v.kind === 'rule' ? `${v.subject} ${v.verb} ${v.chips.join(', ')}${v.tag ? ` (${v.tag})` : ''}` : v.kind === 'slabs' ? v.rows.map((x) => `${x.range}: ${x.reward}`).join('; ') : '';
+          if (text) lines.push(`- ${g.title ? `${g.title} · ` : ''}${r.label}: ${text}`);
+        }
+  } catch {
+    /* the summary below still holds */
+  }
+  const rows = (spendOf(env.tenant.tenantId)?.rows ?? []).filter((r) => r.item === inc.id);
+  const net = Math.round(rows.reduce((n, r) => n + r.net, 0));
+  const byCard = new Map<string, number>();
+  for (const r of rows) byCard.set(r.product, (byCard.get(r.product) ?? 0) + r.net);
+  const used = usedBy(env.tenant.tenantId, inc.id);
+  const budget = budgetBrief(budgetStatusOf(env.tenant.tenantId, inc.id));
+  const table = benefit ? 'benefit_payouts and benefit_earnings (column benefit_id)' : 'offer_events and offer_payouts (column offer_id; via_item_id is the journey or campaign that gave it)';
+  return [
+    benefit ? BENEFIT_ROLE : OFFER_ROLE,
+    `# This ${benefit ? 'benefit' : 'offer'}: ${inc.label} (id ${inc.id})`,
+    `Status: ${inc.status}. Cards or accounts: ${cards.join(', ')}. Dates: ${inc.validFrom} to ${inc.validTo}.`,
+    `What the customer reads: ${inc.offerLine}`,
+    `What they get: ${inc.mechanic}`,
+    `Most it can cost one customer: ₹${Math.round(inc.maxCostPerCustomer).toLocaleString('en-IN')}. Its own budget cap: ${Number(inc.budgetCap) > 0 ? `₹${Number(inc.budgetCap).toLocaleString('en-IN')}` : 'none'}.`,
+    lines.length ? `Its setup, as the Setup page shows it:\n${lines.join('\n')}` : '',
+    `Earned so far, net of clawbacks: ₹${net.toLocaleString('en-IN')}${byCard.size ? ` (${[...byCard].map(([k, v]) => `${k} ₹${Math.round(v).toLocaleString('en-IN')}`).join(', ')})` : ''}.`,
+    budget ? `Budgets over it: ${JSON.stringify(budget)}` : 'No budget covers it.',
+    benefit ? '' : `Given by: ${used.length ? used.map((u) => `${u.name} (${u.kind === 'flow' ? 'journey' : 'campaign'}, ${u.state}, id ${u.id})`).join('; ') : 'no journey or campaign yet'}.`,
+    `In the results tables its rows are in ${table} = '${inc.id}'.`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 /** Who made a change, as its history shows it. */
 /**
  * The Accounts & cards agent only adds and edits products (Nimit, 2026-12-02). Retiring, putting back in use and
@@ -411,7 +498,13 @@ const card = (c: Change, used?: string[]): ChangeCard => ({ id: c.id, tab: c.tab
 
 async function* runTool(env: TurnEnv, name: string, input: Record<string, unknown>): AsyncGenerator<AnalystEvent, string> {
   const s = (v: unknown) => (typeof v === 'string' ? v : '');
-  if (!TOOLSETS[env.tab].includes(name)) return `The tool ${name} isn't available on this tab.`;
+  if (env.focus && (env.tab === 'benefits' || env.tab === 'offers')) {
+    if (!ITEM_TOOLSETS[env.tab].includes(name)) return `The tool ${name} isn't available to this ${env.tab === 'benefits' ? 'benefit' : 'offer'}'s agent.`;
+    // This item's agent changes and estimates this item only; it reads another only when given its id.
+    if (name === 'draft_change') input = { ...input, id: env.focus.id };
+    if (name === 'estimate_change') input = { ...input, benefitId: env.focus.id };
+    if (name === 'get_item' && !s(input.id)) input = { ...input, id: env.focus.id };
+  } else if (!TOOLSETS[env.tab].includes(name)) return `The tool ${name} isn't available on this tab.`;
   const ops = isOpsTab(env.tab) ? env.tab : null;
   switch (name) {
     case 'list_items':
@@ -746,12 +839,12 @@ export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | 
 
     const resultsFile = ensureResults(tenantId);
     let n = chat.messages.reduce((acc, m) => acc + (m.queries?.length ?? 0), 0);
-    const env: TurnEnv = { tenant, tab, bank, resultsFile, queries: [], qn: () => `Q${++n}`, by };
+    const item = focus && (tab === 'benefits' || tab === 'offers') ? focus : undefined;
+    const env: TurnEnv = { tenant, tab, bank, resultsFile, queries: [], qn: () => `Q${++n}`, by, ...(item ? { focus: item } : {}) };
     const answer: ChatMessage = { role: 'assistant', text: '', at: now, queries: env.queries, charts: [], drafts: [], dashboards: [], changes: [] };
-    const system = analystPrompt(tab, resultsWindow(bank), tenant.displayName);
-    // Asked from an open benefit or offer (2026-12-04): the question is about that one item unless it says otherwise.
-    const about = focus ? `(I have the ${tab === 'benefits' ? 'benefit' : 'offer'} "${focus.label}" open, id ${focus.id}. My question is about it unless I say otherwise; look it up with get_item first.)\n\n` : '';
-    const messages: ApiMessage[] = [...history, { role: 'user', content: about + text.trim() }];
+    // On an open benefit or offer: that item's agent, with the item loaded (its own brief and tools).
+    const system = item ? `${analystPrompt(tab, resultsWindow(bank), tenant.displayName)}\n\n${itemBrief(env)}` : analystPrompt(tab, resultsWindow(bank), tenant.displayName);
+    const messages: ApiMessage[] = [...history, { role: 'user', content: text.trim() }];
     const started = Date.now();
     let claimChecked = false;
     // Whether the agent tried a change this turn (even one its checks refused): then its words about the change are
@@ -764,7 +857,7 @@ export async function* analystTurn(tenantId: string, tab: Tab, chatId: string | 
         let content: unknown[] = [];
         let roundText = '';
         const uses: { id: string; name: string; input: Record<string, unknown> }[] = [];
-        for await (const ch of streamImpl({ system, messages, tools: toolsFor(tab), ...(out ? { toolChoice: { type: 'none' }, disableThinking: true } : {}), maxTokens: 8000 })) {
+        for await (const ch of streamImpl({ system, messages, tools: item ? itemToolsFor(tab as 'benefits' | 'offers') : toolsFor(tab), ...(out ? { toolChoice: { type: 'none' }, disableThinking: true } : {}), maxTokens: 8000 })) {
           if (ch.text) {
             roundText += ch.text;
             yield { type: 'text', text: ch.text };

@@ -14,7 +14,7 @@ import { LANE, offerSetup, type SetupValue } from '../../data/offerSetup';
 import { ItemBudget } from '../ItemBudget';
 import { fmtDate } from '../time';
 import { IncentiveOverview } from './IncentiveOverview';
-import type { Offer } from '../OffersView';
+import type { Offer, UsedIn } from '../OffersView';
 
 /** One value in the Setup: text, chips, an Allowed / Denied rule, a slab table, a colour, a link or the image. */
 function Value({ v }: { v: SetupValue }) {
@@ -91,6 +91,55 @@ function usedInWords(items: { kind: string; state: string }[]): string {
   return [...counts].map(([k, n]) => `${n} ${k}${n === 1 ? '' : 's'}`).join(', ');
 }
 
+const STATE_WORD: Record<string, string> = { active: 'Live', scheduled: 'Scheduled', draft: 'Draft', ended: 'Ended', stopped: 'Stopped', paused: 'Paused' };
+
+/** Journeys and campaigns that give this item, as a table in two sections (Nimit, 2026-12-04). */
+function UsedInTable({ rows, onOpen }: { rows: UsedIn[]; onOpen: (u: UsedIn) => void }) {
+  const sections: [string, UsedIn[]][] = [
+    ['Journeys', rows.filter((u) => u.kind === 'flow')],
+    ['Campaigns', rows.filter((u) => u.kind !== 'flow')],
+  ];
+  return (
+    <div className="od-ut-wrap">
+      {sections
+        .filter(([, list]) => list.length)
+        .map(([title, list]) => (
+          <section key={title} className="od-ut-sec">
+            <h3>
+              {title} <span>{list.length}</span>
+            </h3>
+            <table className="od-ut">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Who gets it</th>
+                  <th>{title === 'Journeys' ? 'Live from' : 'Dates'}</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((u) => (
+                  <tr key={u.id}>
+                    <td>
+                      <button className="od-link" onClick={() => onOpen(u)}>
+                        {u.name}
+                      </button>
+                    </td>
+                    <td className="od-ut-who">{u.groups?.length ? u.groups.join(', ') : '—'}</td>
+                    <td className="od-ut-date">{u.startDate ? (u.endDate && u.kind !== 'flow' ? `${fmtDate(u.startDate)} to ${fmtDate(u.endDate)}` : fmtDate(u.startDate)) : 'Not set'}</td>
+                    <td>
+                      <span className={`od-ut-state ${u.state}`}>{STATE_WORD[u.state] ?? u.state}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        ))}
+    </div>
+  );
+}
+
 export function OfferDetail(props: {
   offer: Offer;
   /** The bank, for the Overview's results. */
@@ -98,7 +147,7 @@ export function OfferDetail(props: {
   bankName: string;
   cards: string[];
   costText: string;
-  usedIn: { id: string; name: string; kind: string; state: string }[];
+  usedIn: UsedIn[];
   replaces: Offer | null;
   ruleText: (c: { attribute?: string; operator?: string; value?: string }) => string;
   onBack: () => void;
@@ -110,6 +159,8 @@ export function OfferDetail(props: {
   onOpenItem: (id: string, kind: string) => void;
   /** Reload the offer after its display was written. */
   onChanged?: () => void;
+  /** Opens the Journeys or Campaigns agent, full page, with this ask written in its box. */
+  onCompose?: (kind: 'flow' | 'campaign', text: string) => void;
 }) {
   const o = props.offer;
   const [approving, setApproving] = useState(false);
@@ -133,6 +184,14 @@ export function OfferDetail(props: {
     return null;
   };
   const [usedOpen, setUsedOpen] = useState(false);
+  // What the Journeys or Campaigns agent is asked, written for the person to finish or send as it is.
+  const composeText = (kind: 'flow' | 'campaign') => {
+    const what = kind === 'flow' ? 'an always-on journey' : 'a campaign';
+    const cards = props.cards.join(', ') || 'all cards';
+    return o.kind === 'cvp'
+      ? `Draft ${what} that gets more ${cards} holders using the benefit "${o.label}" (id ${o.id}): ${o.offerLine} Who it should reach: `
+      : `Draft ${what} that gives the offer "${o.label}" (id ${o.id}) to the customers it suits best: ${o.offerLine} Who it should reach: `;
+  };
   const [editing, setEditing] = useState(false);
   // The bank's own words for these (Nimit, 2026-12-04): Construct, Capping, Duration, Trigger.
   const aboutFacts: [string, ReactNode][] = [
@@ -337,6 +396,7 @@ export function OfferDetail(props: {
       )}
 
       {showSetup && (
+        <>
         <div className="od-setup">
           <div className="od-steps">
             {setup.steps.map((step, n) => (
@@ -385,34 +445,7 @@ export function OfferDetail(props: {
               </header>
               <ItemBudget tenantId={props.tenantId} id={o.id} editable noun={o.kind === 'cvp' ? 'benefit' : 'offer'} />
             </section>
-            <section className="od-step">
-              <span className="od-step-mark" aria-hidden="true">
-                {setup.steps.length + 2}
-              </span>
-              <header className="od-step-head">
-                <h2>Used in</h2>
-              </header>
-              {props.usedIn.length ? (
-                <ul className="od-used">
-                  {props.usedIn.map((u) => (
-                    <li key={u.id}>
-                      <button onClick={() => props.onOpenItem(u.id, u.kind)}>{u.name}</button>
-                      <span>
-                        {u.kind === 'flow' ? 'Journey' : 'Campaign'} · {u.state}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="od-muted">{o.status === 'live' ? 'No journey or campaign uses it yet.' : 'Journeys and campaigns can use it once it is live.'}</p>
-              )}
-              {o.updatedAt && (
-                <p className="od-muted">
-                  Changed {fmtDate(o.updatedAt)}
-                  {o.approvedAt ? ` · approved ${fmtDate(o.approvedAt)}${o.approvedBy ? ` by ${o.approvedBy}` : ''}` : ''}
-                </p>
-              )}
-            </section>
+
           </div>
           <AppPreview
             d={setup.display}
@@ -423,6 +456,37 @@ export function OfferDetail(props: {
               </>
             }
           />
+        </div>
+        {/* Full width below the Setup, a table needs the room (Nimit, 2026-12-04). */}
+            <section className="od-step od-used-full">
+                <header className="od-step-head">
+                  <h2>Used in</h2>
+                </header>
+                {props.usedIn.length ? (
+                  <UsedInTable rows={props.usedIn} onOpen={(u) => props.onOpenItem(u.id, u.kind)} />
+                ) : (
+                  <p className="od-muted">{o.status === 'live' ? 'No journey or campaign uses it yet.' : 'Journeys and campaigns can use it once it is live.'}</p>
+                )}
+                {o.updatedAt && (
+                  <p className="od-muted">
+                    Changed {fmtDate(o.updatedAt)}
+                    {o.approvedAt ? ` · approved ${fmtDate(o.approvedAt)}${o.approvedBy ? ` by ${o.approvedBy}` : ''}` : ''}
+                  </p>
+                )}
+              </section>
+        </>
+      )}
+      {/* The next step once a benefit or offer is live: put it to work (Nimit, 2026-12-04). Opens that agent full page
+          with the ask written, ready to send or add to. */}
+      {o.status === 'live' && props.onCompose && (
+        <div className="od-float" role="region" aria-label="Use it">
+          <span className="od-float-txt">Put this {o.kind === 'cvp' ? 'benefit' : 'offer'} to work</span>
+          <button className="od-float-btn" onClick={() => props.onCompose!('flow', composeText('flow'))}>
+            <AgentStar size={14} /> Use in a journey
+          </button>
+          <button className="od-float-btn" onClick={() => props.onCompose!('campaign', composeText('campaign'))}>
+            <AgentStar size={14} /> Use in a campaign
+          </button>
         </div>
       )}
       {editing && (
@@ -446,16 +510,7 @@ export function OfferDetail(props: {
               </button>
             </header>
             <div className="im-body">
-              <ul className="od-used">
-                {props.usedIn.map((u) => (
-                  <li key={u.id}>
-                    <button onClick={() => (setUsedOpen(false), props.onOpenItem(u.id, u.kind))}>{u.name}</button>
-                    <span>
-                      {u.kind === 'flow' ? 'Journey' : 'Campaign'} · {u.state === 'active' ? 'live' : u.state}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <UsedInTable rows={props.usedIn} onOpen={(u) => (setUsedOpen(false), props.onOpenItem(u.id, u.kind))} />
             </div>
           </div>
         </div>,

@@ -123,7 +123,8 @@ const inr = (n: number | undefined) => (n == null || !Number.isFinite(n) ? '—'
 const getJson = <T,>(path: string): Promise<T | null> => getFresh<T>(path).catch(() => null);
 const incentivesPath = (t: string) => `/api/incentives?tenantId=${encodeURIComponent(t)}`;
 const usagePath = (t: string) => `/api/incentives/usage?tenantId=${encodeURIComponent(t)}`;
-type Usage = Record<string, { id: string; name: string; kind: string; state: string }[]>;
+type Usage = Record<string, UsedIn[]>;
+export type UsedIn = { id: string; name: string; kind: string; state: string; groups?: string[]; startDate?: string | null; endDate?: string | null };
 async function post(path: string, body: unknown): Promise<{ ok: boolean; error?: string; problems?: string[] }> {
   const res = await fetch(apiUrl(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return (await res.json().catch(() => ({ ok: false, error: `Request failed (${res.status})` }))) as { ok: boolean; error?: string; problems?: string[] };
@@ -140,7 +141,7 @@ function costText(o: Offer): string {
   return `The annual fee: ${Object.entries(c.feeByCardType ?? {}).map(([k, v]) => `${k} ${inr(v)}`).join(', ')}`;
 }
 
-export function OffersView({ tenant, kind, onOpenItem, onFocus }: { tenant: Tenant | null; kind: 'cvp' | 'offer'; onOpenItem?: (id: string, kind: string) => void; onFocus?: (f: { id: string; label: string } | null) => void }) {
+export function OffersView({ tenant, kind, onOpenItem, onFocus, onCompose }: { tenant: Tenant | null; kind: 'cvp' | 'offer'; onOpenItem?: (id: string, kind: string) => void; onFocus?: (f: { id: string; label: string } | null) => void; onCompose?: (kind: 'flow' | 'campaign', text: string) => void }) {
   const isBenefit = kind === 'cvp';
   const keptOffers = tenant ? peek<{ incentives?: Offer[] }>(incentivesPath(tenant.tenantId))?.incentives : undefined;
   const [offers, setOffers] = useState<Offer[]>(() => keptOffers ?? []);
@@ -313,6 +314,7 @@ export function OffersView({ tenant, kind, onOpenItem, onFocus }: { tenant: Tena
           onResume={() => setStatus(current.id, 'live')}
           onContinueChat={() => setChat({ chatId: current.chatId })}
           onOpenItem={(id, kind) => onOpenItem?.(id, kind)}
+          onCompose={onCompose}
           onChanged={() => void reload()}
         />
         {chatModal}

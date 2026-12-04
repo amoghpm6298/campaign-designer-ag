@@ -217,6 +217,8 @@ export function DesignerShell() {
   }, [tenant]);
   // The benefit or offer open on its page, so the page agent answers about that one item.
   const [agentFocus, setAgentFocus] = useState<{ id: string; label: string } | null>(null);
+  // "Use it in a journey / campaign" from a benefit or offer: that page's agent opens full page with the ask written.
+  const [compose, setCompose] = useState<{ page: Page; text: string } | null>(null);
   // Live benefits, live offers and live cross-sell products, counted on their items (Nimit, 2026-12-04).
   const [liveBenefits, setLiveBenefits] = useState(0);
   const [liveOffers, setLiveOffers] = useState(0);
@@ -606,6 +608,12 @@ export function DesignerShell() {
             kind={page === 'benefits' ? 'cvp' : 'offer'}
             tenant={tenant}
             onFocus={setAgentFocus}
+            onCompose={(kind, text) => {
+              const to: Page = kind === 'flow' ? 'flows' : 'designer';
+              setOpenId(null);
+              setPage(to);
+              setCompose({ page: to, text });
+            }}
             onOpenItem={(id, kind) => {
               setPage(kind === 'flow' ? 'flows' : 'designer');
               setOpenId(id);
@@ -635,6 +643,8 @@ export function DesignerShell() {
           tenantId={tenant.tenantId}
           tab={TAB_OF[page]!}
           focus={(page === 'benefits' || page === 'offers') ? agentFocus : null}
+          compose={compose && compose.page === page ? compose.text : null}
+          onComposed={() => setCompose(null)}
           onOpenItem={(d) => {
             if (d.kind === 'flow' || d.kind === 'campaign') {
               setPage(d.kind === 'flow' ? 'flows' : 'designer');

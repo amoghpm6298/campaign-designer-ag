@@ -4,7 +4,7 @@
 // drawn image only fills the form (POST /api/incentives/display with draft), and Save writes it all at once.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Trash2, Upload, X } from 'lucide-react';
+import { ImageIcon, Loader2, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import { AgentStar } from '../analyst/AgentStar';
 import { apiUrl } from '../api';
 
@@ -63,6 +63,28 @@ export function DisplayEditor({ tenantId, id, noun, display, onClose, onSaved }:
     logoUrl: str('logoUrl'),
   }));
   const set = (k: keyof Fields, v: string) => setF((x) => ({ ...x, [k]: v }));
+  // What each field held before, newest last, so any change can be undone (Nimit, 2026-12-04): a drafted line, a
+  // typed edit, a drawn, uploaded or removed image. Earlier images stay on disk, so going back to one just works.
+  const [hist, setHist] = useState<Partial<Record<keyof Fields, string[]>>>({});
+  const remember = (k: keyof Fields, before: string) => setHist((h) => ({ ...h, [k]: [...(h[k] ?? []), before].slice(-20) }));
+  /** Sets a field and remembers what it held, unless nothing changed. */
+  const latest = useRef(f);
+  latest.current = f;
+  const change = (k: keyof Fields, v: string) => {
+    const before = latest.current[k];
+    if (before === v) return;
+    remember(k, before);
+    latest.current = { ...latest.current, [k]: v };
+    set(k, v);
+  };
+  const undo = (k: keyof Fields) => {
+    const stack = hist[k] ?? [];
+    if (!stack.length) return;
+    set(k, stack[stack.length - 1]);
+    setHist((h) => ({ ...h, [k]: stack.slice(0, -1) }));
+  };
+  // A typed edit is remembered as one step: the value when the field was entered, kept when it is left changed.
+  const typedFrom = useRef<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -83,8 +105,9 @@ export function DisplayEditor({ tenantId, id, noun, display, onClose, onSaved }:
     const d = r.display;
     const val = (k: CopyKey) => (k === 'about' ? (Array.isArray(d.about) ? (d.about as unknown[]).map(String).join('\n') : '') : String(d[k] ?? ''));
     if (only === 'all') {
-      setF((x) => ({ ...x, ...Object.fromEntries(COPY.map((c) => [c.key, val(c.key)])), displayColor: x.displayColor || String(d.displayColor ?? '') }));
-    } else set(only, val(only));
+      for (const c of COPY) change(c.key, val(c.key));
+      if (!f.displayColor && d.displayColor) change('displayColor', String(d.displayColor));
+    } else change(only, val(only));
   };
   /** Draws a new banner or logo, shown here; the offer keeps its current one until Save. */
   const draw = async (which: 'banner' | 'logo') => {
@@ -94,7 +117,7 @@ export function DisplayEditor({ tenantId, id, noun, display, onClose, onSaved }:
     setBusy(null);
     const url = r.display?.[which === 'banner' ? 'illustrationUrl' : 'logoUrl'];
     if (!r.ok || typeof url !== 'string') return setErr(r.imageError ?? r.error ?? 'Nothing was drawn.');
-    set(which === 'banner' ? 'illustrationUrl' : 'logoUrl', url);
+    change(which === 'banner' ? 'illustrationUrl' : 'logoUrl', url);
   };
   const upload = async (which: 'banner' | 'logo', file: File | undefined) => {
     if (!file) return;
@@ -104,7 +127,7 @@ export function DisplayEditor({ tenantId, id, noun, display, onClose, onSaved }:
     const r = await post('/api/incentives/display/upload', { tenantId, id, which, data: await readFile(file).catch(() => '') });
     setBusy(null);
     if (!r.ok || !r.url) return setErr(r.error ?? 'The image was not uploaded.');
-    set(which === 'banner' ? 'illustrationUrl' : 'logoUrl', r.url);
+    change(which === 'banner' ? 'illustrationUrl' : 'logoUrl', r.url);
   };
   const save = async () => {
     setBusy('save');
@@ -115,6 +138,14 @@ export function DisplayEditor({ tenantId, id, noun, display, onClose, onSaved }:
     onSaved();
     onClose();
   };
+
+  const typed = (k: keyof Fields) => ({
+    onFocus: () => (typedFrom.current = f[k]),
+    onBlur: () => {
+      if (typedFrom.current !== null && typedFrom.current !== f[k]) remember(k, typedFrom.current);
+      typedFrom.current = null;
+    },
+  });
 
   const ai = (label: string, on: () => void, key: string) => (
     <button type="button" className="de-ai" disabled={busy !== null} onClick={on} title={label}>
@@ -137,14 +168,28 @@ export function DisplayEditor({ tenantId, id, noun, display, onClose, onSaved }:
               <Upload size={12} aria-hidden="true" /> {busy === `up-${which}` ? 'Uploading…' : 'Upload'}
               <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy !== null} onChange={(e) => (void upload(which, e.target.files?.[0]), (e.target.value = ''))} />
             </label>
+            {!!hist[k]?.length && (
+              <button type="button" className="de-tool" disabled={busy !== null} onClick={() => undo(k)} title={`Back to the ${which} before`}>
+                <RotateCcw size={12} aria-hidden="true" /> Undo
+              </button>
+            )}
             {url && (
-              <button type="button" className="de-tool warn" disabled={busy !== null} onClick={() => set(k, '')}>
+              <button type="button" className="de-tool warn" disabled={busy !== null} onClick={() => change(k, '')}>
                 <Trash2 size={12} aria-hidden="true" /> Remove
               </button>
             )}
           </span>
         </div>
-        <div className={`de-img ${which}`}>{url ? <img src={apiUrl(url)} alt="" /> : <span>No {which} yet</span>}</div>
+        <div className={`de-img ${which}${url ? '' : ' empty'}`}>
+          {url ? (
+            <img src={apiUrl(url)} alt="" />
+          ) : (
+            <span className="de-img-empty">
+              <ImageIcon size={which === 'logo' ? 22 : 30} aria-hidden="true" />
+              {which === 'banner' && <span>No banner yet</span>}
+            </span>
+          )}
+        </div>
       </div>
     );
   };
@@ -169,17 +214,27 @@ export function DisplayEditor({ tenantId, id, noun, display, onClose, onSaved }:
           </div>
           {COPY.map((c) => (
             <div key={c.key} className="de-field">
-              <div className="de-label-row">
-                <label className="de-label" htmlFor={`de-${c.key}`}>
-                  {c.label}
-                </label>
-                {ai('Write with AI', () => void writeCopy(c.key), c.key)}
+              <label className="de-label" htmlFor={`de-${c.key}`}>
+                {c.label}
+              </label>
+              {/* Quiet: the AI mark and undo sit inside the box, at its end, in grey (Nimit, 2026-12-04). */}
+              <div className="de-box">
+                {c.long ? (
+                  <textarea id={`de-${c.key}`} rows={c.key === 'about' ? 3 : 2} value={f[c.key]} onChange={(e) => set(c.key, e.target.value)} {...typed(c.key)} />
+                ) : (
+                  <input id={`de-${c.key}`} value={f[c.key]} onChange={(e) => set(c.key, e.target.value)} {...typed(c.key)} />
+                )}
+                <span className="de-in">
+                  {!!hist[c.key]?.length && (
+                    <button type="button" className="de-icon" disabled={busy !== null} onClick={() => undo(c.key)} title="Undo" aria-label={`Undo ${c.label}`}>
+                      <RotateCcw size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                  <button type="button" className="de-icon" disabled={busy !== null} onClick={() => void writeCopy(c.key)} title="Write with AI" aria-label={`Write ${c.label} with AI`}>
+                    {busy === c.key ? <Loader2 size={14} className="ag-spin" aria-hidden="true" /> : <AgentStar size={14} />}
+                  </button>
+                </span>
               </div>
-              {c.long ? (
-                <textarea id={`de-${c.key}`} rows={c.key === 'about' ? 3 : 2} value={f[c.key]} onChange={(e) => set(c.key, e.target.value)} />
-              ) : (
-                <input id={`de-${c.key}`} value={f[c.key]} onChange={(e) => set(c.key, e.target.value)} />
-              )}
               {c.hint && <span className="de-hint">{c.hint}</span>}
             </div>
           ))}
@@ -188,7 +243,7 @@ export function DisplayEditor({ tenantId, id, noun, display, onClose, onSaved }:
               <label className="de-label" htmlFor="de-link">
                 Button link
               </label>
-              <input id="de-link" placeholder="https://" value={f.ctaLink} onChange={(e) => set('ctaLink', e.target.value)} />
+              <input id="de-link" placeholder="https://" value={f.ctaLink} onChange={(e) => set('ctaLink', e.target.value)} {...typed('ctaLink')} />
             </div>
             <div className="de-field">
               <label className="de-label" htmlFor="de-color">
@@ -196,7 +251,7 @@ export function DisplayEditor({ tenantId, id, noun, display, onClose, onSaved }:
               </label>
               <span className="de-color">
                 <input type="color" aria-label="Pick a colour" value={/^#[0-9a-f]{6}$/i.test(f.displayColor) ? f.displayColor : '#1d4ed8'} onChange={(e) => set('displayColor', e.target.value.toUpperCase())} />
-                <input id="de-color" placeholder="#1D4ED8" value={f.displayColor} onChange={(e) => set('displayColor', e.target.value)} />
+                <input id="de-color" placeholder="#1D4ED8" value={f.displayColor} onChange={(e) => set('displayColor', e.target.value)} {...typed('displayColor')} />
               </span>
             </div>
           </div>

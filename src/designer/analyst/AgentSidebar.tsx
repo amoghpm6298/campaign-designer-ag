@@ -34,7 +34,7 @@ const write = (k: string, v: string | null) => {
   }
 };
 
-export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null }: { tenantId: string; tab: Tab; onOpenItem: (d: DraftRecord) => void; focus?: { id: string; label: string } | null }) {
+export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null, compose = null, onComposed }: { tenantId: string; tab: Tab; onOpenItem: (d: DraftRecord) => void; focus?: { id: string; label: string } | null; compose?: string | null; onComposed?: () => void }) {
   // On an open benefit or offer, the agent is that item's agent: it answers about the one item (Nimit, 2026-12-04).
   const one = focus ? (tab === 'benefits' ? 'benefit' : 'offer') : null;
   const focusId = focus?.id ?? '';
@@ -64,6 +64,24 @@ export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null }: { tena
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [text]);
   const noun = TAB_NOUN[tab];
+  // Sent here from a benefit or offer ("Use in a journey"): full page, a new chat, the ask in the box (2026-12-04).
+  const composing = useRef(false);
+  useEffect(() => {
+    if (!compose) return;
+    composing.current = true;
+    setOpen(true);
+    setFull(true);
+    setChat(null);
+    setLive(null);
+    setText(compose);
+    onComposed?.();
+    setTimeout(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }, 80);
+  }, [compose]); // eslint-disable-line react-hooks/exhaustive-deps
   const focusStarters = focus
     ? [`How is ${focus.label} doing this month?`, `What has this ${one} cost us, by card?`, `Who uses it most, and who doesn't?`]
     : [];
@@ -86,6 +104,8 @@ export function AgentSidebar({ tenantId, tab, onOpenItem, focus = null }: { tena
         setChats(r.chats);
         setStarters(r.starters);
         const last = read(lastChatKey(tenantId, tab, focusId));
+        // Opened to start something new (compose): a fresh chat, not the last one.
+        if (composing.current) return;
         if (last && r.chats.some((c) => c.id === last)) fetchChat(tenantId, tab, last).then((c) => alive && setChat(c)).catch(() => undefined);
       })
       .catch(() => undefined);

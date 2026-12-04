@@ -621,18 +621,12 @@ export function agentApiPlugin(): Plugin {
             const tenant = (T.resolveTenant as (id: string) => unknown)(String(body.tenantId ?? ''));
             if (!tenant) return send(res, 400, { ok: false, error: 'Unknown bank.' });
             try {
-              // A NEW offer from the ops form gets its display words and banner in the background (2026-12-03); an edit of an
-              // existing one never does (no backfill: images cost money).
-              const isNew = url === '/api/incentives' && !(I.incentivesFor as (t: unknown) => { id: string }[])(tenant).some((x) => x.id === (body.incentive as { id?: string } | undefined)?.id);
+              // Nothing customer-facing is written on save, for a new item or an edit (Nimit, 2026-12-04): the copy, the
+              // banner and the logo are made only when a person taps their button on the offer's page.
               const out =
                 url === '/api/incentives'
                   ? (I.saveIncentive as (t: unknown, i: unknown) => { ok: boolean; incentive?: { id: string } })(tenant, body.incentive ?? {})
                   : (I.setIncentiveStatus as (t: unknown, id: string, s: string) => { ok: boolean })(tenant, String(body.id ?? ''), String(body.status ?? ''));
-              const created = isNew && out.ok ? (out as { incentive?: { id: string } }).incentive?.id : undefined;
-              if (created)
-                void load('offerAgent/creative.ts')
-                  .then((C) => (C.writeDisplay as (t: string, id: string) => Promise<unknown>)(String(body.tenantId), created))
-                  .catch((e) => console.warn('[offer display]', (e as Error).message));
               return send(res, out.ok ? 200 : 400, out);
             } catch (e) {
               return send(res, 400, { ok: false, error: (e as Error).message });
@@ -653,15 +647,21 @@ export function agentApiPlugin(): Plugin {
             const F = await load('campaignFiles.ts');
             const W = await load('agent/stepIds.ts');
             const tenantId = new URL(req.url ?? '', 'http://x').searchParams.get('tenantId') ?? '';
-            const usage: Record<string, { id: string; name: string; kind: string; state: string }[]> = {};
+            // Who each one gives it to (the groups whose messages attach it) and its dates, for the Used in table (2026-12-04).
+            type Use = { id: string; name: string; kind: string; state: string; groups: string[]; startDate: string | null; endDate: string | null };
+            const usage: Record<string, Use[]> = {};
             for (const c of (F.listCampaigns as (t: string) => { sessionId: string; name: string; kind?: string; state?: string }[])(tenantId)) {
-              const camp = (F.loadStores as (id: string) => { campaign: { buckets?: { journey?: unknown }[]; everyoneElse?: { journey?: unknown } | null } | null })(c.sessionId).campaign;
-              const ids = new Set<string>();
-              for (const j of [...(camp?.buckets ?? []).map((b) => b.journey), camp?.everyoneElse?.journey])
+              const camp = (F.loadStores as (id: string) => { campaign: { buckets?: { name?: string; journey?: unknown }[]; everyoneElse?: { journey?: unknown } | null; schedule?: { startDate?: string; endDate?: string } | null } | null })(c.sessionId).campaign;
+              const groups = new Map<string, string[]>();
+              const lanes: [string, unknown][] = [...(camp?.buckets ?? []).map((b) => [b.name ?? 'A group', b.journey] as [string, unknown]), ...(camp?.everyoneElse?.journey ? [['Everyone else', camp.everyoneElse.journey] as [string, unknown]] : [])];
+              for (const [name, j] of lanes)
                 (W.walkSteps as (s: unknown, fn: (st: Record<string, unknown>) => void) => void)(j, (st) => {
-                  if (st.kind === 'send' && typeof st.incentive === 'string') ids.add(st.incentive);
+                  if (st.kind !== 'send' || typeof st.incentive !== 'string') return;
+                  const g = groups.get(st.incentive) ?? [];
+                  if (!g.includes(name)) g.push(name);
+                  groups.set(st.incentive, g);
                 });
-              for (const id of ids) (usage[id] ||= []).push({ id: c.sessionId, name: c.name, kind: c.kind ?? 'campaign', state: c.state ?? 'draft' });
+              for (const [id, g] of groups) (usage[id] ||= []).push({ id: c.sessionId, name: c.name, kind: c.kind ?? 'campaign', state: c.state ?? 'draft', groups: g, startDate: camp?.schedule?.startDate ?? null, endDate: camp?.schedule?.endDate ?? null });
             }
             return send(res, 200, { usage });
           }
