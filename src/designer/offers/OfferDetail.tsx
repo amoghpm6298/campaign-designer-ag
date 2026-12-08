@@ -195,7 +195,7 @@ export function OfferDetail(props: {
   const [usedOpen, setUsedOpen] = useState(false);
   // What the Journeys or Campaigns agent is asked, written for the person to finish or send as it is.
   const composeText = (kind: 'flow' | 'campaign') => {
-    const what = kind === 'flow' ? 'an always-on journey' : 'a campaign';
+    const what = kind === 'flow' ? 'a journey' : 'a campaign';
     const cards = props.cards.join(', ') || 'all cards';
     return o.kind === 'cvp'
       ? `Draft ${what} that gets more ${cards} holders using the benefit "${o.label}" (id ${o.id}): ${o.offerLine} Who it should reach: `

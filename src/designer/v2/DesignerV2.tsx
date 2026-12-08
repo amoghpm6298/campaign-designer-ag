@@ -678,7 +678,7 @@ export function DesignerV2({ knowledge, tenant, sessionId, initial, onBack }: { 
             <div className="im cv-convert-modal" role="dialog" aria-modal="true" aria-labelledby="cv-convert-title">
               <header className="im-head">
                 <div>
-                  <h2 id="cv-convert-title">Convert to an always-on journey</h2>
+                  <h2 id="cv-convert-title">Convert to a journey</h2>
                   <p className="cv-convert-lede">The designer turns this campaign into a journey: people join as they become eligible, and it runs until you stop it. This campaign stays as it is.</p>
                 </div>
                 <button className="fpm-x" onClick={() => setConverting(null)} aria-label="Close" disabled={converting === 'busy'}>
